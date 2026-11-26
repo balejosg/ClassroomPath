@@ -185,6 +185,50 @@ export async function deleteRulesByIdsAndPublishGroups(params: {
   await publishWhitelistGroupsChanged(params.groupIds);
 }
 
+export async function applyApprovedRuleAndPublish(params: {
+  groupId: string;
+  removeBlockedValue?: string;
+  rule: { id: string; value: string };
+}): Promise<{ createdRule: boolean; removedBlockedRule: boolean }> {
+  const result = await openpathDb.transaction(async (tx) => {
+    let removedBlockedRule = false;
+
+    if (params.removeBlockedValue) {
+      const deleteResult = await tx
+        .delete(whitelistRules)
+        .where(
+          and(
+            eq(whitelistRules.groupId, params.groupId),
+            eq(whitelistRules.type, 'blocked_subdomain'),
+            eq(whitelistRules.value, params.removeBlockedValue)
+          )
+        );
+      removedBlockedRule = (deleteResult.rowCount ?? 0) > 0;
+    }
+
+    const inserted = await tx
+      .insert(whitelistRules)
+      .values({
+        id: params.rule.id,
+        groupId: params.groupId,
+        type: 'whitelist',
+        value: params.rule.value,
+      })
+      .onConflictDoNothing({
+        target: [whitelistRules.groupId, whitelistRules.type, whitelistRules.value],
+      })
+      .returning();
+
+    return { createdRule: inserted.length > 0, removedBlockedRule };
+  });
+
+  if (result.createdRule || result.removedBlockedRule) {
+    await publishWhitelistGroupChanged(params.groupId);
+  }
+
+  return result;
+}
+
 export async function getRulesByGroupId(
   groupId: string,
   type?: string

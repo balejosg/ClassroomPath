@@ -3,7 +3,7 @@ import { nanoid } from 'nanoid';
 
 import { findPendingRequestIdByDomain, insertRequest } from '../db/openpath-repos/requests.repo.js';
 import { logger } from '../lib/logger.js';
-import { getRootDomain } from '../openpath/domain.js';
+import { normalizeRequestHost } from '../openpath/domain.js';
 import type { TenantProcedureContext } from '../trpc/tenant-procedure-helpers.js';
 import {
   assertCanManageGroup,
@@ -23,7 +23,7 @@ export async function createTenantRequest(params: {
 }) {
   await assertGroupBelongsToTenant(params.ctx, params.input.groupId);
   await assertCanManageGroup(params.ctx, params.input.groupId);
-  const normalizedDomain = getRootDomain(params.input.domain);
+  const normalizedDomain = normalizeRequestHost(params.input.domain);
 
   const pendingRequestId = await findPendingRequestIdByDomain(normalizedDomain);
 

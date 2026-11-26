@@ -4,7 +4,14 @@ import { and, eq, inArray } from 'drizzle-orm';
 
 import { db } from '../src/db/index.js';
 import * as schema from '../src/db/schema.js';
-import { openpathDb, requests, roles, users, whitelistGroups } from '../src/db/openpath.js';
+import {
+  openpathDb,
+  requests,
+  roles,
+  users,
+  whitelistGroups,
+  whitelistRules,
+} from '../src/db/openpath.js';
 import {
   getTenantRequestStats,
   listAccessibleRequestGroups,
@@ -137,11 +144,19 @@ describe('request-read.service', () => {
         status: 'pending',
       },
     ]);
+
+    await openpathDb.insert(whitelistRules).values({
+      id: `req_read_blocked_rule_${RUN_ID}`,
+      groupId: VISIBLE_GROUP_ID,
+      type: 'blocked_subdomain',
+      value: `pending-${RUN_ID}.example.com`,
+    });
   });
 
   after(async () => {
     try {
       await openpathDb.delete(requests).where(inArray(requests.id, REQUEST_IDS));
+      await openpathDb.delete(whitelistRules).where(eq(whitelistRules.groupId, VISIBLE_GROUP_ID));
       await openpathDb.delete(roles).where(eq(roles.id, ROLE_ID));
       await db
         .delete(schema.cpOrganizationGroups)
@@ -182,11 +197,16 @@ describe('request-read.service', () => {
     assert.strictEqual(pendingRequests.length, 1);
     assert.strictEqual(pendingRequests[0]?.id, REQUEST_IDS[0]);
     assert.strictEqual(pendingRequests[0]?.createdAt !== null, true);
+    assert.deepStrictEqual(pendingRequests[0]?.blockCause, {
+      kind: 'blocked_by_rule',
+      matchedRule: `pending-${RUN_ID}.example.com`,
+    });
 
     assert.deepStrictEqual(
       allRequests.map((request) => request.id),
       [REQUEST_IDS[0], REQUEST_IDS[1]]
     );
+    assert.strictEqual(allRequests[1]?.blockCause, undefined);
 
     const hiddenRequest = await openpathDb
       .select({ id: requests.id })

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
+import { ApprovalScope } from '@openpath/shared/schemas';
 import { router, tenantAdminProcedure, tenantMemberProcedure } from '../trpc.js';
 
 import {
@@ -56,9 +57,18 @@ export const requestsRouter = router({
     }),
 
   approve: tenantMemberProcedure
-    .input(z.object({ id: z.string() }))
+    .input(
+      z.object({
+        id: z.string(),
+        scope: ApprovalScope.optional(),
+        unblock: z.boolean().optional(),
+      })
+    )
     .mutation(async ({ ctx, input }) => {
-      return approveTenantRequest(ctx, input.id);
+      return approveTenantRequest(ctx, input.id, {
+        scope: input.scope,
+        unblock: input.unblock,
+      });
     }),
 
   reject: tenantMemberProcedure
