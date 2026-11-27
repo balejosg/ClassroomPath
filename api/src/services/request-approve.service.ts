@@ -8,6 +8,7 @@ import {
 } from '../db/openpath-repos/whitelist-rules.repo.js';
 import { resolveRequest } from '../db/openpath-repos/requests.repo.js';
 import {
+  DEFAULT_APPROVAL_SCOPE,
   normalizeRequestHost,
   ruleValueForApprovalScope,
   type ApprovalScope,
@@ -62,7 +63,9 @@ export async function approveTenantRequest(
   await assertCanManageGroup(ctx, requestGroupId);
 
   const host = normalizeRequestHost(request.domain);
-  const blockedRules = await getRulesByGroupId(requestGroupId, 'blocked_subdomain');
+  const groupRules = (await getRulesByGroupId(requestGroupId)).filter((rule) => rule.enabled === 1);
+  const blockedRules = groupRules.filter((rule) => rule.type === 'blocked_subdomain');
+  const allowedRules = groupRules.filter((rule) => rule.type === 'whitelist');
   const matchedBlockedRule = findMatchingRule(host, blockedRules);
 
   if (matchedBlockedRule && !options.unblock) {
@@ -72,25 +75,26 @@ export async function approveTenantRequest(
     });
   }
 
-  const whitelistRules = await getRulesByGroupId(requestGroupId, 'whitelist');
-  const matchedAllowedRule = findMatchingRule(host, whitelistRules);
+  const ruleValue = ruleValueForApprovalScope(host, options.scope ?? DEFAULT_APPROVAL_SCOPE);
+  // Only the matching blocking rule is removed; a whitelist rule is created only
+  // when nothing enabled already covers the chosen scope (host or whole family).
+  const matchedAllowedRule = findMatchingRule(ruleValue, allowedRules);
 
-  if (!matchedAllowedRule) {
+  if (matchedBlockedRule || !matchedAllowedRule) {
     await applyApprovedRuleAndPublish({
       groupId: requestGroupId,
       ...(matchedBlockedRule ? { removeBlockedValue: matchedBlockedRule } : {}),
-      rule: {
-        id: `rule-${nanoid(16)}`,
-        value: ruleValueForApprovalScope(host, options.scope ?? 'host'),
-      },
+      ...(matchedAllowedRule ? {} : { rule: { id: `rule-${nanoid(16)}`, value: ruleValue } }),
     });
   }
 
   let resolutionNote = 'Approved from tenant gateway';
-  if (matchedAllowedRule) {
-    resolutionNote = `Already allowed by ${matchedAllowedRule}`;
+  if (matchedBlockedRule && matchedAllowedRule) {
+    resolutionNote = `Removed blocking rule ${matchedBlockedRule}; already allowed by ${matchedAllowedRule}`;
   } else if (matchedBlockedRule) {
     resolutionNote = `Added to ${requestGroupId}; removed blocking rule ${matchedBlockedRule}`;
+  } else if (matchedAllowedRule) {
+    resolutionNote = `Already allowed by ${matchedAllowedRule}`;
   }
 
   await resolveRequest(requestId, {

@@ -116,6 +116,7 @@ export const whitelistRules = pgTable(
     groupId: varchar('group_id', { length: 50 }).notNull(),
     type: varchar('type', { length: 50 }).notNull(),
     value: varchar('value', { length: 500 }).notNull(),
+    enabled: integer('enabled').default(1).notNull(), // 1=active, 0=disabled (rule-level toggle)
     comment: text('comment'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   },

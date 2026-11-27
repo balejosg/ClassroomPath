@@ -136,7 +136,7 @@ describe('ClassroomPath requests integration (/cp/trpc)', async () => {
     assert.strictEqual(updatedRequest[0]?.status, 'approved');
   });
 
-  test('approve creates root whitelist rule for legacy subdomain requests', async () => {
+  test('approve whitelists the requested family by default', async () => {
     await resetDb();
 
     const userId = 'req-admin-root-legacy';
@@ -181,6 +181,19 @@ describe('ClassroomPath requests integration (/cp/trpc)', async () => {
       )
       .limit(1);
     assert.strictEqual(createdRule.length, 1);
+
+    const exactHostRule = await openpathDb
+      .select()
+      .from(openpathSchema.whitelistRules)
+      .where(
+        and(
+          eq(openpathSchema.whitelistRules.groupId, groupId),
+          eq(openpathSchema.whitelistRules.type, 'whitelist'),
+          eq(openpathSchema.whitelistRules.value, 'es.wikipedia.org')
+        )
+      )
+      .limit(1);
+    assert.strictEqual(exactHostRule.length, 0);
   });
 
   test('approve is blocked for cross-tenant request', async () => {
@@ -525,7 +538,7 @@ describe('ClassroomPath requests integration (/cp/trpc)', async () => {
     assert.strictEqual(created?.groupId, groupId);
   });
 
-  test('create normalizes subdomains and duplicate detection is root-based', async () => {
+  test('create keeps the exact host and duplicate detection is host-based', async () => {
     await resetDb();
 
     const userId = 'req-create-root';
@@ -564,19 +577,31 @@ describe('ClassroomPath requests integration (/cp/trpc)', async () => {
     const parsed = (await parseTRPC(createResp)) as {
       data?: { domain: string };
     };
-    assert.strictEqual(parsed.data?.domain, 'wikipedia.org');
+    assert.strictEqual(parsed.data?.domain, 'es.wikipedia.org');
 
     const duplicateResp = await trpcMutate(
       integration.baseUrl,
       'requests.create',
       {
-        domain: 'mobile.wikipedia.org',
+        domain: 'HTTPS://ES.Wikipedia.org./wiki',
         groupId,
-        reason: 'same root duplicate',
+        reason: 'same host duplicate',
       },
       bearerAuth(token)
     );
     assertStatus(duplicateResp, 409);
+
+    const siblingResp = await trpcMutate(
+      integration.baseUrl,
+      'requests.create',
+      {
+        domain: 'mobile.wikipedia.org',
+        groupId,
+        reason: 'sibling host is a different request',
+      },
+      bearerAuth(token)
+    );
+    assertStatus(siblingResp, 200);
   });
 
   test('listGroups returns groups for tenant admin', async () => {

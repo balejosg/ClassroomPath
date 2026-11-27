@@ -4,8 +4,7 @@ import {
   listRequestsByGroupIds,
 } from '../db/openpath-repos/requests.repo.js';
 import { getRulesByGroupId } from '../db/openpath-repos/whitelist-rules.repo.js';
-import { normalizeRequestHost } from '../openpath/domain.js';
-import type { RequestBlockCause } from '@openpath/shared/schemas';
+import { normalizeRequestHost, type RequestBlockCause } from '../openpath/domain.js';
 import type { TenantProcedureContext } from '../trpc/tenant-procedure-helpers.js';
 import { getAccessibleRequestGroupIds, serializeRequestDates } from './request-shared.service.js';
 
@@ -53,7 +52,9 @@ async function attachBlockCauses<
 
     let rules = rulesByGroup.get(row.groupId);
     if (!rules) {
-      const groupRules = await getRulesByGroupId(row.groupId);
+      const groupRules = (await getRulesByGroupId(row.groupId)).filter(
+        (rule) => rule.enabled === 1
+      );
       rules = {
         blocked: groupRules
           .filter((rule) => rule.type === 'blocked_subdomain')

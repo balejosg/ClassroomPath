@@ -188,8 +188,9 @@ export async function deleteRulesByIdsAndPublishGroups(params: {
 export async function applyApprovedRuleAndPublish(params: {
   groupId: string;
   removeBlockedValue?: string;
-  rule: { id: string; value: string };
-}): Promise<{ createdRule: boolean; removedBlockedRule: boolean }> {
+  /** Omitted when an enabled whitelist rule already covers the approval. */
+  rule?: { id: string; value: string };
+}): Promise<{ createdRule: boolean; reenabledRule: boolean; removedBlockedRule: boolean }> {
   const result = await openpathDb.transaction(async (tx) => {
     let removedBlockedRule = false;
 
@@ -206,6 +207,10 @@ export async function applyApprovedRuleAndPublish(params: {
       removedBlockedRule = (deleteResult.rowCount ?? 0) > 0;
     }
 
+    if (!params.rule) {
+      return { createdRule: false, reenabledRule: false, removedBlockedRule };
+    }
+
     const inserted = await tx
       .insert(whitelistRules)
       .values({
@@ -219,10 +224,27 @@ export async function applyApprovedRuleAndPublish(params: {
       })
       .returning();
 
-    return { createdRule: inserted.length > 0, removedBlockedRule };
+    let reenabledRule = false;
+    if (inserted.length === 0) {
+      // An identical rule may exist but be disabled; approving must switch it back on.
+      const updateResult = await tx
+        .update(whitelistRules)
+        .set({ enabled: 1 })
+        .where(
+          and(
+            eq(whitelistRules.groupId, params.groupId),
+            eq(whitelistRules.type, 'whitelist'),
+            eq(whitelistRules.value, params.rule.value),
+            eq(whitelistRules.enabled, 0)
+          )
+        );
+      reenabledRule = (updateResult.rowCount ?? 0) > 0;
+    }
+
+    return { createdRule: inserted.length > 0, reenabledRule, removedBlockedRule };
   });
 
-  if (result.createdRule || result.removedBlockedRule) {
+  if (result.createdRule || result.reenabledRule || result.removedBlockedRule) {
     await publishWhitelistGroupChanged(params.groupId);
   }
 

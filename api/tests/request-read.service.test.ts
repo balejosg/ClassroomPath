@@ -215,4 +215,21 @@ describe('request-read.service', () => {
       .limit(1);
     assert.strictEqual(hiddenRequest.length, 1);
   });
+
+  it('ignores disabled rules when computing the block cause', async () => {
+    const ruleId = `req_read_blocked_rule_${RUN_ID}`;
+    await openpathDb
+      .update(whitelistRules)
+      .set({ enabled: 0 })
+      .where(eq(whitelistRules.id, ruleId));
+    try {
+      const pendingRequests = await listTenantRequests(teacherContext(), 'pending');
+      assert.deepStrictEqual(pendingRequests[0]?.blockCause, { kind: 'not_allowed' });
+    } finally {
+      await openpathDb
+        .update(whitelistRules)
+        .set({ enabled: 1 })
+        .where(eq(whitelistRules.id, ruleId));
+    }
+  });
 });

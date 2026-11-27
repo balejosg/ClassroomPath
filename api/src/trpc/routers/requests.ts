@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
-import { ApprovalScope } from '@openpath/shared/schemas';
+import { ApprovalScope } from '../../openpath/domain.js';
 import { router, tenantAdminProcedure, tenantMemberProcedure } from '../trpc.js';
 
 import {

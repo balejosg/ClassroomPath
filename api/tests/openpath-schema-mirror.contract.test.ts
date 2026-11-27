@@ -163,18 +163,6 @@ const ALLOWLISTED_MISSING_COLUMNS: SchemaMirrorAllowlist = {
         'Ownership within a CP organization is derived from cp_organization_groups plus role membership.',
     },
   ],
-  whitelist_rules: [
-    {
-      column: 'enabled',
-      reason:
-        'KNOWN GAP, not fixed by this guard: OpenPath supports disabling a single rule without ' +
-        'deleting it (upstream/openpath/api/src/db/schema.ts:362, "1=activa ... 0=inhabilitada"), but no ' +
-        'CP service that touches whitelistRules (api/src/services/group-rules-*.ts and related) ever ' +
-        'reads or writes this column -- CP only has group-level enable/disable, not rule-level. New rules ' +
-        'get the DB default (1) so this is harmless today. Allowlisted pending a follow-up task to decide ' +
-        'whether to expose rule-level toggling in the CP SPA.',
-    },
-  ],
   requests: [
     {
       column: 'source',

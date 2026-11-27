@@ -162,7 +162,7 @@ describe('request-write.service', () => {
     }
   });
 
-  it('creates a tenant request with the exact host and approves it by default to that host', async () => {
+  it('creates a tenant request with the exact host and approves the family by default', async () => {
     const rootDomain = `created-${RUN_ID}.test`;
     const exactHost = `lesson.${rootDomain}`;
     const created = await createTenantRequest({
@@ -189,18 +189,13 @@ describe('request-write.service', () => {
     assert.strictEqual(updatedRequest?.status, 'approved');
     assert.strictEqual(updatedRequest?.resolvedBy, 'Request Write Teacher');
 
-    const insertedRule = await openpathDb
-      .select({ id: whitelistRules.id })
+    const insertedRules = await openpathDb
+      .select({ id: whitelistRules.id, value: whitelistRules.value })
       .from(whitelistRules)
-      .where(
-        and(
-          eq(whitelistRules.groupId, GROUP_ID),
-          eq(whitelistRules.type, 'whitelist'),
-          eq(whitelistRules.value, exactHost)
-        )
-      )
-      .limit(1);
-    assert.strictEqual(insertedRule.length, 1);
+      .where(and(eq(whitelistRules.groupId, GROUP_ID), eq(whitelistRules.type, 'whitelist')));
+    const values = insertedRules.map((rule) => rule.value);
+    assert.ok(values.includes(rootDomain), 'default approval should whitelist the root domain');
+    assert.ok(!values.includes(exactHost), 'default approval should not add an exact-host rule');
   });
 
   it('approves family scope with the root domain', async () => {
@@ -296,11 +291,141 @@ describe('request-write.service', () => {
         and(
           eq(whitelistRules.groupId, GROUP_ID),
           eq(whitelistRules.type, 'whitelist'),
-          eq(whitelistRules.value, exactHost)
+          eq(whitelistRules.value, rootDomain)
         )
       )
       .limit(1);
     assert.strictEqual(whitelistRule.length, 1);
+  });
+
+  async function ruleRows(type: string, value: string) {
+    return openpathDb
+      .select({ id: whitelistRules.id, enabled: whitelistRules.enabled })
+      .from(whitelistRules)
+      .where(
+        and(
+          eq(whitelistRules.groupId, GROUP_ID),
+          eq(whitelistRules.type, type),
+          eq(whitelistRules.value, value)
+        )
+      );
+  }
+
+  async function requestNote(id: string): Promise<string | null | undefined> {
+    const [row] = await openpathDb
+      .select({ note: requests.resolutionNote })
+      .from(requests)
+      .where(eq(requests.id, id))
+      .limit(1);
+    return row?.note;
+  }
+
+  async function createRequestFor(domain: string) {
+    return createTenantRequest({
+      ctx: teacherContext(),
+      input: { domain, groupId: GROUP_ID, reason: 'scenario' },
+    });
+  }
+
+  it('unblocks a host whose parent domain is already allowed without adding a rule', async () => {
+    const rootDomain = `parent-allowed-${RUN_ID}.test`;
+    const exactHost = `gemini.${rootDomain}`;
+    await openpathDb.insert(whitelistRules).values([
+      { id: `pa-allow-${RUN_ID}`, groupId: GROUP_ID, type: 'whitelist', value: rootDomain },
+      { id: `pa-block-${RUN_ID}`, groupId: GROUP_ID, type: 'blocked_subdomain', value: exactHost },
+    ]);
+    const created = await createRequestFor(exactHost);
+
+    await approveTenantRequest(teacherContext(), created.id, { unblock: true });
+
+    assert.strictEqual((await ruleRows('blocked_subdomain', exactHost)).length, 0);
+    assert.strictEqual((await ruleRows('whitelist', exactHost)).length, 0);
+    assert.strictEqual((await ruleRows('whitelist', rootDomain)).length, 1);
+    assert.strictEqual(
+      await requestNote(created.id),
+      `Removed blocking rule ${exactHost}; already allowed by ${rootDomain}`
+    );
+  });
+
+  it('family scope creates the root even when the exact host is already allowed', async () => {
+    const rootDomain = `family-allowed-${RUN_ID}.test`;
+    const exactHost = `docs.${rootDomain}`;
+    await openpathDb.insert(whitelistRules).values({
+      id: `fa-allow-${RUN_ID}`,
+      groupId: GROUP_ID,
+      type: 'whitelist',
+      value: exactHost,
+    });
+    const created = await createRequestFor(exactHost);
+
+    await approveTenantRequest(teacherContext(), created.id, { scope: 'family' });
+
+    assert.strictEqual((await ruleRows('whitelist', rootDomain)).length, 1);
+    assert.doesNotMatch((await requestNote(created.id)) ?? '', /Already allowed/);
+  });
+
+  it('ignores disabled rules and re-enables a disabled matching whitelist rule', async () => {
+    const rootDomain = `disabled-${RUN_ID}.test`;
+    const exactHost = `maps.${rootDomain}`;
+    await openpathDb.insert(whitelistRules).values([
+      {
+        id: `dis-block-${RUN_ID}`,
+        groupId: GROUP_ID,
+        type: 'blocked_subdomain',
+        value: exactHost,
+        enabled: 0,
+      },
+      {
+        id: `dis-allow-${RUN_ID}`,
+        groupId: GROUP_ID,
+        type: 'whitelist',
+        value: rootDomain,
+        enabled: 0,
+      },
+    ]);
+    const created = await createRequestFor(exactHost);
+
+    await approveTenantRequest(teacherContext(), created.id);
+
+    const allowRows = await ruleRows('whitelist', rootDomain);
+    assert.deepStrictEqual(
+      allowRows.map((row) => row.enabled),
+      [1]
+    );
+    assert.doesNotMatch((await requestNote(created.id)) ?? '', /Already allowed/);
+  });
+
+  it('removes only the matching blocking rule and keeps blocked siblings', async () => {
+    const rootDomain = `siblings-${RUN_ID}.test`;
+    const exactHost = `gemini.${rootDomain}`;
+    const siblingHost = `bard.${rootDomain}`;
+    await openpathDb.insert(whitelistRules).values([
+      { id: `sib-allow-${RUN_ID}`, groupId: GROUP_ID, type: 'whitelist', value: rootDomain },
+      {
+        id: `sib-block-gemini-${RUN_ID}`,
+        groupId: GROUP_ID,
+        type: 'blocked_subdomain',
+        value: exactHost,
+      },
+      {
+        id: `sib-block-bard-${RUN_ID}`,
+        groupId: GROUP_ID,
+        type: 'blocked_subdomain',
+        value: siblingHost,
+      },
+    ]);
+    const created = await createRequestFor(exactHost);
+
+    await approveTenantRequest(teacherContext(), created.id, { unblock: true });
+
+    assert.strictEqual((await ruleRows('blocked_subdomain', exactHost)).length, 0);
+    assert.strictEqual((await ruleRows('blocked_subdomain', siblingHost)).length, 1);
+    assert.strictEqual((await ruleRows('whitelist', exactHost)).length, 0);
+    assert.strictEqual((await ruleRows('whitelist', rootDomain)).length, 1);
+    assert.strictEqual(
+      await requestNote(created.id),
+      `Removed blocking rule ${exactHost}; already allowed by ${rootDomain}`
+    );
   });
 
   it('rejects and deletes tenant requests through the tenant facade operations', async () => {
