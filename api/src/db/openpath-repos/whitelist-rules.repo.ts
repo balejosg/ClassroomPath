@@ -187,21 +187,22 @@ export async function deleteRulesByIdsAndPublishGroups(params: {
 
 export async function applyApprovedRuleAndPublish(params: {
   groupId: string;
-  removeBlockedValue?: string;
+  /** Every blocking rule that reaches the approved host; all are removed together. */
+  removeBlockedValues?: readonly string[];
   /** Omitted when an enabled whitelist rule already covers the approval. */
   rule?: { id: string; value: string };
 }): Promise<{ createdRule: boolean; reenabledRule: boolean; removedBlockedRule: boolean }> {
   const result = await openpathDb.transaction(async (tx) => {
     let removedBlockedRule = false;
 
-    if (params.removeBlockedValue) {
+    if (params.removeBlockedValues && params.removeBlockedValues.length > 0) {
       const deleteResult = await tx
         .delete(whitelistRules)
         .where(
           and(
             eq(whitelistRules.groupId, params.groupId),
             eq(whitelistRules.type, 'blocked_subdomain'),
-            eq(whitelistRules.value, params.removeBlockedValue)
+            inArray(whitelistRules.value, [...params.removeBlockedValues])
           )
         );
       removedBlockedRule = (deleteResult.rowCount ?? 0) > 0;

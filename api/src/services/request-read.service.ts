@@ -6,6 +6,7 @@ import {
 import { getRulesByGroupId } from '../db/openpath-repos/whitelist-rules.repo.js';
 import { normalizeRequestHost, type RequestBlockCause } from '../openpath/domain.js';
 import type { TenantProcedureContext } from '../trpc/tenant-procedure-helpers.js';
+import { findMatchingRules } from './request-approve.service.js';
 import { getAccessibleRequestGroupIds, serializeRequestDates } from './request-shared.service.js';
 
 interface GroupRules {
@@ -13,26 +14,21 @@ interface GroupRules {
   whitelist: string[];
 }
 
-function matchesRule(host: string, pattern: string): boolean {
-  const normalizedPattern = pattern.toLowerCase();
-
-  if (normalizedPattern.startsWith('*.')) {
-    const baseDomain = normalizedPattern.slice(2);
-    return host === baseDomain || host.endsWith(`.${baseDomain}`);
-  }
-
-  return host === normalizedPattern || host.endsWith(`.${normalizedPattern}`);
-}
-
 function computeBlockCause(host: string, rules: GroupRules): RequestBlockCause {
-  const blockedRule = rules.blocked.find((rule) => matchesRule(host, rule));
+  const [blockedRule] = findMatchingRules(
+    host,
+    rules.blocked.map((value) => ({ value }))
+  );
   if (blockedRule) {
-    return { kind: 'blocked_by_rule', matchedRule: blockedRule.toLowerCase() };
+    return { kind: 'blocked_by_rule', matchedRule: blockedRule };
   }
 
-  const allowedRule = rules.whitelist.find((rule) => matchesRule(host, rule));
+  const [allowedRule] = findMatchingRules(
+    host,
+    rules.whitelist.map((value) => ({ value }))
+  );
   if (allowedRule) {
-    return { kind: 'already_allowed', matchedRule: allowedRule.toLowerCase() };
+    return { kind: 'already_allowed', matchedRule: allowedRule };
   }
 
   return { kind: 'not_allowed' };

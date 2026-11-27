@@ -428,6 +428,45 @@ describe('request-write.service', () => {
     );
   });
 
+  it('removes every overlapping blocking rule so the approved host is reachable', async () => {
+    const rootDomain = `overlap-${RUN_ID}.test`;
+    const exactHost = `gemini.${rootDomain}`;
+    const siblingHost = `bard.${rootDomain}`;
+    const wildcard = `*.${rootDomain}`;
+    await openpathDb.insert(whitelistRules).values([
+      {
+        id: `ov-block-exact-${RUN_ID}`,
+        groupId: GROUP_ID,
+        type: 'blocked_subdomain',
+        value: exactHost,
+      },
+      {
+        id: `ov-block-wild-${RUN_ID}`,
+        groupId: GROUP_ID,
+        type: 'blocked_subdomain',
+        value: wildcard,
+      },
+      {
+        id: `ov-block-sibling-${RUN_ID}`,
+        groupId: GROUP_ID,
+        type: 'blocked_subdomain',
+        value: siblingHost,
+      },
+    ]);
+    const created = await createRequestFor(exactHost);
+
+    await approveTenantRequest(teacherContext(), created.id, { unblock: true });
+
+    assert.strictEqual((await ruleRows('blocked_subdomain', exactHost)).length, 0);
+    assert.strictEqual((await ruleRows('blocked_subdomain', wildcard)).length, 0);
+    assert.strictEqual((await ruleRows('blocked_subdomain', siblingHost)).length, 1);
+    assert.strictEqual((await ruleRows('whitelist', rootDomain)).length, 1);
+    assert.strictEqual(
+      await requestNote(created.id),
+      `Added to ${GROUP_ID}; removed blocking rule ${wildcard}, ${exactHost}`
+    );
+  });
+
   it('rejects and deletes tenant requests through the tenant facade operations', async () => {
     await openpathDb.insert(requests).values([
       {
