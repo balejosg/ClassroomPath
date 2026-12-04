@@ -22,6 +22,10 @@ import {
   updateClassroomForTenant,
 } from '../../services/classrooms/classroom-write.service.js';
 
+import {
+  listFavoriteClassroomsForTenant,
+  setFavoriteClassroomForTenant,
+} from '../../services/classrooms/classroom-favorites.service.js';
 import { assertOrgClassroomAccess } from '../../lib/tenant-access.js';
 
 const CreateClassroomSchema = z.object({
@@ -50,6 +54,24 @@ export const classroomsRouter = router({
   list: tenantMemberProcedure.query(async ({ ctx }) => {
     return listTenantClassrooms({ organizationId: ctx.organizationId });
   }),
+
+  listFavorites: tenantMemberProcedure.query(async ({ ctx }) => {
+    return listFavoriteClassroomsForTenant({
+      organizationId: ctx.organizationId,
+      userId: ctx.user.sub,
+    });
+  }),
+
+  setFavorite: tenantMemberProcedure
+    .input(z.object({ classroomId: z.string().min(1), favorite: z.boolean() }))
+    .mutation(async ({ ctx, input }) => {
+      return setFavoriteClassroomForTenant({
+        organizationId: ctx.organizationId,
+        userId: ctx.user.sub,
+        classroomId: input.classroomId,
+        favorite: input.favorite,
+      });
+    }),
 
   getById: tenantMemberProcedure
     .input(z.object({ id: z.string() }))

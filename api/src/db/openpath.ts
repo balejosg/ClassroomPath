@@ -14,6 +14,7 @@ import {
   check,
   uuid,
   time,
+  primaryKey,
 } from 'drizzle-orm/pg-core';
 import pg from 'pg';
 import { config } from '../config.js';
@@ -218,6 +219,16 @@ export const machineExemptions = pgTable(
   ]
 );
 
+export const userFavoriteClassrooms = pgTable(
+  'user_favorite_classrooms',
+  {
+    userId: varchar('user_id', { length: 50 }).notNull(),
+    classroomId: varchar('classroom_id', { length: 50 }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.classroomId] })]
+);
+
 export const requests = pgTable('requests', {
   id: varchar('id', { length: 50 }).primaryKey(),
   domain: varchar('domain', { length: 255 }).notNull(),
@@ -267,6 +278,7 @@ export const openpathSchema = {
   healthReports,
   schedules,
   machineExemptions,
+  userFavoriteClassrooms,
   whitelistGroups,
   whitelistRules,
   requests,

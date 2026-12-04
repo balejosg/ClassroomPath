@@ -108,6 +108,14 @@ export const CROSS_TENANT_CASES: Record<string, CrossTenantCase> = {
   // ---- classrooms ----
   'classrooms.list': scoped(() => undefined, 'org-scoped list'),
   'classrooms.getById': reject('NOT_FOUND', (a) => ({ id: a.classroomId })),
+  'classrooms.listFavorites': scoped(
+    () => undefined,
+    'per-user favorites intersected with caller org classrooms'
+  ),
+  'classrooms.setFavorite': reject('NOT_FOUND', (a) => ({
+    classroomId: a.classroomId,
+    favorite: true,
+  })),
   'windowsOfflineInstaller.generate': reject('NOT_FOUND', (a) => ({ classroomId: a.classroomId })),
   // listTenantClassroomMachines (classroom-machine-access.service.ts)
   // short-circuits to `[]` when the caller org owns zero classrooms, before

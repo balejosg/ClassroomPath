@@ -1293,4 +1293,69 @@ describe('ClassroomPath classrooms integration (/cp/trpc)', async () => {
     );
     assertStatus(conflictResp, 400);
   });
+  test('classrooms favorites are per user, idempotent and limited to org classrooms', async () => {
+    await resetDb();
+
+    const scenario = buildScenario();
+    const { actor: admin, organization } = await scenario.createOrgAdmin({
+      userId: 'classrooms-favorites-admin',
+      organizationName: 'Favorites Org',
+    });
+    const first = await scenario.createClassroom({
+      token: admin.token,
+      name: 'classroom-favorites-a',
+      displayName: 'Aula Favorita A',
+    });
+    const second = await scenario.createClassroom({
+      token: admin.token,
+      name: 'classroom-favorites-b',
+      displayName: 'Aula Favorita B',
+    });
+    const teacher = await scenario.addTeacher({
+      adminToken: admin.token,
+      organizationId: organization.organizationId,
+      userId: 'classrooms-favorites-teacher',
+      name: 'Teacher Favorites',
+      groupIds: [],
+    });
+
+    const listFavorites = async (token: string): Promise<string[]> => {
+      const response = await trpcQuery(
+        integration.baseUrl,
+        'classrooms.listFavorites',
+        undefined,
+        bearerAuth(token)
+      );
+      assertStatus(response, 200);
+      const { data } = (await parseTRPC(response)) as { data: { classroomIds: string[] } };
+      return data.classroomIds;
+    };
+    const setFavorite = (token: string, classroomId: string, favorite: boolean) =>
+      trpcMutate(
+        integration.baseUrl,
+        'classrooms.setFavorite',
+        { classroomId, favorite },
+        bearerAuth(token)
+      );
+
+    assert.deepStrictEqual(await listFavorites(teacher.token), []);
+
+    assertStatus(await setFavorite(teacher.token, second.id, true), 200);
+    assertStatus(await setFavorite(teacher.token, second.id, true), 200);
+    assert.deepStrictEqual(await listFavorites(teacher.token), [second.id]);
+    assert.deepStrictEqual(await listFavorites(admin.token), []);
+
+    assertStatus(await setFavorite(admin.token, first.id, true), 200);
+    assert.deepStrictEqual(await listFavorites(admin.token), [first.id]);
+
+    const removed = await setFavorite(teacher.token, second.id, false);
+    assertStatus(removed, 200);
+    const { data: afterRemove } = (await parseTRPC(removed)) as {
+      data: { classroomIds: string[] };
+    };
+    assert.deepStrictEqual(afterRemove.classroomIds, []);
+
+    const unknown = await setFavorite(teacher.token, 'classroom-does-not-exist', true);
+    assert.strictEqual(unknown.status, 404);
+  });
 });
