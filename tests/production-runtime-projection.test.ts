@@ -114,8 +114,9 @@ test('compose falls back to the deploy root Firefox release, never an unrelated 
   );
   assert.ok(match, 'compose must mount OPENPATH_FIREFOX_RELEASE_DIR read-only');
   // Compose resolves relative bind sources against the compose file directory,
-  // which deploys place at <deploy_root>/app/docker.
-  for (const deployRoot of ['/opt/classroompath', '/srv/classroompath']) {
+  // which deploys place at <deploy_root>/app/docker. Synthetic roots: the
+  // property must hold for any deploy root.
+  for (const deployRoot of ['/deploy-root-a', '/var/lib/deploy-root-b']) {
     assert.equal(
       resolve(deployRoot, 'app/docker', match[1]),
       `${deployRoot}/openpath-firefox-release/current`
