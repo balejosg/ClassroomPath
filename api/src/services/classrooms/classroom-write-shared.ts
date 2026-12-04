@@ -31,6 +31,7 @@ export interface CreateOperationalClassroomExemptionInput {
   classroomId: string;
   durationHours: number;
   reason: string;
+  groupId?: string | null;
 }
 
 export interface DeleteClassroomMachineInput {

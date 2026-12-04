@@ -13,6 +13,7 @@ import {
   getExemptionById,
 } from '../../db/openpath-repos/machine-exemptions.repo.js';
 import { assertOrgClassroomAccess } from '../../lib/tenant-access.js';
+import { isOrganizationAdmin } from '../../lib/tenant-memberships.js';
 import { resolveActiveScheduleExpiresAt } from '../schedules/current-group.service.js';
 import {
   assertUsableGroupIfProvided,
@@ -73,10 +74,6 @@ export async function createOperationalClassroomExemptionForTenant(params: {
   ctx: ClassroomWriteContext;
   input: CreateOperationalClassroomExemptionInput;
 }) {
-  if (params.ctx.userRole !== 'admin') {
-    throw new TRPCError({ code: 'FORBIDDEN', message: 'Admin access required' });
-  }
-
   if (
     !Number.isInteger(params.input.durationHours) ||
     params.input.durationHours < 1 ||
@@ -103,6 +100,8 @@ export async function createOperationalClassroomExemptionForTenant(params: {
     throw new TRPCError({ code: 'NOT_FOUND', message: 'Machine not found' });
   }
 
+  await assertUsableGroupIfProvided(params.ctx, params.input.groupId);
+
   const expiresAt = new Date(Date.now() + params.input.durationHours * 60 * 60 * 1000);
   const id = `exempt_${nanoid(10)}`;
   const row = await createOperationalExemptionAndNotify({
@@ -111,6 +110,7 @@ export async function createOperationalClassroomExemptionForTenant(params: {
     classroomId: params.input.classroomId,
     scheduleId: null,
     source: 'operational',
+    groupId: params.input.groupId ?? null,
     reason,
     createdBy: params.ctx.user.sub,
     expiresAt,
@@ -133,14 +133,32 @@ export async function deleteClassroomExemptionForTenant(params: {
   }
 
   await assertOrgClassroomAccess(params.ctx.organizationId!, row.classroomId);
-  if (row.source === 'operational' && params.ctx.userRole !== 'admin') {
+  if (
+    row.source === 'operational' &&
+    params.ctx.userRole !== 'admin' &&
+    (await wasCreatedByAdmin(row.createdBy, params.ctx.organizationId!))
+  ) {
     throw new TRPCError({
       code: 'FORBIDDEN',
-      message: 'Only administrators can revoke operational exemptions',
+      message: 'Only administrators can revoke exemptions created by an administrator',
     });
   }
 
   await deleteExemptionAndNotify(params.id, row.classroomId);
+}
+
+/**
+ * Teachers may revoke timed exemptions created by teachers, never those
+ * created by an organization admin. An unknown creator counts as admin.
+ */
+async function wasCreatedByAdmin(
+  createdBy: string | null,
+  organizationId: string
+): Promise<boolean> {
+  if (createdBy === null) {
+    return true;
+  }
+  return isOrganizationAdmin(createdBy, organizationId);
 }
 
 export async function deleteClassroomRecord(classroomId: string): Promise<void> {

@@ -13,6 +13,7 @@ export async function listActiveClassroomExemptions(params: { classroomId: strin
       machineHostname: row.machineHostname,
       classroomId: row.classroomId,
       scheduleId: row.scheduleId,
+      groupId: row.groupId ?? null,
       source: row.source === 'operational' ? 'operational' : 'schedule',
       reason: row.reason ?? null,
       createdBy: row.createdBy ?? null,

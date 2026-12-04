@@ -11,6 +11,7 @@ import {
   deleteClassroomExemptionForTenant,
 } from '../src/services/classrooms/classroom-exemptions.service.js';
 import { acquireTestDbLock, releaseTestDbLock } from './test-db.js';
+import { listActiveClassroomExemptions } from '../src/services/classrooms/classroom-exemption-read.service.js';
 
 const RUN_ID = Math.random().toString(36).slice(2, 10);
 const ORG_ID = `org_classroom_exemptions_${RUN_ID}`;
@@ -100,6 +101,16 @@ describe('classroom-exemptions.service', () => {
       name: `Classroom Exemptions Org ${RUN_ID}`,
       createdBy: ADMIN_ID,
     });
+
+    await db.insert(schema.cpMemberships).values([
+      { id: `membership_admin_${RUN_ID}`, userId: ADMIN_ID, organizationId: ORG_ID, role: 'admin' },
+      {
+        id: `membership_teacher_${RUN_ID}`,
+        userId: TEACHER_ID,
+        organizationId: ORG_ID,
+        role: 'teacher',
+      },
+    ]);
 
     await openpathDb.insert(openpathSchema.whitelistGroups).values({
       id: GROUP_ID,
@@ -269,6 +280,52 @@ describe('classroom-exemptions.service', () => {
     assert.strictEqual(created.groupId, GROUP_ID);
   });
 
+  it('creates timed exemptions for teachers with a group and lets teachers revoke them', async () => {
+    const classroom = await createClassroomForTenant({
+      ctx: adminCtx,
+      input: {
+        name: 'classroom-teacher-timed-exemptions',
+        displayName: 'Classroom Teacher Timed Exemptions',
+        defaultGroupId: GROUP_ID,
+      },
+    });
+
+    const machineId = `machine_teacher_timed_exemptions_${RUN_ID}`;
+    await openpathDb.insert(openpathSchema.machines).values({
+      id: machineId,
+      hostname: `machine-teacher-timed-exemptions-${RUN_ID}.test`,
+      classroomId: classroom.id,
+      version: '1.0.0',
+    });
+
+    const created = await createOperationalClassroomExemptionForTenant({
+      ctx: teacherCtx,
+      input: {
+        machineId,
+        classroomId: classroom.id,
+        durationHours: 2,
+        reason: 'Examen',
+        groupId: GROUP_ID,
+      },
+    });
+
+    assert.strictEqual(created.source, 'operational');
+    assert.strictEqual(created.groupId, GROUP_ID);
+    assert.strictEqual(created.createdBy, TEACHER_ID);
+
+    const listed = await listActiveClassroomExemptions({ classroomId: classroom.id });
+    assert.strictEqual(listed.exemptions.length, 1);
+    assert.strictEqual(listed.exemptions[0]?.groupId, GROUP_ID);
+
+    await deleteClassroomExemptionForTenant({ ctx: teacherCtx, id: created.id });
+
+    const remaining = await openpathDb
+      .select({ id: openpathSchema.machineExemptions.id })
+      .from(openpathSchema.machineExemptions)
+      .where(eq(openpathSchema.machineExemptions.id, created.id));
+    assert.strictEqual(remaining.length, 0);
+  });
+
   it('creates operational exemptions for admins and blocks teacher revocation', async () => {
     const classroom = await createClassroomForTenant({
       ctx: adminCtx,
@@ -286,20 +343,6 @@ describe('classroom-exemptions.service', () => {
       classroomId: classroom.id,
       version: '1.0.0',
     });
-
-    await assert.rejects(
-      () =>
-        createOperationalClassroomExemptionForTenant({
-          ctx: teacherCtx,
-          input: {
-            machineId,
-            classroomId: classroom.id,
-            durationHours: 4,
-            reason: 'Mantenimiento',
-          },
-        }),
-      /Admin access required/
-    );
 
     const before = new Date();
     const created = await createOperationalClassroomExemptionForTenant({
@@ -343,7 +386,7 @@ describe('classroom-exemptions.service', () => {
           ctx: teacherCtx,
           id: created.id,
         }),
-      /Only administrators can revoke operational exemptions/
+      /Only administrators can revoke exemptions created by an administrator/
     );
 
     await deleteClassroomExemptionForTenant({

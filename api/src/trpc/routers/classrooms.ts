@@ -43,6 +43,7 @@ const CreateOperationalExemptionSchema = z.object({
   classroomId: z.string().min(1),
   durationHours: z.number().int().min(1).max(24),
   reason: z.string().trim().min(3).max(500),
+  groupId: z.string().min(1).nullable().optional(),
 });
 
 export const classroomsRouter = router({
@@ -86,7 +87,7 @@ export const classroomsRouter = router({
       return createClassroomExemptionForTenant({ ctx, input });
     }),
 
-  createOperationalExemption: tenantAdminProcedure
+  createOperationalExemption: teacherOrAdminProcedure
     .input(CreateOperationalExemptionSchema)
     .mutation(async ({ ctx, input }) => {
       return createOperationalClassroomExemptionForTenant({ ctx, input });

@@ -1,5 +1,5 @@
 import { TRPCError } from '@trpc/server';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 
 import { db, schema } from '../db/index.js';
 
@@ -27,6 +27,24 @@ export async function listMembershipsForUser(
     .from(schema.cpMemberships)
     .where(eq(schema.cpMemberships.userId, userId))
     .limit(2);
+}
+
+export async function isOrganizationAdmin(
+  userId: string,
+  organizationId: string
+): Promise<boolean> {
+  const rows = await db
+    .select({ role: schema.cpMemberships.role })
+    .from(schema.cpMemberships)
+    .where(
+      and(
+        eq(schema.cpMemberships.userId, userId),
+        eq(schema.cpMemberships.organizationId, organizationId)
+      )
+    )
+    .limit(1);
+
+  return rows[0]?.role === 'admin';
 }
 
 export async function getSingleMembershipOrThrow(

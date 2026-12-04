@@ -988,7 +988,7 @@ describe('ClassroomPath classrooms integration (/cp/trpc)', async () => {
     });
   });
 
-  test('classrooms.createOperationalExemption is admin-only and teacher cannot revoke operational exemptions', async () => {
+  test('classrooms.createOperationalExemption: teachers create and revoke their own timed exemptions, not admin ones', async () => {
     await resetDb();
 
     const scenario = buildScenario();
@@ -1025,10 +1025,19 @@ describe('ClassroomPath classrooms integration (/cp/trpc)', async () => {
       { machineId, classroomId: classroom.id, durationHours: 4, reason: 'Mantenimiento' },
       bearerAuth(teacher.token)
     );
-    assertStatus(teacherCreate, 403);
-    const teacherCreateParsed = await parseTRPC(teacherCreate);
-    assert.strictEqual(teacherCreateParsed.code, 'FORBIDDEN');
-    assert.strictEqual(teacherCreateParsed.error, 'Admin access required');
+    assertStatus(teacherCreate, 200);
+    const { data: teacherExemption } = (await parseTRPC(teacherCreate)) as { data: any };
+    assert.strictEqual(teacherExemption.source, 'operational');
+    assert.strictEqual(teacherExemption.createdBy, teacher.userId);
+    assert.strictEqual(teacherExemption.groupId, null);
+
+    const teacherRevokesOwn = await trpcMutate(
+      integration.baseUrl,
+      'classrooms.deleteExemption',
+      { id: teacherExemption.id },
+      bearerAuth(teacher.token)
+    );
+    assertStatus(teacherRevokesOwn, 200);
 
     const createdAt = new Date(2026, 1, 3, 10, 30, 0, 0);
     await withFrozenDate(createdAt, async () => {
@@ -1080,7 +1089,7 @@ describe('ClassroomPath classrooms integration (/cp/trpc)', async () => {
       assert.strictEqual(teacherDeleteParsed.code, 'FORBIDDEN');
       assert.strictEqual(
         teacherDeleteParsed.error,
-        'Only administrators can revoke operational exemptions'
+        'Only administrators can revoke exemptions created by an administrator'
       );
 
       const adminDelete = await trpcMutate(

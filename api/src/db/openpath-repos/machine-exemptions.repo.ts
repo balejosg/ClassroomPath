@@ -76,6 +76,7 @@ export async function getActiveExemptionsForClassroom(params: {
     machineHostname: string;
     classroomId: string;
     scheduleId: string | null;
+    groupId: string | null;
     source: string;
     reason: string | null;
     createdBy: string | null;
@@ -90,6 +91,7 @@ export async function getActiveExemptionsForClassroom(params: {
       machineHostname: machines.hostname,
       classroomId: machineExemptions.classroomId,
       scheduleId: machineExemptions.scheduleId,
+      groupId: machineExemptions.groupId,
       source: machineExemptions.source,
       reason: machineExemptions.reason,
       createdBy: machineExemptions.createdBy,
@@ -108,12 +110,13 @@ export async function getActiveExemptionsForClassroom(params: {
 
 export async function getExemptionById(
   id: string
-): Promise<Pick<MachineExemptionRow, 'id' | 'classroomId' | 'source'> | undefined> {
+): Promise<Pick<MachineExemptionRow, 'id' | 'classroomId' | 'source' | 'createdBy'> | undefined> {
   const existing = await openpathDb
     .select({
       id: machineExemptions.id,
       classroomId: machineExemptions.classroomId,
       source: machineExemptions.source,
+      createdBy: machineExemptions.createdBy,
     })
     .from(machineExemptions)
     .where(eq(machineExemptions.id, id))
