@@ -142,6 +142,7 @@ cleanup_production_disk_if_needed() { :; }
 login_production_registry() { :; }
 prepare_openpath_firefox_assets_from_image() { step assets; }
 activate_openpath_firefox_assets_generation() { :; }
+persist_openpath_firefox_release_dir() { :; }
 write_release_runtime_state() { step pending; }
 deployment_state_persist_v2_release() { step persist; }
 apply_release_runtime_projection_to_env_file() { step projection; }

@@ -50,6 +50,79 @@ test('Firefox generation preparation preserves the active asset pointer until ac
   }
 });
 
+// 2026-12-04 incident: a manual `docker compose --env-file ../config/.env up api`
+// hotfix recreated the API without OPENPATH_FIREFOX_RELEASE_DIR; the compose
+// fallback pointed at an empty /srv directory and the XPI returned 404 for hours.
+test('deploys persist the active Firefox release mount in the runtime env file', () => {
+  const root = mkdtempSync(join(tmpdir(), 'cp-firefox-persist-'));
+  try {
+    const envFile = join(root, 'config.env');
+    writeFileSync(envFile, 'OPENPATH_FIREFOX_RELEASE_DIR=/srv/stale\nKEEP=1\n');
+    const result = spawnSync(
+      'bash',
+      [
+        '-c',
+        `
+      set -euo pipefail
+      source "$1"
+      source "$2"
+      export CLASSROOMPATH_DEPLOY_ROOT="$3"
+      unset OPENPATH_FIREFOX_RELEASE_HOST_ROOT
+      persist_openpath_firefox_release_dir "$4"
+    `,
+        'persist',
+        commonHelper,
+        releaseRuntimeHelper,
+        root,
+        envFile,
+      ],
+      { encoding: 'utf8' }
+    );
+    assert.equal(result.status, 0, result.stderr);
+    const lines = readFileSync(envFile, 'utf8').trim().split('\n');
+    assert.deepEqual(
+      lines.filter((line) => line.startsWith('OPENPATH_FIREFOX_RELEASE_DIR=')),
+      [`OPENPATH_FIREFOX_RELEASE_DIR=${root}/openpath-firefox-release/current`]
+    );
+    assert.ok(lines.includes('KEEP=1'));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('every deploy and recovery path persists the Firefox release mount', () => {
+  const callers = {
+    'scripts/lib/deploy-production-runtime.sh':
+      'persist_openpath_firefox_release_dir "$PRODUCTION_CANDIDATE_ENV_FILE" || return 1',
+    'scripts/deploy-staging-remote.sh':
+      'persist_openpath_firefox_release_dir "$STAGING_CANDIDATE_ENV_FILE" || return 1',
+    'scripts/lib/production-recovery-executor.sh':
+      'if ! persist_openpath_firefox_release_dir "$APP_DIR/config/.env"; then',
+  };
+  for (const [file, call] of Object.entries(callers)) {
+    assert.ok(
+      readFileSync(resolve(projectRoot, file), 'utf8').includes(call),
+      `${file} must persist OPENPATH_FIREFOX_RELEASE_DIR`
+    );
+  }
+});
+
+test('compose falls back to the deploy root Firefox release, never an unrelated directory', () => {
+  const compose = readFileSync(resolve(projectRoot, 'docker/docker-compose.yml'), 'utf8');
+  const match = compose.match(
+    /\$\{OPENPATH_FIREFOX_RELEASE_DIR:-([^}]+)\}:\/openpath-firefox-release:ro/
+  );
+  assert.ok(match, 'compose must mount OPENPATH_FIREFOX_RELEASE_DIR read-only');
+  // Compose resolves relative bind sources against the compose file directory,
+  // which deploys place at <deploy_root>/app/docker.
+  for (const deployRoot of ['/opt/classroompath', '/srv/classroompath']) {
+    assert.equal(
+      resolve(deployRoot, 'app/docker', match[1]),
+      `${deployRoot}/openpath-firefox-release/current`
+    );
+  }
+});
+
 const runtimeProjectionKeys = [
   'RELEASE_ID',
   'RC_RUN_ID',

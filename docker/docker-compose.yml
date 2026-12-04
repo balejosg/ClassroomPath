@@ -115,7 +115,11 @@ services:
       - 'host.docker.internal:host-gateway'
     volumes:
       - api-data:/app/data
-      - ${OPENPATH_FIREFOX_RELEASE_DIR:-/srv/classroompath/openpath-firefox-release/current}:/openpath-firefox-release:ro
+      # Deploys persist OPENPATH_FIREFOX_RELEASE_DIR in config/.env. The fallback is
+      # relative to this file (<deploy_root>/app/docker), so a manual recreate
+      # without the variable still mounts <deploy_root>/openpath-firefox-release/current
+      # instead of an unrelated empty directory.
+      - ${OPENPATH_FIREFOX_RELEASE_DIR:-../../openpath-firefox-release/current}:/openpath-firefox-release:ro
       - windows_offline_installer_templates:/app/var/windows-offline-installer/templates:ro
       - windows_offline_installer_artifacts:/app/var/windows-offline-installer/artifacts:rw
     depends_on:

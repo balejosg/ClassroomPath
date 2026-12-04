@@ -437,6 +437,32 @@ void describe('Smoke Tests - Live Deployment Verification', () => {
       }
     });
 
+    // A container recreated with the wrong Firefox release mount still reports
+    // healthy, but every new enrollment silently loses the managed extension.
+    void test('GET /api/extensions/firefox/openpath.xpi serves the signed extension package', async () => {
+      const response = await fetchWithRetry(
+        `${SMOKE_TEST_URL}/api/extensions/firefox/openpath.xpi`
+      );
+
+      assert.strictEqual(
+        response.status,
+        200,
+        `Firefox extension package should return 200, got ${response.status}. ` +
+          'Check that the API mounts <deploy_root>/openpath-firefox-release/current.'
+      );
+      assert.match(response.headers.get('content-type') ?? '', /^application\/x-xpinstall/);
+      const body = new Uint8Array(await response.arrayBuffer());
+      assert.ok(
+        body.length > 1024,
+        `Firefox extension package is too small (${body.length} bytes)`
+      );
+      assert.deepStrictEqual(
+        Array.from(body.subarray(0, 2)),
+        [0x50, 0x4b],
+        'Firefox extension package should be a ZIP (XPI) archive'
+      );
+    });
+
     void test('GET /api/nonexistent returns proper 404 (not path-stripped 404)', async () => {
       const response = await fetchWithRetry(`${SMOKE_TEST_URL}/api/nonexistent-endpoint-12345`);
 

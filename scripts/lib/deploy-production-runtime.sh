@@ -257,6 +257,7 @@ production_runtime_adapter_prepare() {
     "${DEPLOYMENT_STATE_RELEASES_DIR:-$STATE_DIR/releases}/$RELEASE_ID/runtime.env" \
     "$PRODUCTION_CANDIDATE_ENV_FILE" || return 1
   upsert_env_file_var "$PRODUCTION_CANDIDATE_ENV_FILE" OPENPATH_FIREFOX_RELEASE_ROOT /openpath-firefox-release || return 1
+  persist_openpath_firefox_release_dir "$PRODUCTION_CANDIDATE_ENV_FILE" || return 1
   export CP_REQUIRE_PUSH_NOTIFICATIONS=1
   bash "$APP_DIR/scripts/sync-billing-env.sh" "$PRODUCTION_CANDIDATE_ENV_FILE" || return 1
   bash "$APP_DIR/scripts/validate-runtime-config-docker.sh" --app-dir "$APP_DIR" --env-file "$PRODUCTION_CANDIDATE_ENV_FILE" || return 1

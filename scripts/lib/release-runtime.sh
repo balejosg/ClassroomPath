@@ -197,10 +197,24 @@ prepare_openpath_firefox_assets_from_image() {
   fi
 }
 
+openpath_firefox_release_current_dir() {
+  printf '%s/current\n' "${OPENPATH_FIREFOX_RELEASE_HOST_ROOT:-${CLASSROOMPATH_DEPLOY_ROOT:-/srv/classroompath}/openpath-firefox-release}"
+}
+
+# Persist the stable `current` mount source next to the rest of the runtime
+# config, so any later `docker compose --env-file ../config/.env up api`
+# (manual hotfix, recovery) mounts the active Firefox release.
+persist_openpath_firefox_release_dir() {
+  local env_file="$1"
+  [ -n "$env_file" ] || return 1
+  upsert_env_file_var "$env_file" OPENPATH_FIREFOX_RELEASE_DIR "$(openpath_firefox_release_current_dir)"
+}
+
 activate_openpath_firefox_assets_generation() {
   local generation="${OPENPATH_FIREFOX_RELEASE_GENERATION:-}"
-  local host_root="${OPENPATH_FIREFOX_RELEASE_HOST_ROOT:-${CLASSROOMPATH_DEPLOY_ROOT:-/srv/classroompath}/openpath-firefox-release}"
+  local current_dir=""
+  current_dir="$(openpath_firefox_release_current_dir)" || return 1
   [ -d "$generation" ] && [ ! -L "$generation" ] || return 1
-  ln -sfn "$generation" "$host_root/current" || return 1
-  export OPENPATH_FIREFOX_RELEASE_DIR="$host_root/current"
+  ln -sfn "$generation" "$current_dir" || return 1
+  export OPENPATH_FIREFOX_RELEASE_DIR="$current_dir"
 }

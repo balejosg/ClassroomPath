@@ -523,6 +523,10 @@ if ! upsert_env_file_var "$APP_DIR/config/.env" OPENPATH_FIREFOX_RELEASE_ROOT /o
   log_error "Unable to restore the OpenPath Firefox release root for production rollback"
   exit 1
 fi
+if ! persist_openpath_firefox_release_dir "$APP_DIR/config/.env"; then
+  log_error "Unable to restore the OpenPath Firefox release mount for production rollback"
+  exit 1
+fi
 
 log_info "Pulling previous immutable images for rollback..."
 if ! prepare_openpath_firefox_assets_from_image "$OPENPATH_FIREFOX_ASSETS_IMAGE" "$APP_SHA"; then

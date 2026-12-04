@@ -878,6 +878,7 @@ prepare_staging_release_candidate_runtime_projection() {
     "$runtime_projection_file" \
     "$STAGING_CANDIDATE_ENV_FILE" || return 1
   upsert_env_file_var "$STAGING_CANDIDATE_ENV_FILE" OPENPATH_FIREFOX_RELEASE_ROOT /openpath-firefox-release || return 1
+  persist_openpath_firefox_release_dir "$STAGING_CANDIDATE_ENV_FILE" || return 1
 }
 
 activate_staging_release_candidate_runtime_projection() {
