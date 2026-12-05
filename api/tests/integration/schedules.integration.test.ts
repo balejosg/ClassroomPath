@@ -679,6 +679,91 @@ describe('ClassroomPath schedules integration (/cp/trpc)', async () => {
     assert.match(String(overlapJson.error), /reservado/i);
   });
 
+  test('weekly and one-off schedules of a classroom cannot overlap', async () => {
+    await resetDb();
+
+    const adminUserId = 'sched-admin-cross-conflict';
+    const adminEmail = uniqueEmail('admin-cross-conflict');
+    await ensureOpenPathUser({ userId: adminUserId, email: adminEmail, name: 'Admin Cross' });
+    const adminToken = signToken({
+      jwtSecret: TEST_JWT_SECRET,
+      userId: adminUserId,
+      email: adminEmail,
+      name: 'Admin Cross',
+      roles: [{ role: 'admin' }],
+    });
+    await bootstrapOrg({
+      baseUrl: integration.baseUrl,
+      token: adminToken,
+      name: 'Schedules Cross Org',
+    });
+    const { classroomId } = await createClassroom({ token: adminToken });
+    const { groupId } = await createGroup({ token: adminToken }, 'sched-cross-conflict-group');
+    const auth = bearerAuth(adminToken);
+
+    // Wednesday 2099-03-04, 10:00-11:00 Europe/Madrid (CET, UTC+1): always in the future.
+    const oneOff = await trpcMutate(
+      integration.baseUrl,
+      'schedules.createOneOff',
+      { classroomId, groupId, startAt: '2099-03-04T09:00:00Z', endAt: '2099-03-04T10:00:00Z' },
+      auth
+    );
+    assertStatus(oneOff, 200);
+    const oneOffId = ((await parseTRPC(oneOff)) as any).data.id as string;
+
+    const weeklyOverlap = await trpcMutate(
+      integration.baseUrl,
+      'schedules.create',
+      { classroomId, groupId, dayOfWeek: 3, startTime: '10:30', endTime: '12:00' },
+      auth
+    );
+    const weeklyOverlapJson = (await parseTRPC(weeklyOverlap)) as any;
+    assert.strictEqual(weeklyOverlapJson.code, 'CONFLICT');
+    assert.match(String(weeklyOverlapJson.error), /reservado/i);
+
+    const weeklyFree = await trpcMutate(
+      integration.baseUrl,
+      'schedules.create',
+      { classroomId, groupId, dayOfWeek: 3, startTime: '11:00', endTime: '12:00' },
+      auth
+    );
+    assertStatus(weeklyFree, 200);
+    const weeklyId = ((await parseTRPC(weeklyFree)) as any).data.id as string;
+
+    const moveWeekly = await trpcMutate(
+      integration.baseUrl,
+      'schedules.update',
+      { id: weeklyId, startTime: '09:00', endTime: '10:30' },
+      auth
+    );
+    assert.strictEqual(((await parseTRPC(moveWeekly)) as any).code, 'CONFLICT');
+
+    const oneOffOverlap = await trpcMutate(
+      integration.baseUrl,
+      'schedules.createOneOff',
+      { classroomId, groupId, startAt: '2099-03-11T10:30:00Z', endAt: '2099-03-11T11:30:00Z' },
+      auth
+    );
+    assert.strictEqual(((await parseTRPC(oneOffOverlap)) as any).code, 'CONFLICT');
+
+    const moveOneOff = await trpcMutate(
+      integration.baseUrl,
+      'schedules.updateOneOff',
+      { id: oneOffId, startAt: '2099-03-04T09:30:00Z', endAt: '2099-03-04T10:30:00Z' },
+      auth
+    );
+    assert.strictEqual(((await parseTRPC(moveOneOff)) as any).code, 'CONFLICT');
+
+    // A one-off that already ended does not block the weekly slot.
+    const pastOneOffDay = await trpcMutate(
+      integration.baseUrl,
+      'schedules.create',
+      { classroomId, groupId, dayOfWeek: 4, startTime: '10:00', endTime: '11:00' },
+      auth
+    );
+    assertStatus(pastOneOffDay, 200);
+  });
+
   test('updateOneOff enforces owner/admin and rejects weekly schedule IDs', async () => {
     await resetDb();
 

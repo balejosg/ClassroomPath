@@ -3,6 +3,10 @@
 // compute "now" in an explicit timezone.
 const SCHEDULE_TIMEZONE = process.env.SCHEDULE_TIMEZONE || process.env.TZ || 'Europe/Madrid';
 
+export function getScheduleTimeZone(): string {
+  return SCHEDULE_TIMEZONE;
+}
+
 const WEEKDAY_BY_SHORT_EN: Record<string, number> = {
   Sun: 0,
   Mon: 1,

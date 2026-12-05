@@ -120,6 +120,9 @@ export async function updateOneOffScheduleForTenant(params: {
     startAt: nextStartAt,
     endAt: nextEndAt,
     excludeId: params.input.id,
+    checkOtherKind:
+      nextStartAt.getTime() !== oneOffBase.startAt.getTime() ||
+      nextEndAt.getTime() !== oneOffBase.endAt.getTime(),
   });
 
   const updateValues: Partial<NewSchedule> = {

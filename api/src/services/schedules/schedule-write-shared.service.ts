@@ -1,13 +1,16 @@
 import { TRPCError } from '@trpc/server';
+import { weeklySlotOverlapsInterval } from '../../openpath/schedule-time.js';
 
 import {
   findConflictingOneOffScheduleId,
   findConflictingWeeklyScheduleId,
+  getOneOffSchedulesForClassroom,
   getScheduleById,
+  getWeeklySchedulesForClassroom,
   weeklyRecurrenceWhereClause as repoWeeklyRecurrenceWhereClause,
   type ScheduleRow,
 } from '../../db/openpath-repos/schedules.repo.js';
-import { normalizeTimeHHMM, parseTimeToMinutes } from './schedule-time.js';
+import { getScheduleTimeZone, normalizeTimeHHMM, parseTimeToMinutes } from './schedule-time.js';
 import { isOrgAdmin } from '../../lib/tenant-access.js';
 
 export type DbSchedule = ScheduleRow;
@@ -63,13 +66,60 @@ export function assertQuarterHourInstant(date: Date, field: string): void {
   }
 }
 
+// Weekly and one-off reservations of the same classroom must not overlap.
+// Callers pass checkOtherKind=false when an edit leaves the time unchanged, so a
+// pre-existing overlap never blocks unrelated edits such as changing the group.
+
+async function findWeeklyScheduleOverlappingInterval(params: {
+  classroomId: string;
+  startAt: Date;
+  endAt: Date;
+}): Promise<string | undefined> {
+  const weekly = await getWeeklySchedulesForClassroom(params.classroomId);
+  const timeZone = getScheduleTimeZone();
+  return weekly.find(
+    (row) =>
+      row.dayOfWeek !== null &&
+      row.startTime !== null &&
+      row.endTime !== null &&
+      weeklySlotOverlapsInterval(
+        { dayOfWeek: row.dayOfWeek, startTime: row.startTime, endTime: row.endTime },
+        params.startAt,
+        params.endAt,
+        timeZone
+      )
+  )?.id;
+}
+
+async function findOneOffScheduleOverlappingWeeklySlot(params: {
+  classroomId: string;
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+  now?: Date;
+}): Promise<string | undefined> {
+  const now = params.now ?? new Date();
+  const oneOffs = await getOneOffSchedulesForClassroom(params.classroomId);
+  const timeZone = getScheduleTimeZone();
+  return oneOffs.find((row) => {
+    if (!row.startAt || !row.endAt || row.endAt.getTime() <= now.getTime()) return false;
+    const from = row.startAt.getTime() < now.getTime() ? now : row.startAt;
+    return weeklySlotOverlapsInterval(params, from, row.endAt, timeZone);
+  })?.id;
+}
+
 export async function assertNoOneOffConflict(params: {
   classroomId: string;
   startAt: Date;
   endAt: Date;
   excludeId?: string;
+  checkOtherKind?: boolean;
 }): Promise<void> {
-  const conflictId = await findConflictingOneOffScheduleId(params);
+  const conflictId =
+    (await findConflictingOneOffScheduleId(params)) ??
+    (params.checkOtherKind === false
+      ? undefined
+      : await findWeeklyScheduleOverlappingInterval(params));
 
   if (conflictId) {
     throw new TRPCError({
@@ -85,8 +135,13 @@ export async function assertNoConflict(params: {
   startTime: string;
   endTime: string;
   excludeId?: string;
+  checkOtherKind?: boolean;
 }): Promise<void> {
-  const conflictId = await findConflictingWeeklyScheduleId(params);
+  const conflictId =
+    (await findConflictingWeeklyScheduleId(params)) ??
+    (params.checkOtherKind === false
+      ? undefined
+      : await findOneOffScheduleOverlappingWeeklySlot(params));
 
   if (conflictId) {
     throw new TRPCError({

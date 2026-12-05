@@ -19,7 +19,7 @@ import {
   type DbSchedule,
   type ScheduleWriteContext,
 } from './schedule-write-shared.service.js';
-import { parseTimeToMinutes } from './schedule-time.js';
+import { normalizeTimeHHMM, parseTimeToMinutes } from './schedule-time.js';
 
 export interface WeeklyScheduleUpdateInput {
   id: string;
@@ -119,6 +119,10 @@ export async function updateWeeklyScheduleForTenant(params: {
     startTime: nextStart,
     endTime: nextEnd,
     excludeId: params.input.id,
+    checkOtherKind:
+      nextDayOfWeek !== weeklyBase.dayOfWeek ||
+      normalizeTimeHHMM(nextStart) !== weeklyBase.startTime ||
+      normalizeTimeHHMM(nextEnd) !== weeklyBase.endTime,
   });
 
   const updateValues: Partial<NewSchedule> = {
