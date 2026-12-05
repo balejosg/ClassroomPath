@@ -6,6 +6,7 @@ import { TEST_JWT_SECRET } from '../helpers/test-env.js';
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert';
+import { eq } from 'drizzle-orm';
 
 import {
   trpcQuery,
@@ -574,6 +575,150 @@ describe('ClassroomPath classrooms integration (/cp/trpc)', async () => {
     const { data: got } = (await parseTRPC(getResp)) as { data: any };
     assert.ok(got, 'group should still exist for other org');
     assert.strictEqual(String(got.id), groupId);
+  });
+
+  test('groups.delete lets only the creating teacher delete and blocks groups in use', async () => {
+    await resetDb();
+
+    const adminUserId = 'groups-owner-delete-admin';
+    const adminEmail = uniqueEmail('god-admin');
+    await ensureOpenPathUser({ userId: adminUserId, email: adminEmail, name: 'Admin User' });
+    const adminToken = signToken({
+      jwtSecret: TEST_JWT_SECRET,
+      userId: adminUserId,
+      email: adminEmail,
+      name: 'Admin User',
+      roles: [{ role: 'admin' }],
+    });
+    const { organizationId } = await bootstrapOrg({
+      baseUrl: integration.baseUrl,
+      token: adminToken,
+      name: 'Classrooms Test Org',
+    });
+
+    async function approvedTeacher(userId: string): Promise<string> {
+      const email = uniqueEmail(userId);
+      await ensureOpenPathUser({ userId, email, name: userId });
+      const token = signToken({
+        jwtSecret: TEST_JWT_SECRET,
+        userId,
+        email,
+        name: userId,
+        roles: [{ role: 'teacher', groupIds: [] }],
+      });
+      await approveOrganizationMember({
+        baseUrl: integration.baseUrl,
+        adminToken,
+        memberToken: token,
+        memberUserId: userId,
+        organizationId,
+        role: 'teacher',
+      });
+      return token;
+    }
+
+    async function teacherCreatesGroup(token: string, name: string): Promise<string> {
+      const resp = await trpcMutate(
+        integration.baseUrl,
+        'groups.create',
+        { name, displayName: name },
+        bearerAuth(token)
+      );
+      assertStatus(resp, 200);
+      const { data } = (await parseTRPC(resp)) as { data: any };
+      return String(data.id);
+    }
+
+    async function deletionStatus(token: string, groupId: string) {
+      const resp = await trpcQuery(
+        integration.baseUrl,
+        'groups.deletionStatus',
+        { id: groupId },
+        bearerAuth(token)
+      );
+      assertStatus(resp, 200);
+      const { data } = (await parseTRPC(resp)) as {
+        data: {
+          canDelete: boolean;
+          usages: { classroomName: string; reasons: string[] }[];
+        };
+      };
+      return data;
+    }
+
+    const creatorToken = await approvedTeacher('groups-owner-delete-creator');
+    const otherTeacherToken = await approvedTeacher('groups-owner-delete-other');
+
+    const groupId = await teacherCreatesGroup(creatorToken, 'creator-group');
+    const { groupId: adminGroupId } = await createGroup({ token: adminToken }, 'admin-group');
+
+    // A teacher cannot delete a group they did not create, even the admin's.
+    assert.strictEqual((await deletionStatus(otherTeacherToken, groupId)).canDelete, false);
+    const otherDelete = await trpcMutate(
+      integration.baseUrl,
+      'groups.delete',
+      { id: groupId },
+      bearerAuth(otherTeacherToken)
+    );
+    assertStatus(otherDelete, 403);
+    const adminGroupDelete = await trpcMutate(
+      integration.baseUrl,
+      'groups.delete',
+      { id: adminGroupId },
+      bearerAuth(creatorToken)
+    );
+    assertStatus(adminGroupDelete, 403);
+
+    // A group used as a classroom default is blocked, naming the classroom.
+    const { classroomId } = await createClassroom(
+      { token: adminToken },
+      { name: 'owner-delete-classroom', displayName: 'Aula Informática 3', defaultGroupId: groupId }
+    );
+    const blockedStatus = await deletionStatus(creatorToken, groupId);
+    assert.strictEqual(blockedStatus.canDelete, true);
+    assert.deepStrictEqual(
+      blockedStatus.usages.map((usage) => [usage.classroomName, usage.reasons]),
+      [['Aula Informática 3', ['default']]]
+    );
+    const blockedDelete = await trpcMutate(
+      integration.baseUrl,
+      'groups.delete',
+      { id: groupId },
+      bearerAuth(creatorToken)
+    );
+    assertStatus(blockedDelete, 409);
+    const blockedBody = (await blockedDelete.json()) as { error?: { message?: string } };
+    assert.match(blockedBody.error?.message ?? '', /Aula Informática 3 \(default group\)/);
+
+    // Once the classroom stops using it, the creator can delete it, even disabled.
+    const unassign = await trpcMutate(
+      integration.baseUrl,
+      'classrooms.update',
+      { id: classroomId, defaultGroupId: adminGroupId },
+      bearerAuth(adminToken)
+    );
+    assertStatus(unassign, 200);
+    const disable = await trpcMutate(
+      integration.baseUrl,
+      'groups.update',
+      { id: groupId, displayName: 'creator-group', enabled: false },
+      bearerAuth(creatorToken)
+    );
+    assertStatus(disable, 200);
+    assert.deepStrictEqual((await deletionStatus(creatorToken, groupId)).usages, []);
+
+    const ownDelete = await trpcMutate(
+      integration.baseUrl,
+      'groups.delete',
+      { id: groupId },
+      bearerAuth(creatorToken)
+    );
+    assertStatus(ownDelete, 200);
+    const remaining = await openpathDb
+      .select({ id: openpathSchema.whitelistGroups.id })
+      .from(openpathSchema.whitelistGroups)
+      .where(eq(openpathSchema.whitelistGroups.id, groupId));
+    assert.deepStrictEqual(remaining, []);
   });
 
   test('classrooms.update enforces teacher group ownership for defaultGroupId', async () => {

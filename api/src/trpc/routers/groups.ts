@@ -22,6 +22,7 @@ import {
   bulkDeleteOrganizationGroupRules,
   createOrganizationGroup,
   deleteOrganizationGroup,
+  getOrganizationGroupDeletionStatus,
   updateOrganizationGroup,
 } from '../../services/group-write.service.js';
 
@@ -202,6 +203,17 @@ export const groupsRouter = router({
       visibility: input.visibility,
     });
   }),
+
+  deletionStatus: tenantMemberProcedure
+    .input(z.object({ id: z.string() }))
+    .query(async ({ ctx, input }) => {
+      return getOrganizationGroupDeletionStatus({
+        organizationId: ctx.organizationId,
+        userId: ctx.user.sub,
+        userRole: ctx.userRole,
+        groupId: input.id,
+      });
+    }),
 
   delete: tenantMemberProcedure
     .input(z.object({ id: z.string() }))

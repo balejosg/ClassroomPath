@@ -1,7 +1,7 @@
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, or } from 'drizzle-orm';
 import { nanoid } from 'nanoid';
 
-import { openpathDb, whitelistGroups, whitelistRules } from '../openpath.js';
+import { classrooms, openpathDb, schedules, whitelistGroups, whitelistRules } from '../openpath.js';
 import { notifyOpenPathGroupChanged } from './publish.js';
 
 // Owning module for whitelist_groups writes (and the group display-name read
@@ -125,4 +125,58 @@ export async function getGroupDisplayNamesByIds(
   }
 
   return map;
+}
+
+export interface GroupClassroomRow {
+  id: string;
+  name: string;
+  displayName: string;
+}
+
+/**
+ * Read model for "is this group still in use?": among `classroomIds`, the
+ * classrooms that have the group as default/active group, and those with a
+ * weekly or not-yet-finished one-off schedule for it.
+ */
+export async function listGroupClassroomUsageRows(
+  groupId: string,
+  classroomIds: readonly string[],
+  now: Date
+): Promise<{
+  assigned: (GroupClassroomRow & { defaultGroupId: string | null; activeGroupId: string | null })[];
+  scheduled: GroupClassroomRow[];
+}> {
+  if (classroomIds.length === 0) {
+    return { assigned: [], scheduled: [] };
+  }
+
+  const assigned = await openpathDb
+    .select({
+      id: classrooms.id,
+      name: classrooms.name,
+      displayName: classrooms.displayName,
+      defaultGroupId: classrooms.defaultGroupId,
+      activeGroupId: classrooms.activeGroupId,
+    })
+    .from(classrooms)
+    .where(
+      and(
+        inArray(classrooms.id, [...classroomIds]),
+        or(eq(classrooms.defaultGroupId, groupId), eq(classrooms.activeGroupId, groupId))
+      )
+    );
+
+  const scheduled = await openpathDb
+    .select({ id: classrooms.id, name: classrooms.name, displayName: classrooms.displayName })
+    .from(schedules)
+    .innerJoin(classrooms, eq(schedules.classroomId, classrooms.id))
+    .where(
+      and(
+        eq(schedules.groupId, groupId),
+        inArray(classrooms.id, [...classroomIds]),
+        or(isNull(schedules.endAt), gt(schedules.endAt, now))
+      )
+    );
+
+  return { assigned, scheduled };
 }

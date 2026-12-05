@@ -80,6 +80,7 @@ export const CROSS_TENANT_CASES: Record<string, CrossTenantCase> = {
   })),
   'groups.update': reject('NOT_FOUND', (a) => ({ id: a.groupId, displayName: 'hijacked' })),
   'groups.delete': reject('NOT_FOUND', (a) => ({ id: a.groupId })),
+  'groups.deletionStatus': reject('NOT_FOUND', (a) => ({ id: a.groupId })),
   'groups.addRule': reject('NOT_FOUND', (a) => ({
     groupId: a.groupId,
     type: 'whitelist',

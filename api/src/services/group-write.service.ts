@@ -3,6 +3,7 @@ import { addGroupToTeacherRole } from './group-role-membership.service.js';
 export {
   bulkDeleteOrganizationGroupRules,
   deleteOrganizationGroup,
+  getOrganizationGroupDeletionStatus,
 } from './group-delete.service.js';
 export {
   createOrganizationGroup,

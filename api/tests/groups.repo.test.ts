@@ -2,12 +2,20 @@ import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
 import { eq, inArray } from 'drizzle-orm';
 
-import { openpathDb, whitelistGroups, whitelistRules } from '../src/db/openpath.js';
+import {
+  classrooms,
+  openpathDb,
+  schedules,
+  users,
+  whitelistGroups,
+  whitelistRules,
+} from '../src/db/openpath.js';
 import {
   createGroupWithRules,
   deleteGroupCascade,
   getGroupById,
   getGroupDisplayNamesByIds,
+  listGroupClassroomUsageRows,
   updateGroupAndNotify,
 } from '../src/db/openpath-repos/groups.repo.js';
 import { startOpenPathNotifyCapture } from './helpers/openpath-notify.js';
@@ -134,5 +142,92 @@ describe('groups.repo', () => {
       `grepo-${RUN_ID}-disp`,
       'blank displayName falls back to name'
     );
+  });
+
+  it('listGroupClassroomUsageRows reports assigned and scheduled classrooms within scope', async () => {
+    const group = await createGroupWithRules({
+      name: `grepo-${RUN_ID}-usage`,
+      displayName: 'Groups Repo Usage',
+      enabled: 1,
+      rules: [],
+    });
+    createdGroupIds.add(group.id);
+    const teacherId = `grepo_teacher_${RUN_ID}`;
+    const ids = {
+      assigned: `grepo_c_assigned_${RUN_ID}`,
+      weekly: `grepo_c_weekly_${RUN_ID}`,
+      finished: `grepo_c_finished_${RUN_ID}`,
+      outOfScope: `grepo_c_scope_${RUN_ID}`,
+    };
+    const now = new Date('2026-12-05T10:00:00.000Z');
+
+    await openpathDb.insert(users).values({
+      id: teacherId,
+      email: `${teacherId}@test.local`,
+      name: 'Groups Repo Teacher',
+      passwordHash: 'hashed',
+      isActive: true,
+      emailVerified: true,
+    });
+    await openpathDb.insert(classrooms).values([
+      {
+        id: ids.assigned,
+        name: `grepo-a-${RUN_ID}`,
+        displayName: 'Assigned',
+        activeGroupId: group.id,
+      },
+      { id: ids.weekly, name: `grepo-w-${RUN_ID}`, displayName: 'Weekly' },
+      { id: ids.finished, name: `grepo-f-${RUN_ID}`, displayName: 'Finished' },
+      {
+        id: ids.outOfScope,
+        name: `grepo-o-${RUN_ID}`,
+        displayName: 'Out of scope',
+        defaultGroupId: group.id,
+      },
+    ]);
+    await openpathDb.insert(schedules).values([
+      {
+        classroomId: ids.weekly,
+        teacherId,
+        groupId: group.id,
+        dayOfWeek: 1,
+        startTime: '08:00',
+        endTime: '09:00',
+        recurrence: 'weekly',
+      },
+      {
+        classroomId: ids.finished,
+        teacherId,
+        groupId: group.id,
+        startAt: new Date('2026-12-01T08:00:00.000Z'),
+        endAt: new Date('2026-12-01T09:00:00.000Z'),
+        recurrence: 'one_off',
+      },
+    ]);
+
+    try {
+      const usage = await listGroupClassroomUsageRows(
+        group.id,
+        [ids.assigned, ids.weekly, ids.finished],
+        now
+      );
+
+      assert.deepEqual(
+        usage.assigned.map((row) => [row.id, row.activeGroupId]),
+        [[ids.assigned, group.id]]
+      );
+      assert.deepEqual(
+        usage.scheduled.map((row) => row.id),
+        [ids.weekly]
+      );
+      assert.deepEqual(await listGroupClassroomUsageRows(group.id, [], now), {
+        assigned: [],
+        scheduled: [],
+      });
+    } finally {
+      await openpathDb.delete(schedules).where(eq(schedules.groupId, group.id));
+      await openpathDb.delete(classrooms).where(inArray(classrooms.id, Object.values(ids)));
+      await openpathDb.delete(users).where(eq(users.id, teacherId));
+    }
   });
 });
