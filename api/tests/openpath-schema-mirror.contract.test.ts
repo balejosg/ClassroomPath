@@ -36,6 +36,7 @@ void describe('discoverMirroredTables', () => {
     assert.deepStrictEqual(sqlNames, [
       'classrooms',
       'email_verification_tokens',
+      'health_reports',
       'machine_exemptions',
       'machines',
       'password_reset_tokens',
@@ -43,6 +44,7 @@ void describe('discoverMirroredTables', () => {
       'requests',
       'roles',
       'schedules',
+      'user_favorite_classrooms',
       'users',
       'whitelist_groups',
       'whitelist_rules',

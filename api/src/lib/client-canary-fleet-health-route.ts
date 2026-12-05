@@ -13,9 +13,7 @@
  */
 import { timingSafeEqual } from 'node:crypto';
 import type { Request, RequestHandler } from 'express';
-import { and, eq, inArray, max } from 'drizzle-orm';
-
-import { healthReports, openpathDb } from '../db/openpath.js';
+import { listLatestHealthReportsByHostname } from '../db/openpath-repos/health-reports.repo.js';
 import { config } from '../config.js';
 
 export const FLEET_HEALTH_MAX_HOSTNAMES = 50;
@@ -96,33 +94,7 @@ async function lookupLatestHealthReports(
     return {};
   }
 
-  const latest = openpathDb
-    .select({
-      hostname: healthReports.hostname,
-      reportedAt: max(healthReports.reportedAt).as('reported_at'),
-    })
-    .from(healthReports)
-    .where(inArray(healthReports.hostname, hostnames))
-    .groupBy(healthReports.hostname)
-    .as('latest_health_reports');
-
-  const rows = await openpathDb
-    .select({
-      hostname: healthReports.hostname,
-      status: healthReports.status,
-      reasonCodes: healthReports.reasonCodes,
-      version: healthReports.version,
-      reportedAt: healthReports.reportedAt,
-    })
-    .from(healthReports)
-    .innerJoin(
-      latest,
-      and(
-        eq(healthReports.hostname, latest.hostname),
-        eq(healthReports.reportedAt, latest.reportedAt)
-      )
-    )
-    .where(inArray(healthReports.hostname, hostnames));
+  const rows = await listLatestHealthReportsByHostname(hostnames);
 
   const reports: Record<string, FleetHealthReport> = {};
   for (const row of rows) {
