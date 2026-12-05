@@ -64,6 +64,75 @@ describe('classroom-presenter', () => {
     });
   });
 
+  describe('presentMachineForClassroomList decommission', () => {
+    const now = new Date('2025-01-01T00:00:00.000Z');
+    const base = { id: 'm3', hostname: 'pc-3', classroomId: 'c1', version: null, lastSeen: now };
+
+    it('exposes null when no decommission is requested', () => {
+      assert.strictEqual(presentMachineForClassroomList(base, now)?.decommission, null);
+    });
+
+    it('exposes pending, started and failed states with the shared status shape', () => {
+      const requestedAt = new Date('2025-01-01T08:00:00.000Z');
+      const startedAt = new Date('2025-01-01T08:05:00.000Z');
+      const failedAt = new Date('2025-01-01T09:00:00.000Z');
+      const row = {
+        ...base,
+        decommissionCommandId: '44444444-4444-4444-8444-444444444444',
+        decommissionRequestedAt: requestedAt,
+        decommissionStartedAt: null,
+        decommissionAttempt: null,
+        decommissionFailedAt: null,
+        decommissionLastError: null,
+      };
+      assert.deepStrictEqual(presentMachineForClassroomList(row, now)?.decommission, {
+        state: 'pending',
+        requestedAt: requestedAt.toISOString(),
+        startedAt: null,
+        attempt: null,
+        failedAt: null,
+        lastError: null,
+      });
+      assert.strictEqual(
+        presentMachineForClassroomList({ ...row, decommissionStartedAt: startedAt }, now)
+          ?.decommission?.state,
+        'started'
+      );
+      assert.deepStrictEqual(
+        presentMachineForClassroomList(
+          {
+            ...row,
+            decommissionStartedAt: startedAt,
+            decommissionAttempt: 5,
+            decommissionFailedAt: failedAt,
+            decommissionLastError: 'boom',
+          },
+          now
+        )?.decommission,
+        {
+          state: 'failed',
+          requestedAt: requestedAt.toISOString(),
+          startedAt: startedAt.toISOString(),
+          attempt: 5,
+          failedAt: failedAt.toISOString(),
+          lastError: 'boom',
+        }
+      );
+    });
+
+    it('never leaks the command id', () => {
+      const item = presentMachineForClassroomList(
+        {
+          ...base,
+          decommissionCommandId: '44444444-4444-4444-8444-444444444444',
+          decommissionRequestedAt: now,
+        },
+        now
+      );
+      assert.ok(!JSON.stringify(item).includes('44444444'));
+    });
+  });
+
   describe('groupMachinesByClassroomIdForList', () => {
     it('groups machines by classroomId and skips unassigned machines', () => {
       const now = new Date('2025-01-01T00:00:00.000Z');

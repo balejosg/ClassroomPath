@@ -20,6 +20,15 @@ export async function notifyOpenPathClassroomChanged(classroomId: string): Promi
   await notifyOpenPathEvent({ type: 'classroom', classroomId });
 }
 
+// Targeted wake-up for specific agents (by machines.hostname). Needed because
+// a decommission request does not change policy, so the classroom/group events
+// above would be skipped by the SSE hub for clients whose group is unchanged.
+export async function notifyOpenPathMachinesRefresh(hostnames: string[]): Promise<void> {
+  const unique = [...new Set(hostnames.filter((hostname) => hostname.length > 0))];
+  if (unique.length === 0) return;
+  await notifyOpenPathEvent({ type: 'machine-refresh', hostnames: unique });
+}
+
 export async function touchWhitelistGroupUpdatedAt(groupId: string): Promise<void> {
   await openpathDb
     .update(whitelistGroups)

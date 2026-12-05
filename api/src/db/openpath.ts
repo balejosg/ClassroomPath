@@ -40,6 +40,7 @@ const DEFAULT_OPENPATH_DB_EVENTS_CHANNEL = 'openpath_events';
 export type OpenPathDbEventPayload =
   | { type: 'group'; groupId: string; origin?: string }
   | { type: 'classroom'; classroomId: string; origin?: string }
+  | { type: 'machine-refresh'; hostnames: string[]; origin?: string }
   | { type: 'broadcast'; origin?: string };
 
 export function resolveOpenPathDbEventsChannel(): string {
@@ -154,6 +155,16 @@ export const machines = pgTable('machines', {
   downloadTokenLastRotatedAt: timestamp('download_token_last_rotated_at', { withTimezone: true }),
   // Mirror of OpenPath machines.agent_ring: server-side canary assignment.
   agentRing: varchar('agent_ring', { length: 20 }).default('stable').notNull(),
+  // Mirror of OpenPath machines.decommission_*: server-issued remote-uninstall
+  // command. CP writes request/cancel directly (like machine_exemptions); the
+  // agent's ack (started/failed/completed) is served by OpenPath's API.
+  decommissionCommandId: varchar('decommission_command_id', { length: 64 }),
+  decommissionRequestedAt: timestamp('decommission_requested_at', { withTimezone: true }),
+  decommissionRequestedBy: varchar('decommission_requested_by', { length: 50 }),
+  decommissionStartedAt: timestamp('decommission_started_at', { withTimezone: true }),
+  decommissionAttempt: integer('decommission_attempt'),
+  decommissionFailedAt: timestamp('decommission_failed_at', { withTimezone: true }),
+  decommissionLastError: varchar('decommission_last_error', { length: 500 }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
 });

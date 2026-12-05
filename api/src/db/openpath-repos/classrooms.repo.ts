@@ -1,7 +1,8 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 
 import { classrooms, machines, openpathDb } from '../openpath.js';
-import { notifyOpenPathClassroomChanged } from './publish.js';
+import { notifyOpenPathClassroomChanged, notifyOpenPathMachinesRefresh } from './publish.js';
 
 // Owning module for classrooms/machines writes. Mixed flavors, all preserving
 // the pre-refactor pairings exactly (plan F5/F13):
@@ -11,6 +12,10 @@ import { notifyOpenPathClassroomChanged } from './publish.js';
 // - deleteClassroomById / deleteMachineFromClassroom now notify the classroom
 //   after the delete, closing the F13(d) no-notify gap (agents were left
 //   applying policy for a deleted classroom).
+// - requestMachineDecommission / cancelMachineDecommission pair write+notify
+//   (machine-refresh for the machine's hostname) because the decommission does
+//   not change policy and only a hostname-targeted event wakes the agent.
+//   Semantics mirror OpenPath's classroom-storage-machines.ts exactly.
 // - setActiveGroupAndNotify pairs write+notify (unconditional on success).
 // - updateCaptivePortalDomainsIfSupported tolerates a missing column (42703)
 //   for mixed-version shared DBs -- previously duplicated in two services.
@@ -101,6 +106,81 @@ export async function deleteMachineFromClassroom(
     .delete(machines)
     .where(and(eq(machines.id, machineId), eq(machines.classroomId, classroomId)));
   await notifyOpenPathClassroomChanged(classroomId);
+}
+
+const CLEARED_DECOMMISSION_COLUMNS = {
+  decommissionCommandId: null,
+  decommissionRequestedAt: null,
+  decommissionRequestedBy: null,
+  decommissionStartedAt: null,
+  decommissionAttempt: null,
+  decommissionFailedAt: null,
+  decommissionLastError: null,
+} as const;
+
+/**
+ * Marks a machine for remote decommission. Idempotent: a pending/started request
+ * keeps its original commandId; a finally failed one reports 'already_failed'.
+ */
+export async function requestMachineDecommission(
+  machineId: string,
+  classroomId: string,
+  userId: string
+): Promise<{ commandId: string } | 'not_found' | 'already_failed'> {
+  const scope = and(eq(machines.id, machineId), eq(machines.classroomId, classroomId));
+  await openpathDb
+    .update(machines)
+    .set({
+      decommissionCommandId: randomUUID(),
+      decommissionRequestedAt: new Date(),
+      decommissionRequestedBy: userId,
+    })
+    .where(and(scope, isNull(machines.decommissionCommandId)));
+
+  const [row] = await openpathDb
+    .select({
+      hostname: machines.hostname,
+      commandId: machines.decommissionCommandId,
+      failedAt: machines.decommissionFailedAt,
+    })
+    .from(machines)
+    .where(scope)
+    .limit(1);
+
+  if (!row) return 'not_found';
+  if (row.failedAt !== null) return 'already_failed';
+  if (row.commandId === null) return 'not_found';
+
+  await notifyOpenPathMachinesRefresh([row.hostname]);
+  return { commandId: row.commandId };
+}
+
+/** Cancels a decommission that the agent has not started yet. */
+export async function cancelMachineDecommission(
+  machineId: string,
+  classroomId: string
+): Promise<'cancelled' | 'not_pending' | 'not_found'> {
+  const scope = and(eq(machines.id, machineId), eq(machines.classroomId, classroomId));
+  const cancelled = await openpathDb
+    .update(machines)
+    .set({ ...CLEARED_DECOMMISSION_COLUMNS })
+    .where(
+      and(
+        scope,
+        isNotNull(machines.decommissionCommandId),
+        isNull(machines.decommissionStartedAt),
+        isNull(machines.decommissionFailedAt)
+      )
+    )
+    .returning({ hostname: machines.hostname });
+  const [cancelledRow] = cancelled;
+  if (cancelledRow) {
+    await notifyOpenPathMachinesRefresh([cancelledRow.hostname]);
+    return 'cancelled';
+  }
+
+  const [row] = await openpathDb.select({ id: machines.id }).from(machines).where(scope).limit(1);
+  return row ? 'not_pending' : 'not_found';
 }
 
 export async function getClassroomsByIds(classroomIds: readonly string[]): Promise<ClassroomRow[]> {

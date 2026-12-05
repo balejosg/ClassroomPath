@@ -1020,6 +1020,210 @@ describe('ClassroomPath classrooms integration (/cp/trpc)', async () => {
     assert.ok(!machinesList.some((m) => m.id === machineId), 'machine should be deleted');
   });
 
+  test('machine decommission: admin request/cancel/forget lifecycle is exposed by list and listMachines', async () => {
+    await resetDb();
+
+    const scenario = buildScenario();
+    const { actor: admin } = await scenario.createOrgAdmin({
+      userId: 'classrooms-decommission-admin',
+      organizationName: 'Decommission Org',
+    });
+    const classroom = await scenario.createClassroom({
+      token: admin.token,
+      name: 'decommission-classroom',
+      displayName: 'Decommission Classroom',
+    });
+    const classroomId = classroom.id;
+
+    const machineId = 'decommission-machine';
+    await openpathDb.insert(openpathSchema.machines).values({
+      id: machineId,
+      hostname: 'decommission-machine.test',
+      classroomId,
+      version: '1.0.0',
+      lastSeen: new Date(),
+    });
+
+    const readStatuses = async () => {
+      const listResp = await trpcQuery(
+        integration.baseUrl,
+        'classrooms.list',
+        undefined,
+        bearerAuth(admin.token)
+      );
+      assertStatus(listResp, 200);
+      const { data: list } = (await parseTRPC(listResp)) as { data: any[] };
+      const listed = list
+        .find((c) => c.id === classroomId)
+        ?.machines.find((m: any) => m.id === machineId);
+
+      const machinesResp = await trpcQuery(
+        integration.baseUrl,
+        'classrooms.listMachines',
+        { classroomId },
+        bearerAuth(admin.token)
+      );
+      assertStatus(machinesResp, 200);
+      const { data: machinesList } = (await parseTRPC(machinesResp)) as { data: any[] };
+      const summary = machinesList.find((m) => m.id === machineId);
+      assert.deepStrictEqual(listed.decommission, summary.decommission);
+      return summary.decommission;
+    };
+
+    assert.strictEqual(await readStatuses(), null);
+
+    const requestResp = await trpcMutate(
+      integration.baseUrl,
+      'classrooms.requestMachineDecommission',
+      { machineId, classroomId },
+      bearerAuth(admin.token)
+    );
+    assertStatus(requestResp, 200);
+    const { data: requested } = (await parseTRPC(requestResp)) as { data: any };
+    assert.match(requested.commandId, /^[0-9a-f-]{36}$/);
+
+    const pending = await readStatuses();
+    assert.strictEqual(pending.state, 'pending');
+    assert.strictEqual(pending.startedAt, null);
+    assert.ok(!JSON.stringify(pending).includes(requested.commandId));
+
+    const again = await trpcMutate(
+      integration.baseUrl,
+      'classrooms.requestMachineDecommission',
+      { machineId, classroomId },
+      bearerAuth(admin.token)
+    );
+    assertStatus(again, 200);
+    assert.strictEqual(
+      ((await parseTRPC(again)) as { data: any }).data.commandId,
+      requested.commandId
+    );
+
+    const cancelResp = await trpcMutate(
+      integration.baseUrl,
+      'classrooms.cancelMachineDecommission',
+      { machineId, classroomId },
+      bearerAuth(admin.token)
+    );
+    assertStatus(cancelResp, 200);
+    assert.deepStrictEqual(((await parseTRPC(cancelResp)) as { data: any }).data, {
+      success: true,
+    });
+    assert.strictEqual(await readStatuses(), null);
+
+    await trpcMutate(
+      integration.baseUrl,
+      'classrooms.requestMachineDecommission',
+      { machineId, classroomId },
+      bearerAuth(admin.token)
+    );
+    await openpathDb
+      .update(openpathSchema.machines)
+      .set({ decommissionStartedAt: new Date(), decommissionAttempt: 1 })
+      .where(eq(openpathSchema.machines.id, machineId));
+    assert.strictEqual((await readStatuses()).state, 'started');
+
+    const lateCancel = await trpcMutate(
+      integration.baseUrl,
+      'classrooms.cancelMachineDecommission',
+      { machineId, classroomId },
+      bearerAuth(admin.token)
+    );
+    assertStatus(lateCancel, 409);
+    assert.strictEqual((await parseTRPC(lateCancel)).code, 'CONFLICT');
+
+    await openpathDb
+      .update(openpathSchema.machines)
+      .set({ decommissionFailedAt: new Date(), decommissionLastError: 'boom' })
+      .where(eq(openpathSchema.machines.id, machineId));
+    const failed = await readStatuses();
+    assert.strictEqual(failed.state, 'failed');
+    assert.strictEqual(failed.lastError, 'boom');
+
+    const failedRequest = await trpcMutate(
+      integration.baseUrl,
+      'classrooms.requestMachineDecommission',
+      { machineId, classroomId },
+      bearerAuth(admin.token)
+    );
+    assertStatus(failedRequest, 409);
+    assert.strictEqual((await parseTRPC(failedRequest)).code, 'CONFLICT');
+
+    const forgetResp = await trpcMutate(
+      integration.baseUrl,
+      'classrooms.forgetMachine',
+      { machineId, classroomId },
+      bearerAuth(admin.token)
+    );
+    assertStatus(forgetResp, 200);
+    assert.deepStrictEqual(((await parseTRPC(forgetResp)) as { data: any }).data, {
+      success: true,
+    });
+    const remaining = await openpathDb
+      .select()
+      .from(openpathSchema.machines)
+      .where(eq(openpathSchema.machines.id, machineId));
+    assert.strictEqual(remaining.length, 0);
+
+    const forgetAgain = await trpcMutate(
+      integration.baseUrl,
+      'classrooms.forgetMachine',
+      { machineId, classroomId },
+      bearerAuth(admin.token)
+    );
+    assertStatus(forgetAgain, 404);
+  });
+
+  test('machine decommission: teacher (non tenant-admin) gets FORBIDDEN on request, cancel and forget', async () => {
+    await resetDb();
+
+    const scenario = buildScenario();
+    const { actor: admin, organization } = await scenario.createOrgAdmin({
+      userId: 'classrooms-decommission-gate-admin',
+      organizationName: 'Decommission Gate Org',
+    });
+    const classroom = await scenario.createClassroom({
+      token: admin.token,
+      name: 'decommission-gate-classroom',
+      displayName: 'Decommission Gate Classroom',
+    });
+    const teacher = await scenario.addTeacher({
+      adminToken: admin.token,
+      organizationId: organization.organizationId,
+      userId: 'classrooms-decommission-gate-teacher',
+    });
+
+    const machineId = 'decommission-gate-machine';
+    await openpathDb.insert(openpathSchema.machines).values({
+      id: machineId,
+      hostname: 'decommission-gate-machine.test',
+      classroomId: classroom.id,
+      version: '1.0.0',
+    });
+
+    for (const procedure of [
+      'classrooms.requestMachineDecommission',
+      'classrooms.cancelMachineDecommission',
+      'classrooms.forgetMachine',
+    ]) {
+      const resp = await trpcMutate(
+        integration.baseUrl,
+        procedure,
+        { machineId, classroomId: classroom.id },
+        bearerAuth(teacher.token)
+      );
+      assertStatus(resp, 403);
+      assert.strictEqual((await parseTRPC(resp)).code, 'FORBIDDEN', procedure);
+    }
+
+    const [row] = await openpathDb
+      .select()
+      .from(openpathSchema.machines)
+      .where(eq(openpathSchema.machines.id, machineId));
+    assert.ok(row, 'machine must survive the rejected calls');
+    assert.strictEqual(row.decommissionCommandId, null);
+  });
+
   test('classrooms exemptions: create/list/delete happy path is idempotent within same schedule end', async () => {
     await resetDb();
 

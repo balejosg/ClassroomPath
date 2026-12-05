@@ -26,6 +26,11 @@ import {
   listFavoriteClassroomsForTenant,
   setFavoriteClassroomForTenant,
 } from '../../services/classrooms/classroom-favorites.service.js';
+import {
+  cancelMachineDecommissionForTenant,
+  forgetMachineForTenant,
+  requestMachineDecommissionForTenant,
+} from '../../services/classrooms/classroom-machine-removal.service.js';
 import { assertOrgClassroomAccess } from '../../lib/tenant-access.js';
 
 const CreateClassroomSchema = z.object({
@@ -40,6 +45,14 @@ const UpdateClassroomSchema = z.object({
   displayName: z.string().min(1).max(255).optional(),
   defaultGroupId: z.string().nullable().optional(),
   captivePortalDomains: z.array(z.string()).max(10).optional(),
+});
+
+// Same names and input as OpenPath's admin-only machine removal procedures, so
+// the shared SPA works unchanged. Admin-only (tenantAdminProcedure); each
+// service asserts the classroom belongs to the caller's organization.
+const MachineRemovalSchema = z.object({
+  machineId: z.string().min(1),
+  classroomId: z.string().min(1),
 });
 
 const CreateOperationalExemptionSchema = z.object({
@@ -148,6 +161,26 @@ export const classroomsRouter = router({
     .input(z.object({ id: z.string(), classroomId: z.string() }))
     .mutation(async ({ ctx, input }) => {
       await deleteClassroomMachineForTenant({ ctx, input });
+      return { success: true };
+    }),
+
+  requestMachineDecommission: tenantAdminProcedure
+    .input(MachineRemovalSchema)
+    .mutation(async ({ ctx, input }) => {
+      return requestMachineDecommissionForTenant({ ctx, input });
+    }),
+
+  cancelMachineDecommission: tenantAdminProcedure
+    .input(MachineRemovalSchema)
+    .mutation(async ({ ctx, input }) => {
+      await cancelMachineDecommissionForTenant({ ctx, input });
+      return { success: true };
+    }),
+
+  forgetMachine: tenantAdminProcedure
+    .input(MachineRemovalSchema)
+    .mutation(async ({ ctx, input }) => {
+      await forgetMachineForTenant({ ctx, input });
       return { success: true };
     }),
 

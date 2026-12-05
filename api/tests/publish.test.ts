@@ -5,6 +5,7 @@ import { eq, inArray } from 'drizzle-orm';
 import { openpathDb, whitelistGroups } from '../src/db/openpath.js';
 import {
   notifyOpenPathClassroomChanged,
+  notifyOpenPathMachinesRefresh,
   publishWhitelistGroupChanged,
   publishWhitelistGroupsChanged,
 } from '../src/db/openpath-repos/publish.js';
@@ -79,6 +80,18 @@ describe('openpath publish primitives (characterization)', () => {
       await notifyOpenPathClassroomChanged('classroom-char-1');
       const events = await capture.waitForCount(1);
       assert.deepEqual(events, [{ type: 'classroom', classroomId: 'classroom-char-1' }]);
+    } finally {
+      await capture.stop();
+    }
+  });
+
+  it('notifyOpenPathMachinesRefresh emits one deduped {type:machine-refresh} and skips empty targets', async () => {
+    const capture = await startOpenPathNotifyCapture();
+    try {
+      await notifyOpenPathMachinesRefresh([]);
+      await notifyOpenPathMachinesRefresh(['pc-1', 'pc-2', 'pc-1', '']);
+      const events = await capture.waitForCount(1);
+      assert.deepEqual(events, [{ type: 'machine-refresh', hostnames: ['pc-1', 'pc-2'] }]);
     } finally {
       await capture.stop();
     }

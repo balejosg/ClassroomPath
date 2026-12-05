@@ -12,6 +12,7 @@ export interface CapturedOpenPathEvent {
   type: string;
   groupId?: string;
   classroomId?: string;
+  hostnames?: string[];
   origin?: string;
 }
 

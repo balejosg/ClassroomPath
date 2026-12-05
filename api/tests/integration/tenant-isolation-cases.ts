@@ -142,6 +142,20 @@ export const CROSS_TENANT_CASES: Record<string, CrossTenantCase> = {
     id: a.machineId,
     classroomId: a.classroomId,
   })),
+  // Admin-only (tenantAdminProcedure); tenant B's admin passes the role gate
+  // and is stopped by assertOrgClassroomAccess before any machine lookup.
+  'classrooms.requestMachineDecommission': reject('NOT_FOUND', (a) => ({
+    machineId: a.machineId,
+    classroomId: a.classroomId,
+  })),
+  'classrooms.cancelMachineDecommission': reject('NOT_FOUND', (a) => ({
+    machineId: a.machineId,
+    classroomId: a.classroomId,
+  })),
+  'classrooms.forgetMachine': reject('NOT_FOUND', (a) => ({
+    machineId: a.machineId,
+    classroomId: a.classroomId,
+  })),
   'classrooms.create': scoped(
     () => ({ name: 'tenant-b-new-classroom', displayName: 'Tenant B New Classroom' }),
     'own-org create',

@@ -6,6 +6,8 @@ import {
   type MachineRow,
 } from '../../db/openpath-repos/classrooms.repo.js';
 import { getOrgClassroomIds } from '../org-classroom-membership.service.js';
+import type { MachineDecommissionStatus } from '../../openpath/shared.js';
+import { toMachineDecommissionStatus } from './classroom-machine-presenter.js';
 
 type OpenPathMachineRow = MachineRow;
 
@@ -17,6 +19,7 @@ export type ClassroomMachineSummary = {
   lastSeen: string | null;
   hasDownloadToken: boolean;
   downloadTokenLastRotatedAt: string | null;
+  decommission: MachineDecommissionStatus | null;
 };
 
 export function presentClassroomMachineSummary(
@@ -30,6 +33,7 @@ export function presentClassroomMachineSummary(
     lastSeen: machine.lastSeen?.toISOString() ?? null,
     hasDownloadToken: machine.downloadTokenHash !== null,
     downloadTokenLastRotatedAt: machine.downloadTokenLastRotatedAt?.toISOString() ?? null,
+    decommission: toMachineDecommissionStatus(machine),
   };
 }
 
