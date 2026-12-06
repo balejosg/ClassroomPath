@@ -36,6 +36,28 @@ function isSuccess(value) {
 }
 
 /**
+ * True only when the staging snapshot records a successful prepromotion
+ * rehearsal for the exact staged ClassroomPath SHA.
+ *
+ * Shared by the release preflight/promotion eligibility gate and by
+ * `release-promote` before it decides to rerun the Windows host diagnostic, so
+ * a successful rehearsal can never be ignored or matched against another SHA.
+ *
+ * @param {Record<string, unknown>|null|undefined} stagingState
+ * @param {unknown} targetSha
+ * @returns {boolean}
+ */
+export function hasSuccessfulPrepromotionRehearsal(stagingState, targetSha) {
+  const requestedSha = String(targetSha ?? '').trim();
+  const verifiedSha = String(stagingState?.STAGING_VERIFIED_APP_SHA ?? '').trim();
+  return (
+    requestedSha.length > 0 &&
+    verifiedSha === requestedSha &&
+    isSuccess(stagingState?.STAGING_PREPROMOTION_REHEARSAL_RESULT)
+  );
+}
+
+/**
  * Stable field keys used by both the advisory and authoritative gates.
  * Importing these constants keeps error messages consistent across both paths.
  */

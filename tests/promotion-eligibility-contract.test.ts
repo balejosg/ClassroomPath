@@ -5,6 +5,7 @@ import {
   STAGING_ELIGIBILITY_KEYS,
   STAGING_ELIGIBILITY_LABELS,
   evaluateStagingEligibility,
+  hasSuccessfulPrepromotionRehearsal,
 } from '../scripts/lib/promotion-eligibility-contract.mjs';
 
 const HEAD_SHA = '1111111111111111111111111111111111111111';
@@ -48,6 +49,56 @@ describe('promotion-eligibility-contract', () => {
       for (const key of Object.values(STAGING_ELIGIBILITY_KEYS)) {
         assert.ok(STAGING_ELIGIBILITY_LABELS[key], `missing label for key: ${key}`);
       }
+    });
+  });
+
+  describe('hasSuccessfulPrepromotionRehearsal', () => {
+    test('requires a successful rehearsal for the exact staged SHA', () => {
+      assert.equal(
+        hasSuccessfulPrepromotionRehearsal(
+          {
+            STAGING_VERIFIED_APP_SHA: HEAD_SHA,
+            STAGING_PREPROMOTION_REHEARSAL_RESULT: 'success',
+          },
+          HEAD_SHA
+        ),
+        true
+      );
+      assert.equal(
+        hasSuccessfulPrepromotionRehearsal(
+          {
+            STAGING_VERIFIED_APP_SHA: HEAD_SHA,
+            STAGING_PREPROMOTION_REHEARSAL_RESULT: ' SUCCESS ',
+          },
+          HEAD_SHA
+        ),
+        true
+      );
+      assert.equal(
+        hasSuccessfulPrepromotionRehearsal(
+          {
+            STAGING_VERIFIED_APP_SHA: OPENPATH_SHA,
+            STAGING_PREPROMOTION_REHEARSAL_RESULT: 'success',
+          },
+          HEAD_SHA
+        ),
+        false
+      );
+      assert.equal(
+        hasSuccessfulPrepromotionRehearsal(
+          {
+            STAGING_VERIFIED_APP_SHA: HEAD_SHA,
+            STAGING_PREPROMOTION_REHEARSAL_RESULT: 'failed',
+          },
+          HEAD_SHA
+        ),
+        false
+      );
+      assert.equal(
+        hasSuccessfulPrepromotionRehearsal({ STAGING_VERIFIED_APP_SHA: HEAD_SHA }, HEAD_SHA),
+        false
+      );
+      assert.equal(hasSuccessfulPrepromotionRehearsal({}, ''), false);
     });
   });
 

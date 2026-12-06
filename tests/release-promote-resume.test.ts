@@ -81,6 +81,36 @@ const GATE_IDS = [
   'release-preflight',
 ];
 
+const EXACT_STAGED_SHA = 'a'.repeat(40);
+
+function writeReleaseBundleLocator(root: string, classroomPathSha = EXACT_STAGED_SHA) {
+  mkdirSync(join(root, `rc-${RC_RUN_ID}`, 'bundle'), { recursive: true });
+  writeFileSync(
+    join(root, `rc-${RC_RUN_ID}`, 'bundle', 'staging-release.env'),
+    [
+      `STAGING_RELEASE_ID=${'b'.repeat(64)}`,
+      `STAGING_CLASSROOMPATH_SHA=${classroomPathSha}`,
+      `STAGING_OPENPATH_SHA=${'c'.repeat(40)}`,
+      `STAGING_OPENPATH_CONTRACT_SHA256=${'d'.repeat(64)}`,
+      `STAGING_RELEASE_RUN_ID=${RC_RUN_ID}`,
+      '',
+    ].join('\n')
+  );
+}
+
+function writeStagingVerificationSnapshot(root: string, fields: Record<string, string> = {}) {
+  writeFileSync(
+    join(root, `rc-${RC_RUN_ID}`, 'staging-verification.env'),
+    `${Object.entries({
+      STAGING_VERIFIED_APP_SHA: EXACT_STAGED_SHA,
+      STAGING_PREPROMOTION_REHEARSAL_RESULT: 'success',
+      ...fields,
+    })
+      .map(([key, value]) => `${key}=${value}`)
+      .join('\n')}\n`
+  );
+}
+
 // ---------------------------------------------------------------------------
 // parseReleasePromoteArgs — new flags
 // ---------------------------------------------------------------------------
@@ -491,6 +521,104 @@ describe('dry-run output with resume flags', () => {
     );
 
     assert.match(stdout, /skipped: recorded success/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Windows prepromotion evidence retry guard
+// ---------------------------------------------------------------------------
+
+describe('windows prepromotion evidence retry guard', () => {
+  it('does not rerun the Windows host diagnostic when staging already reports success for the exact SHA', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'release-promote-evidence-guard-'));
+    writeReleaseBundleLocator(root);
+    writeStagingVerificationSnapshot(root, {
+      STAGING_VERIFIED_APP_SHA: EXACT_STAGED_SHA,
+      STAGING_PREPROMOTION_REHEARSAL_RESULT: 'success',
+    });
+
+    const executedSteps: string[] = [];
+    let stderr = '';
+    const result = await runReleasePromoteCommand(
+      [
+        '--tag',
+        'v1.2.301',
+        '--execute',
+        '--no-high-risk-windows',
+        '--no-post-production-windows-canary',
+      ],
+      makeSuccessDeps({
+        transcriptRoot: root,
+        runStep: async (step: { id: string }) => {
+          executedSteps.push(step.id);
+          if (step.id === 'verify-staging-exact') {
+            return {
+              id: step.id,
+              status: 'failed',
+              seconds: 1,
+              stderr: 'windows-prepromotion-evidence-missing: rehearsal result is not success',
+            };
+          }
+          return { id: step.id, status: 'success', seconds: 1 };
+        },
+        stderr: (value: string) => {
+          stderr += value;
+        },
+      })
+    );
+
+    assert.equal(result.status, 1);
+    assert.equal(executedSteps.includes('ensure-windows-prepromotion-evidence'), false);
+    assert.match(stderr, /already recorded success/i);
+    assert.match(stderr, /not re-running ensure-windows-prepromotion-evidence/i);
+    assert.match(stderr, /windows-prepromotion-evidence-missing/);
+  });
+
+  it('still refreshes Windows evidence when the recorded success belongs to a different SHA', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'release-promote-evidence-stale-'));
+    writeReleaseBundleLocator(root);
+    writeStagingVerificationSnapshot(root, {
+      STAGING_VERIFIED_APP_SHA: 'e'.repeat(40),
+      STAGING_PREPROMOTION_REHEARSAL_RESULT: 'success',
+    });
+
+    const executedSteps: string[] = [];
+    let verifyAttempts = 0;
+    const result = await runReleasePromoteCommand(
+      [
+        '--tag',
+        'v1.2.301',
+        '--execute',
+        '--no-high-risk-windows',
+        '--no-post-production-windows-canary',
+      ],
+      makeSuccessDeps({
+        transcriptRoot: root,
+        runStep: async (step: { id: string }) => {
+          executedSteps.push(step.id);
+          if (step.id === 'verify-staging-exact') {
+            verifyAttempts += 1;
+            if (verifyAttempts === 1) {
+              return {
+                id: step.id,
+                status: 'failed',
+                seconds: 1,
+                stderr: 'windows-prepromotion-evidence-missing: stale SHA',
+              };
+            }
+          }
+          return { id: step.id, status: 'success', seconds: 1 };
+        },
+      })
+    );
+
+    assert.equal(result.status, 0);
+    assert.ok(executedSteps.includes('ensure-windows-prepromotion-evidence'));
+    assert.equal(
+      executedSteps.filter((id) => id === 'ensure-windows-prepromotion-evidence').length,
+      1
+    );
+    assert.equal(verifyAttempts, 2);
   });
 });
 
