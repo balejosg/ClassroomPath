@@ -666,6 +666,23 @@ jobs:
             fi
           done
 
+      - name: Remove OpenPath client after canary
+        id: post-canary-reset-runner
+        # The canary installs OpenPath on the shared persistent runner. Leaving it installed
+        # breaks the next job there (other workflows, prepromotion evidence), so uninstall it
+        # while this job still holds the runner lock. Evidence is already written and the
+        # uploaded logs live outside C:\OpenPath. A failed cleanup warns but never turns the
+        # release evidence red; the next canary's preflight reset retries it.
+        if: always() && steps.preflight-reset-runner.outcome != 'skipped'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          ./scripts/windows-runner-reset.ps1
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host '::warning::Post-canary OpenPath cleanup failed; the persistent Windows runner may still have OpenPath installed.'
+          }
+          exit $LASTEXITCODE
+
       - name: Restore Windows runner DNS before artifact upload
         if: always()
         continue-on-error: true

@@ -1036,6 +1036,36 @@ describe('Workflow core contracts', () => {
     assert.ok(productionBootstrapWorkflowText.includes('Reset persistent Windows canary state'));
     assert.ok(productionBootstrapWorkflowText.includes('Acquire shared Windows runner lock'));
     assert.ok(productionBootstrapWorkflowText.includes('Release shared Windows runner lock'));
+    {
+      const bootstrapSteps =
+        readWorkflow('.github/workflows/windows-production-bootstrap-canary.yml').jobs?.[
+          'windows-production-bootstrap-canary'
+        ]?.steps ?? [];
+      const indexOf = (name: string) => bootstrapSteps.findIndex((step) => step.name === name);
+      const postReset = bootstrapSteps[indexOf('Remove OpenPath client after canary')] as
+        | Record<string, unknown>
+        | undefined;
+      assert.ok(
+        postReset,
+        'the canary must uninstall OpenPath from the shared runner after it runs'
+      );
+      assert.equal(postReset?.if, "always() && steps.preflight-reset-runner.outcome != 'skipped'");
+      assert.equal(postReset?.['continue-on-error'], true);
+      assert.match(String(postReset?.run), /\.\/scripts\/windows-runner-reset\.ps1/u);
+      assert.ok(
+        indexOf('Verify Windows AJAX auto-allow canary') <
+          indexOf('Remove OpenPath client after canary')
+      );
+      assert.ok(
+        indexOf('Remove OpenPath client after canary') <
+          indexOf('Restore Windows runner DNS before artifact upload')
+      );
+      assert.ok(
+        indexOf('Remove OpenPath client after canary') <
+          indexOf('Release shared Windows runner lock'),
+        'cleanup must run while the job still holds the shared runner lock'
+      );
+    }
     assert.ok(
       productionBootstrapWorkflowText.includes('scripts/acquire-shared-windows-runner-lock.ps1')
     );
