@@ -88,6 +88,12 @@ update flow.
    staging and readiness gates pass, then the existing production workflow consumes that tag.
    `--local-only` keeps tag creation local for a reviewed dry integration.
 
+   The `deploy-staging` step first runs the read-only `verify:staging-exact` probe and skips the
+   redeploy when staging already runs and has verified this exact Release Bundle, because every
+   promotion-eligible staging deploy invalidates the staging and Windows prepromotion evidence.
+   `ensure-windows-prepromotion-evidence` likewise skips the Windows canary when staging already
+   records fresh evidence for the exact SHA. Pass `--force-staging-deploy` to always redeploy.
+
 4. **Compatibility wrapper:**
 
    ```sh

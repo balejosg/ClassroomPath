@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -303,6 +304,7 @@ describe('release promotion orchestration', () => {
         localOnly: false,
         highRiskWindows: true,
         postProductionWindowsCanary: true,
+        forceStagingDeploy: false,
         help: false,
         fromStep: null,
         only: [],
@@ -326,6 +328,7 @@ describe('release promotion orchestration', () => {
         localOnly: false,
         highRiskWindows: true,
         postProductionWindowsCanary: false,
+        forceStagingDeploy: false,
         help: false,
         fromStep: null,
         only: [],
@@ -342,6 +345,7 @@ describe('release promotion orchestration', () => {
       localOnly: false,
       highRiskWindows: true,
       postProductionWindowsCanary: false,
+      forceStagingDeploy: false,
       help: false,
       fromStep: null,
       only: [],
@@ -357,11 +361,17 @@ describe('release promotion orchestration', () => {
       localOnly: false,
       highRiskWindows: true,
       postProductionWindowsCanary: false,
+      forceStagingDeploy: false,
       help: false,
       fromStep: null,
       only: [],
       resume: false,
     });
+
+    assert.equal(
+      parseReleasePromoteArgs(['--tag', 'v1.2.301', '--force-staging-deploy']).forceStagingDeploy,
+      true
+    );
   });
 
   it('resolves --auto-tag from remote tags and keeps dry-run non-mutating', async () => {
@@ -995,5 +1005,136 @@ describe('release promotion orchestration', () => {
       summarizeGitHubRunMonitor(summary),
       'GitHub Actions run 123: Deploy status=completed conclusion=failure failed_jobs=Release Evidence:failure https://github.com/balejosg/ClassroomPath/actions/runs/123'
     );
+  });
+});
+
+describe('deploy-staging exact-release skip', () => {
+  function runDeployStagingStep({
+    probeExitCode,
+    forceStagingDeploy = false,
+  }: {
+    probeExitCode: number;
+    forceStagingDeploy?: boolean;
+  }) {
+    const root = mkdtempSync(join(tmpdir(), 'release-orchestration-deploy-skip-'));
+    const plan = buildPromotionPlan({
+      rcRunId: '123',
+      tag: 'v1.2.301',
+      highRiskWindows: true,
+      forceStagingDeploy,
+      transcriptRoot: root,
+    });
+    mkdirSync(plan.releaseBundleStateDir, { recursive: true });
+    writeFileSync(
+      plan.releaseBundleStateFile,
+      [
+        `STAGING_RELEASE_ID=${'b'.repeat(64)}`,
+        `STAGING_CLASSROOMPATH_SHA=${'a'.repeat(40)}`,
+        `STAGING_OPENPATH_SHA=${'c'.repeat(40)}`,
+        `STAGING_OPENPATH_CONTRACT_SHA256=${'d'.repeat(64)}`,
+        'STAGING_RELEASE_RUN_ID=123',
+        '',
+      ].join('\n')
+    );
+    const binDir = join(root, 'bin');
+    mkdirSync(binDir);
+    const npmLog = join(root, 'npm.log');
+    writeFileSync(
+      join(binDir, 'npm'),
+      [
+        '#!/usr/bin/env bash',
+        `printf '%s\\n' "$*" >> ${JSON.stringify(npmLog)}`,
+        'case "$*" in',
+        `  *verify:staging-exact*) exit ${String(probeExitCode)} ;;`,
+        '  *) exit 0 ;;',
+        'esac',
+        '',
+      ].join('\n')
+    );
+    chmodSync(join(binDir, 'npm'), 0o755);
+
+    const deployStep = plan.steps.find((step) => step.id === 'deploy-staging');
+    assert.ok(deployStep?.command);
+    // Run the step script without a login shell so the stub npm on PATH wins.
+    const result = spawnSync('bash', ['-c', String(deployStep.command[2])], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${binDir}:${process.env.PATH ?? ''}`,
+        STAGING_GHCR_TOKEN: 'test-token',
+      },
+    });
+    let npmCalls: string[] = [];
+    try {
+      npmCalls = readFileSync(npmLog, 'utf8').trim().split('\n').filter(Boolean);
+    } catch {
+      npmCalls = [];
+    }
+    return { result, npmCalls };
+  }
+
+  it('skips the redeploy when staging already holds the exact verified Release Bundle', () => {
+    const { result, npmCalls } = runDeployStagingStep({ probeExitCode: 0 });
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /STAGING_DEPLOY_SKIPPED=exact-release-already-verified/);
+    assert.equal(npmCalls.length, 1);
+    assert.match(
+      npmCalls[0],
+      /run --silent verify:staging-exact -- --staging-only --rc-run-id 123/
+    );
+    assert.match(npmCalls[0], new RegExp(`--candidate-sha ${'a'.repeat(40)}`));
+    assert.match(npmCalls[0], new RegExp(`--release-id ${'b'.repeat(64)}`));
+    assert.equal(
+      npmCalls.some((call) => call.includes('deploy:staging')),
+      false
+    );
+  });
+
+  it('deploys when staging does not hold the exact verified Release Bundle', () => {
+    const { result, npmCalls } = runDeployStagingStep({ probeExitCode: 1 });
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stderr, /does not hold the exact verified Release Bundle; deploying/);
+    assert.equal(npmCalls.length, 2);
+    assert.match(npmCalls[1], /run deploy:staging -- --rc-run-id 123/);
+  });
+
+  it('propagates a failed deploy after the probe misses', () => {
+    const plan = buildPromotionPlan({ rcRunId: '123', tag: 'v1.2.301', highRiskWindows: true });
+    const script = String(plan.steps.find((step) => step.id === 'deploy-staging')?.command?.[2]);
+    const result = spawnSync(
+      'bash',
+      [
+        '-c',
+        script
+          .replace(/^test -s [^&]+&& set -a && \. [^&]+&& set \+a/u, 'true')
+          .replace(/npm run --silent verify:staging-exact[^;]*;/u, 'false;')
+          .replace(/STAGING_GHCR_USERNAME=[^;]*;/u, '(exit 7);'),
+      ],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          STAGING_RELEASE_ID: 'r',
+          STAGING_RELEASE_RUN_ID: '123',
+          STAGING_CLASSROOMPATH_SHA: 'a',
+          STAGING_OPENPATH_SHA: 'c',
+          STAGING_OPENPATH_CONTRACT_SHA256: 'd',
+        },
+      }
+    );
+    assert.equal(result.status, 7);
+  });
+
+  it('always redeploys with forceStagingDeploy', () => {
+    const { result, npmCalls } = runDeployStagingStep({
+      probeExitCode: 0,
+      forceStagingDeploy: true,
+    });
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(npmCalls.length, 1);
+    assert.match(npmCalls[0], /run deploy:staging -- --rc-run-id 123/);
   });
 });

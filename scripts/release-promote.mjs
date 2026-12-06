@@ -40,6 +40,7 @@ const execFile = promisify(nodeExecFile);
  * @property {boolean} localOnly
  * @property {boolean} highRiskWindows
  * @property {boolean} postProductionWindowsCanary
+ * @property {boolean} forceStagingDeploy
  * @property {boolean} help
  * @property {string|null} fromStep
  * @property {string[]} only
@@ -56,7 +57,7 @@ const execFile = promisify(nodeExecFile);
  */
 
 function usage() {
-  return `Usage: npm run release:promote -- --rc-run-id <id> (--tag <vX.Y.Z>|--auto-tag) [--execute|--dry-run] [--local-only] [--high-risk-windows|--no-high-risk-windows] [--post-production-windows-canary|--no-post-production-windows-canary] [--from-step <id>|--only <id>|--resume]
+  return `Usage: npm run release:promote -- --rc-run-id <id> (--tag <vX.Y.Z>|--auto-tag) [--execute|--dry-run] [--local-only] [--high-risk-windows|--no-high-risk-windows] [--post-production-windows-canary|--no-post-production-windows-canary] [--force-staging-deploy] [--from-step <id>|--only <id>|--resume]
 
 Builds and runs the production promotion plan.
 
@@ -71,6 +72,9 @@ Options:
   --no-high-risk-windows              Omit Windows prepromotion evidence step.
   --post-production-windows-canary    Run an additional local Windows diagnostic after deploy.
   --no-post-production-windows-canary Omit the additional local Windows diagnostic (default).
+  --force-staging-deploy              Always redeploy staging. By default deploy-staging is skipped when
+                                      staging already runs and has verified this exact Release Bundle,
+                                      because a redeploy invalidates the staging and Windows evidence.
   --from-step <id>                    Skip all steps before <id> and run from <id> to the end.
                                       Rejected if any skipped promotion gate has not already passed
                                       (i.e. is not recorded 'success' in the RC identity state file).
@@ -101,6 +105,7 @@ export function parseReleasePromoteArgs(argv) {
     localOnly: false,
     highRiskWindows: true,
     postProductionWindowsCanary: false,
+    forceStagingDeploy: false,
     help: false,
     fromStep: null,
     only: [],
@@ -135,6 +140,9 @@ export function parseReleasePromoteArgs(argv) {
         break;
       case '--no-high-risk-windows':
         options.highRiskWindows = false;
+        break;
+      case '--force-staging-deploy':
+        options.forceStagingDeploy = true;
         break;
       case '--post-production-windows-canary':
         options.postProductionWindowsCanary = true;
@@ -198,6 +206,7 @@ export async function runReleasePromoteCommand(argv = process.argv.slice(2), dep
       highRiskWindows: options.highRiskWindows,
       postProductionWindowsCanary: options.postProductionWindowsCanary,
       localOnly: options.localOnly,
+      forceStagingDeploy: options.forceStagingDeploy,
       transcriptRoot,
     });
 
@@ -935,7 +944,8 @@ function printPlan(plan, io, skipSet = new Set(), skipReasons = new Map()) {
     io.stdout(`state_identity_root: ${plan.identityRoot}\n`);
   }
   io.stdout(`mode: dry-run\n`);
-  io.stdout(`high_risk_windows: ${plan.highRiskWindows ? 'true' : 'false'}\n\n`);
+  io.stdout(`high_risk_windows: ${plan.highRiskWindows ? 'true' : 'false'}\n`);
+  io.stdout(`force_staging_deploy: ${plan.forceStagingDeploy ? 'true' : 'false'}\n\n`);
 
   plan.steps.forEach((planStep, index) => {
     const skipped = skipSet.has(planStep.id);

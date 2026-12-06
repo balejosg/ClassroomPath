@@ -72,6 +72,14 @@ export async function runStep({ id, command, env = {}, cwd = process.cwd() }) {
 }
 
 /** @param {any} options */
+const STAGING_DEPLOY_COMMAND =
+  'STAGING_GHCR_USERNAME="${STAGING_GHCR_USERNAME:-balejosg}" STAGING_GHCR_TOKEN="${STAGING_GHCR_TOKEN:-$(gh auth token)}" npm run deploy:staging -- --rc-run-id "$STAGING_RELEASE_RUN_ID"';
+
+// Read-only: reads the staging release state over ssh and exits 0 only when staging
+// runs this exact RC identity and its verification state is success.
+const STAGING_EXACT_PROBE_COMMAND =
+  'npm run --silent verify:staging-exact -- --staging-only --rc-run-id "$STAGING_RELEASE_RUN_ID" --candidate-sha "$STAGING_CLASSROOMPATH_SHA" --release-id "$STAGING_RELEASE_ID" --openpath-sha "$STAGING_OPENPATH_SHA" --contract-sha256 "$STAGING_OPENPATH_CONTRACT_SHA256"';
+
 export function buildPromotionPlan(options = {}) {
   const normalizedRcRunId = normalizeRcRunId(options.rcRunId, 'rcRunId');
   if (!normalizedRcRunId) {
@@ -80,13 +88,26 @@ export function buildPromotionPlan(options = {}) {
   return buildRcFirstPromotionPlan({ ...options, rcRunId: normalizedRcRunId });
 }
 
-/** Build the sole production promotion plan: explicit RC first, proposed tag last. */
+/**
+ * Build the sole production promotion plan: explicit RC first, proposed tag last.
+ *
+ * @param {{
+ *   rcRunId?: string;
+ *   tag?: string;
+ *   highRiskWindows?: boolean;
+ *   postProductionWindowsCanary?: boolean;
+ *   localOnly?: boolean;
+ *   forceStagingDeploy?: boolean;
+ *   transcriptRoot?: string;
+ * }} [options]
+ */
 function buildRcFirstPromotionPlan({
   rcRunId,
   tag,
   highRiskWindows = false,
   postProductionWindowsCanary = false,
   localOnly = false,
+  forceStagingDeploy = false,
   transcriptRoot = '.opencode/tmp/release-promote',
 } = {}) {
   if (!tag) {
@@ -186,10 +207,25 @@ function buildRcFirstPromotionPlan({
           'test -n "$STAGING_RELEASE_ID" && test -n "$STAGING_RELEASE_RUN_ID"',
           'test -n "$STAGING_CLASSROOMPATH_SHA" && test -n "$STAGING_OPENPATH_SHA"',
           'test -n "$STAGING_OPENPATH_CONTRACT_SHA256"',
-          'STAGING_GHCR_USERNAME="${STAGING_GHCR_USERNAME:-balejosg}" STAGING_GHCR_TOKEN="${STAGING_GHCR_TOKEN:-$(gh auth token)}" npm run deploy:staging -- --rc-run-id "$STAGING_RELEASE_RUN_ID"',
+          forceStagingDeploy
+            ? STAGING_DEPLOY_COMMAND
+            : [
+                // Every promotion-eligible staging deploy invalidates the staging
+                // verification and Windows prepromotion evidence. When staging already
+                // runs and has verified this exact Release Bundle, a redeploy would only
+                // wipe that evidence and force the Windows canary to run again.
+                `if ${STAGING_EXACT_PROBE_COMMAND}; then`,
+                '  echo "STAGING_DEPLOY_SKIPPED=exact-release-already-verified release_id=$STAGING_RELEASE_ID classroompath_sha=$STAGING_CLASSROOMPATH_SHA";',
+                'else',
+                '  echo "Staging does not hold the exact verified Release Bundle; deploying it." >&2;',
+                `  ${STAGING_DEPLOY_COMMAND};`,
+                'fi',
+              ].join('\n'),
         ].join(' && '),
       ],
-      'Deploy the same exact explicitly selected Release Bundle to staging through the shared executor adapter.'
+      forceStagingDeploy
+        ? 'Deploy the same exact explicitly selected Release Bundle to staging through the shared executor adapter (forced).'
+        : 'Deploy the same exact explicitly selected Release Bundle to staging through the shared executor adapter, unless staging already holds it verified.'
     ),
     ...(highRiskWindows
       ? [
@@ -359,6 +395,7 @@ function buildRcFirstPromotionPlan({
     rcRunId,
     tag,
     highRiskWindows,
+    forceStagingDeploy,
     postProductionWindowsCanary,
     localOnly,
     identityRoot,
