@@ -6,6 +6,8 @@ import {
   DEFAULT_OPENPATH_PROMOTION_CONTRACTS_V2_BASE_URL,
   SUPPORTED_OPENPATH_PROMOTION_INTERFACES,
   buildOpenPathPromotionContractUrl,
+  classifyOpenPathPublisherRuns,
+  createOpenPathPublisherStatusReader,
   parseOpenPathPromotionContractBytes,
   resolveOpenPathPromotionContract,
 } from '../scripts/lib/openpath-promotion-contract.mjs';
@@ -307,5 +309,166 @@ describe('OpenPath promotion contract resolver CLI', () => {
         /--wait-seconds requires a non-negative integer value/
       );
     }
+  });
+});
+
+describe('OpenPath promotion contract publisher diagnosis', () => {
+  const run = (overrides: Record<string, unknown>) => ({
+    head_sha: openpathSha,
+    event: 'workflow_dispatch',
+    status: 'completed',
+    conclusion: 'success',
+    html_url: 'https://github.com/o/openpath/actions/runs/1',
+    created_at: '2026-12-06T10:00:00Z',
+    ...overrides,
+  });
+
+  test('classifies only workflow_dispatch runs for the exact SHA, newest first', () => {
+    assert.equal(classifyOpenPathPublisherRuns([], openpathSha).state, 'none');
+    assert.equal(
+      classifyOpenPathPublisherRuns(
+        [run({ event: 'push' }), run({ head_sha: otherSha })],
+        openpathSha
+      ).state,
+      'none',
+      'push runs skip the contract job and other SHAs do not count'
+    );
+    assert.equal(
+      classifyOpenPathPublisherRuns([run({ status: 'queued', conclusion: null })], openpathSha)
+        .state,
+      'pending'
+    );
+    assert.equal(
+      classifyOpenPathPublisherRuns([run({ conclusion: 'failure' })], openpathSha).state,
+      'failed'
+    );
+    const newest = classifyOpenPathPublisherRuns(
+      [
+        run({ conclusion: 'failure', created_at: '2026-12-06T09:00:00Z' }),
+        run({ status: 'in_progress', conclusion: null, created_at: '2026-12-06T11:00:00Z' }),
+      ],
+      openpathSha
+    );
+    assert.equal(newest.state, 'pending');
+    assert.equal(newest.status, 'in_progress');
+  });
+
+  function resolveWith404(publisher: Record<string, unknown>, waitSeconds = 60) {
+    let attempts = 0;
+    let clock = 0;
+    const notices: string[] = [];
+    const promise = resolveOpenPathPromotionContract({
+      openpathSha,
+      waitSeconds,
+      logImpl: (message: string) => {
+        notices.push(message);
+      },
+      nowImpl: () => clock,
+      sleepImpl: async (ms: number) => {
+        clock += ms;
+      },
+      fetchImpl: async () => {
+        attempts += 1;
+        return responseFor(Buffer.from('missing'), 404);
+      },
+      publisherStatusImpl: async () => publisher as never,
+    });
+    return { promise, getAttempts: () => attempts, notices };
+  }
+
+  test('fails immediately with the dispatch remedy when no publisher run exists', async () => {
+    const { promise, getAttempts } = resolveWith404({ state: 'none' }, 7200);
+    await assert.rejects(
+      promise,
+      /HTTP 404; no workflow_dispatch run of OpenPath 'Release Installation Scripts' exists for a3846d6c[0-9a-f]+[\s\S]*Dispatch release-scripts\.yml/u
+    );
+    assert.equal(getAttempts(), 1, 'must not wait for a contract nobody will publish');
+  });
+
+  test('fails immediately when the publisher run failed', async () => {
+    const { promise, getAttempts } = resolveWith404(
+      {
+        state: 'failed',
+        conclusion: 'failure',
+        url: 'https://github.com/o/openpath/actions/runs/9',
+      },
+      7200
+    );
+    await assert.rejects(
+      promise,
+      /finished failure without publishing the contract[\s\S]*runs\/9/u
+    );
+    assert.equal(getAttempts(), 1);
+  });
+
+  test('waits while the publisher is pending and reports it in notices and the timeout', async () => {
+    const { promise, getAttempts, notices } = resolveWith404({
+      state: 'pending',
+      status: 'queued',
+      createdAt: '2026-12-06T10:00:00Z',
+      url: 'https://github.com/o/openpath/actions/runs/7',
+    });
+    await assert.rejects(
+      promise,
+      /HTTP 404; OpenPath 'Release Installation Scripts' run for [0-9a-f]+ is queued since 2026-12-06T10:00:00Z[\s\S]*rerun this job after it completes/u
+    );
+    assert.equal(getAttempts(), 3);
+    assert.match(notices[0], /is queued since/u);
+  });
+
+  test('keeps waiting through an unknown publisher status', async () => {
+    const { promise, getAttempts } = resolveWith404({ state: 'unknown', detail: 'HTTP 403' });
+    await assert.rejects(promise, /HTTP 404; .*status for [0-9a-f]+ is unknown \(HTTP 403\)/u);
+    assert.equal(getAttempts(), 3);
+  });
+
+  test('status reader queries the publisher workflow runs for the exact SHA and degrades on errors', async () => {
+    const urls: string[] = [];
+    const reader = createOpenPathPublisherStatusReader({
+      repo: 'o/openpath',
+      sha: openpathSha,
+      token: 't',
+      fetchImpl: (async (url: URL) => {
+        urls.push(String(url));
+        return new Response(
+          JSON.stringify({ workflow_runs: [run({ status: 'queued', conclusion: null })] }),
+          { status: 200 }
+        );
+      }) as unknown as typeof fetch,
+    });
+    assert.equal((await reader()).state, 'pending');
+    assert.match(
+      urls[0],
+      new RegExp(
+        `/repos/o/openpath/actions/workflows/release-scripts\\.yml/runs\\?head_sha=${openpathSha}`
+      )
+    );
+
+    const failing = createOpenPathPublisherStatusReader({
+      repo: 'o/openpath',
+      sha: openpathSha,
+      fetchImpl: (async () => new Response('nope', { status: 500 })) as unknown as typeof fetch,
+    });
+    assert.deepEqual(await failing(), { state: 'unknown', detail: 'runs API returned HTTP 500' });
+  });
+
+  test('CLI accepts --publisher-repo only as <owner>/<repo>', () => {
+    assert.equal(
+      parseOpenPathPromotionContractCliArgs([
+        '--openpath-sha',
+        openpathSha,
+        '--publisher-repo',
+        'balejosg/openpath',
+      ]).publisherRepo,
+      'balejosg/openpath'
+    );
+    assert.equal(
+      parseOpenPathPromotionContractCliArgs(['--openpath-sha', openpathSha]).publisherRepo,
+      ''
+    );
+    assert.throws(
+      () => parseOpenPathPromotionContractCliArgs(['--publisher-repo', 'not a repo']),
+      /--publisher-repo requires an <owner>\/<repo> value/
+    );
   });
 });

@@ -3,6 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
+import { fetchWithReadRetry } from './network-retry.mjs';
+
 export const DEFAULT_OPENPATH_PROMOTION_CONTRACTS_V2_BASE_URL =
   'https://raw.githubusercontent.com/balejosg/OpenPath/gh-pages/promotion-contracts/v2';
 
@@ -313,6 +315,136 @@ async function readResponseBytes(response) {
 }
 
 /**
+ * OpenPath workflow that publishes promotion contract v2. It only publishes on
+ * workflow_dispatch (its push runs skip the contract job), so a missing dispatch
+ * run for the exact SHA means the contract will never appear by waiting.
+ */
+export const OPENPATH_PROMOTION_CONTRACT_PUBLISHER_WORKFLOW = Object.freeze({
+  file: 'release-scripts.yml',
+  name: 'Release Installation Scripts',
+  event: 'workflow_dispatch',
+});
+
+/**
+ * @typedef {{
+ *   state: 'none' | 'pending' | 'failed' | 'succeeded' | 'unknown';
+ *   status?: string;
+ *   conclusion?: string;
+ *   url?: string;
+ *   createdAt?: string;
+ *   detail?: string;
+ * }} OpenPathPublisherStatus
+ */
+
+/**
+ * Classifies the newest publisher dispatch run for the exact SHA.
+ *
+ * @param {Array<Record<string, any>>} runs
+ * @param {string} sha
+ * @returns {OpenPathPublisherStatus}
+ */
+export function classifyOpenPathPublisherRuns(runs, sha) {
+  const matching = (Array.isArray(runs) ? runs : [])
+    .filter((run) => String(run?.head_sha ?? '') === sha)
+    .filter(
+      (run) => String(run?.event ?? '') === OPENPATH_PROMOTION_CONTRACT_PUBLISHER_WORKFLOW.event
+    )
+    .sort((left, right) =>
+      String(right.created_at ?? '').localeCompare(String(left.created_at ?? ''))
+    );
+  const latest = matching[0];
+  if (!latest) {
+    return { state: 'none' };
+  }
+  const base = {
+    status: String(latest.status ?? ''),
+    conclusion: String(latest.conclusion ?? ''),
+    url: String(latest.html_url ?? ''),
+    createdAt: String(latest.created_at ?? ''),
+  };
+  if (base.status !== 'completed') {
+    return { state: 'pending', ...base };
+  }
+  return { state: base.conclusion === 'success' ? 'succeeded' : 'failed', ...base };
+}
+
+/**
+ * @param {OpenPathPublisherStatus} publisher
+ * @param {string} sha
+ * @returns {string}
+ */
+export function describeOpenPathPublisherStatus(publisher, sha) {
+  const { name, file } = OPENPATH_PROMOTION_CONTRACT_PUBLISHER_WORKFLOW;
+  switch (publisher.state) {
+    case 'none':
+      return (
+        `no workflow_dispatch run of OpenPath '${name}' exists for ${sha}; the contract is only ` +
+        `published by a manual dispatch. Dispatch ${file} for that exact SHA, then rerun this job.`
+      );
+    case 'failed':
+      return (
+        `OpenPath '${name}' run for ${sha} finished ${publisher.conclusion || 'unsuccessfully'} ` +
+        `without publishing the contract (${publisher.url || 'no url'}); fix or re-dispatch it, then rerun this job.`
+      );
+    case 'pending':
+      return (
+        `OpenPath '${name}' run for ${sha} is ${publisher.status || 'pending'} since ` +
+        `${publisher.createdAt || 'unknown time'} (${publisher.url || 'no url'}); rerun this job after it completes.`
+      );
+    case 'succeeded':
+      return `OpenPath '${name}' run for ${sha} succeeded (${publisher.url || 'no url'}); waiting for the published contract to become visible.`;
+    default:
+      return `OpenPath '${name}' status for ${sha} is unknown${publisher.detail ? ` (${publisher.detail})` : ''}.`;
+  }
+}
+
+/**
+ * Builds a publisher status reader over the GitHub Actions runs API. Lookup
+ * errors degrade to `unknown` so the existing wait still decides the outcome.
+ *
+ * @param {{
+ *   repo: string;
+ *   sha: string;
+ *   token?: string;
+ *   fetchImpl?: typeof fetch;
+ * }} options
+ * @returns {() => Promise<OpenPathPublisherStatus>}
+ */
+export function createOpenPathPublisherStatusReader({
+  repo,
+  sha,
+  token,
+  fetchImpl = fetchWithReadRetry,
+}) {
+  return async () => {
+    const url = new URL(
+      `https://api.github.com/repos/${repo}/actions/workflows/${OPENPATH_PROMOTION_CONTRACT_PUBLISHER_WORKFLOW.file}/runs`
+    );
+    url.searchParams.set('head_sha', sha);
+    url.searchParams.set('per_page', '20');
+    try {
+      const response = await fetchImpl(url, {
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'User-Agent': 'classroompath-openpath-promotion-contract',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+      });
+      if (!response.ok) {
+        return { state: 'unknown', detail: `runs API returned HTTP ${response.status}` };
+      }
+      const payload = await response.json();
+      return classifyOpenPathPublisherRuns(payload?.workflow_runs ?? [], sha);
+    } catch (error) {
+      return {
+        state: 'unknown',
+        detail: error instanceof Error ? error.message : String(error),
+      };
+    }
+  };
+}
+
+/**
  * @param {object} [options]
  * @param {string} [options.openpathSha]
  * @param {string} [options.baseUrl]
@@ -323,6 +455,10 @@ async function readResponseBytes(response) {
  * @param {(ms: number) => Promise<unknown>} [options.sleepImpl]
  * @param {() => number} [options.nowImpl]
  * @param {(message: string) => void} [options.logImpl]
+ * @param {() => Promise<OpenPathPublisherStatus>} [options.publisherStatusImpl]
+ *   Optional diagnosis of the OpenPath workflow that publishes the contract. When given, a
+ *   404 fails immediately if no publisher run exists or it failed, and otherwise reports the
+ *   publisher state while waiting and in the final timeout error.
  */
 export async function resolveOpenPathPromotionContract({
   openpathSha,
@@ -334,6 +470,7 @@ export async function resolveOpenPathPromotionContract({
   sleepImpl = (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms)),
   nowImpl = Date.now,
   logImpl = console.error,
+  publisherStatusImpl,
 } = {}) {
   const requestedSha = assertSha40(openpathSha, 'openpathSha');
   if (typeof fetchImpl !== 'function') {
@@ -365,12 +502,27 @@ export async function resolveOpenPathPromotionContract({
     if (ok) {
       break;
     }
-    if (status !== 404 || nowImpl() >= deadline) {
+    if (status !== 404) {
       throw new Error('exact OpenPath v2 promotion contract download failed: HTTP ' + status);
+    }
+    const publisher = publisherStatusImpl ? await publisherStatusImpl() : null;
+    if (publisher && (publisher.state === 'none' || publisher.state === 'failed')) {
+      throw new Error(
+        'exact OpenPath v2 promotion contract download failed: HTTP 404; ' +
+          describeOpenPathPublisherStatus(publisher, requestedSha)
+      );
+    }
+    if (nowImpl() >= deadline) {
+      throw new Error(
+        'exact OpenPath v2 promotion contract download failed: HTTP ' +
+          status +
+          (publisher ? '; ' + describeOpenPathPublisherStatus(publisher, requestedSha) : '')
+      );
     }
     const remainingSeconds = Math.max(0, Math.ceil((deadline - nowImpl()) / 1000));
     logImpl(
       `OpenPath v2 promotion contract for ${requestedSha} is not published yet (HTTP ${status}); ` +
+        (publisher ? describeOpenPathPublisherStatus(publisher, requestedSha) + '; ' : '') +
         `retrying in ${pollSeconds}s (${remainingSeconds}s left).`
     );
     await sleepImpl(pollSeconds * 1000);

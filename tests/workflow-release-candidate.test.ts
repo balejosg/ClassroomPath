@@ -58,6 +58,9 @@ describe('Release candidate workflow contracts', () => {
     assert.ok(contractRun.includes('--openpath-sha "$OPENPATH_SHA"'));
     assert.ok(contractRun.includes('--contract-output openpath-promotion-contract.json'));
     assert.ok(!contractRun.includes('resolve-openpath-linux-agent-version.mjs'));
+    // A missing contract is diagnosed against the OpenPath publisher instead of a blind wait.
+    assert.ok(contractRun.includes('--publisher-repo balejosg/openpath'));
+    assert.equal(contractStep?.env?.GITHUB_TOKEN, '${{ secrets.GITHUB_TOKEN }}');
   });
 
   test('release candidate detector classifies OpenPath gitlink changes through the shared component mapper', () => {
@@ -957,6 +960,11 @@ describe('Release candidate workflow contracts', () => {
       String(installabilityStep?.run ?? ''),
       /node scripts\/resolve-openpath-promotion-contract\.mjs[\s\S]*--openpath-sha/
     );
+    assert.match(
+      String(installabilityStep?.run ?? ''),
+      /node scripts\/resolve-openpath-promotion-contract\.mjs[\s\S]*--publisher-repo balejosg\/openpath/
+    );
+    assert.equal(installabilityStep?.env?.GITHUB_TOKEN, '${{ secrets.GITHUB_TOKEN }}');
     assert.match(
       String(installabilityStep?.run ?? ''),
       /node scripts\/verify-openpath-promotion-contract\.mjs[\s\S]*--contract-file/

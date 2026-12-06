@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   DEFAULT_OPENPATH_PROMOTION_CONTRACTS_V2_BASE_URL,
+  createOpenPathPublisherStatusReader,
   resolveOpenPathGitlinkSha,
   resolveOpenPathPromotionContract,
   writeOpenPathPromotionContractArtifact,
@@ -24,6 +25,7 @@ export function parseOpenPathPromotionContractCliArgs(argv = []) {
       DEFAULT_OPENPATH_PROMOTION_CONTRACTS_V2_BASE_URL,
     contractOutput: process.env.OPENPATH_PROMOTION_CONTRACT_OUTPUT?.trim() ?? '',
     waitSeconds: 0,
+    publisherRepo: '',
     json: false,
   };
 
@@ -59,6 +61,15 @@ export function parseOpenPathPromotionContractCliArgs(argv = []) {
       index += 1;
       continue;
     }
+    if (token === '--publisher-repo') {
+      const publisherRepo = String(argv[index + 1] ?? '').trim();
+      if (!/^[\w.-]+\/[\w.-]+$/u.test(publisherRepo)) {
+        throw new Error('--publisher-repo requires an <owner>/<repo> value');
+      }
+      options.publisherRepo = publisherRepo;
+      index += 1;
+      continue;
+    }
     if (token === '--json') {
       options.json = true;
       continue;
@@ -85,6 +96,17 @@ export async function runOpenPathPromotionContractResolver(
     baseUrl: options.baseUrl,
     fetchImpl: dependencies.fetchImpl,
     waitSeconds: options.waitSeconds,
+    // With --publisher-repo, a 404 is diagnosed against the OpenPath workflow that
+    // publishes the contract instead of waiting blindly for a manual dispatch.
+    publisherStatusImpl: options.publisherRepo
+      ? (dependencies.publisherStatusImpl ??
+        createOpenPathPublisherStatusReader({
+          repo: options.publisherRepo,
+          sha: openpathSha,
+          token: process.env.GITHUB_TOKEN || process.env.GH_TOKEN || '',
+          fetchImpl: dependencies.publisherFetchImpl,
+        }))
+      : undefined,
   });
   const contractPath = options.contractOutput
     ? writeOpenPathPromotionContractArtifact({

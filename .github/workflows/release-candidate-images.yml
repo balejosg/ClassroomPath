@@ -74,11 +74,14 @@ jobs:
         id: openpath-contract
         env:
           OPENPATH_SHA: ${{ steps.openpath.outputs.sha }}
+          # Read-only: diagnoses a missing contract against the OpenPath publisher runs.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           node scripts/resolve-openpath-promotion-contract.mjs \
             --openpath-sha "$OPENPATH_SHA" \
             --wait-seconds 900 \
+            --publisher-repo balejosg/openpath \
             --contract-output openpath-promotion-contract.json >> "$GITHUB_OUTPUT"
 
       - name: Decide OpenPath-derived image reuse

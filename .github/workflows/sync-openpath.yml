@@ -146,6 +146,9 @@ jobs:
 
       - name: Verify OpenPath Linux agent exact .deb installability
         if: steps.lock.outputs.locked != 'true' && steps.verify.outcome == 'success' && (steps.check.outputs.has_updates == 'true' || github.event_name == 'workflow_dispatch')
+        env:
+          # Read-only: diagnoses a missing contract against the OpenPath publisher runs.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           # Installer Contracts Success above covers source-tree runtime under systemd;
@@ -159,6 +162,7 @@ jobs:
           node scripts/resolve-openpath-promotion-contract.mjs \
             --openpath-sha "${{ steps.check.outputs.latest }}" \
             --wait-seconds 900 \
+            --publisher-repo balejosg/openpath \
             --contract-output "$contract_file" \
             --json
           node scripts/verify-openpath-promotion-contract.mjs \
