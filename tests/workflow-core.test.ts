@@ -80,6 +80,23 @@ function workflowPaths(): string[] {
 }
 
 describe('Workflow core contracts', () => {
+  test('Sync OpenPath fails the run when a requested sync is blocked', () => {
+    const workflow = readWorkflow('.github/workflows/sync-openpath.yml');
+    const syncJob = findWorkflowJob(workflow, 'sync');
+    const blockedNote = findWorkflowStepByName(syncJob, 'Blocked note');
+    const blockedCondition = String(blockedNote.if ?? '');
+    const blockedRun = String(blockedNote.run ?? '');
+
+    assert.match(blockedCondition, /steps\.lock\.outputs\.locked != 'true'/u);
+    assert.match(blockedCondition, /has_updates == 'true'/u);
+    assert.match(blockedCondition, /workflow_dispatch/u);
+    assert.match(blockedRun, /::error::/u);
+    assert.match(blockedRun, /exit 1/u);
+
+    const lockedNote = findWorkflowStepByName(syncJob, 'Locked note');
+    assert.doesNotMatch(String(lockedNote.run ?? ''), /exit 1/u);
+  });
+
   test('GitHub Actions workflows pin current action majors and shared setup actions', () => {
     const cases = [
       {

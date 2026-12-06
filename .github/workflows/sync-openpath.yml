@@ -222,7 +222,8 @@ jobs:
       - name: Blocked note
         if: steps.lock.outputs.locked != 'true' && steps.verify.outcome != 'success' && (steps.check.outputs.has_updates == 'true' || github.event_name == 'workflow_dispatch')
         run: |
-          echo "OpenPath sync blocked: upstream required checks are not green for ${{ steps.check.outputs.latest }}."
+          echo "::error::OpenPath sync blocked: upstream required checks are not green for ${{ steps.check.outputs.latest }} (verify outcome: ${{ steps.verify.outcome }})."
+          exit 1
 
       - name: Locked note
         if: steps.lock.outputs.locked == 'true'
