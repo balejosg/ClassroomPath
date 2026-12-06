@@ -86,6 +86,43 @@ export function buildPrepromotionProcessEnv({
   };
 }
 
+/**
+ * Child processes of run-and-persist (the direct Windows canary, the canary
+ * persistence script and the rehearsal persistence over ssh) read the staging
+ * target from the environment, so a validated `--staging-host` (and its ssh
+ * options) must be written into the env they receive; otherwise they would fall
+ * back to the committed `*.example.invalid` placeholder and fail late.
+ *
+ * @param {{
+ *   env: Record<string, string | undefined>;
+ *   stagingHost?: string;
+ *   stagingUser?: string;
+ *   stagingPort?: string | number;
+ *   stagingSshKey?: string;
+ * }} options
+ * @returns {Record<string, string | undefined>}
+ */
+export function applyStagingTargetToEnv({
+  env,
+  stagingHost,
+  stagingUser,
+  stagingPort,
+  stagingSshKey,
+}) {
+  const next = { ...env };
+  const assignments = {
+    STAGING_HOST: stagingHost,
+    STAGING_USER: stagingUser,
+    STAGING_PORT: stagingPort,
+    STAGING_SSH_KEY: stagingSshKey,
+  };
+  for (const [key, value] of Object.entries(assignments)) {
+    const trimmed = String(value ?? '').trim();
+    if (trimmed) next[key] = trimmed;
+  }
+  return next;
+}
+
 export function shouldRunWindowsPrepromotionCanary(stagingVerification) {
   return (
     stagingVerification.STAGING_WINDOWS_FIREFOX_HIGH_RISK === 'true' &&

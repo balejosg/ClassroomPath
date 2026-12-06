@@ -12,6 +12,7 @@ import process from 'node:process';
 
 import { assertDeployTargetReady, getDeployTarget } from './deploy-targets.mjs';
 import {
+  applyStagingTargetToEnv,
   assertRealStagingHost,
   buildPrepromotionProcessEnv,
   readStagingVerificationFromFile,
@@ -159,7 +160,7 @@ function main() {
 
   const artifactDir = options.artifactDir || defaultArtifactDir();
   let stagingVerification;
-  const effectiveEnv = buildPrepromotionProcessEnv({
+  let effectiveEnv = buildPrepromotionProcessEnv({
     cwd: process.cwd(),
     env: process.env,
   });
@@ -191,6 +192,16 @@ function main() {
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);
+  }
+
+  if (options.command === 'run-and-persist') {
+    effectiveEnv = applyStagingTargetToEnv({
+      env: effectiveEnv,
+      stagingHost: options.stagingHost,
+      stagingUser: options.stagingUser,
+      stagingPort: options.stagingPort,
+      stagingSshKey: options.stagingSshKey,
+    });
   }
 
   try {

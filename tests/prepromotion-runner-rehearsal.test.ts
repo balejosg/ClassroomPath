@@ -12,6 +12,7 @@ import {
   verifyWindowsAjaxArtifact,
 } from '../scripts/lib/prepromotion-runner-rehearsal.mjs';
 import {
+  applyStagingTargetToEnv,
   assertRealStagingHost,
   buildWindowsPrepromotionPersistEnv,
   buildPrepromotionProcessEnv,
@@ -612,6 +613,62 @@ describe('prepromotion runner rehearsal', () => {
       /Target SHA def456 does not match staging verification SHA abc123/u
     );
     assert.deepEqual(calls, []);
+  });
+
+  test('applyStagingTargetToEnv writes a validated --staging-host and ssh options into the child env', () => {
+    const env = applyStagingTargetToEnv({
+      env: { STAGING_USER: 'old-user', OTHER: 'kept' },
+      stagingHost: ' 192.0.2.20 ',
+      stagingUser: 'deploy',
+      stagingPort: 2222,
+      stagingSshKey: '/tmp/key',
+    });
+    assert.equal(env.STAGING_HOST, '192.0.2.20');
+    assert.equal(env.STAGING_USER, 'deploy');
+    assert.equal(env.STAGING_PORT, '2222');
+    assert.equal(env.STAGING_SSH_KEY, '/tmp/key');
+    assert.equal(env.OTHER, 'kept');
+
+    const unchanged = applyStagingTargetToEnv({
+      env: { STAGING_SSH_KEY: '/from/env-local' },
+      stagingHost: '192.0.2.20',
+      stagingSshKey: '',
+    });
+    assert.equal(unchanged.STAGING_SSH_KEY, '/from/env-local');
+  });
+
+  test('run-and-persist children receive the --staging-host target instead of the placeholder', () => {
+    const tempDir = createTempDir('classroompath-prepromotion-staging-host-env-');
+    writeWindowsAjaxArtifact(resolve(tempDir, 'production-windows-ajax-auto-allow-canary.json'));
+    const childEnvs: Array<{ command: string; host?: string }> = [];
+
+    runAndPersistWindowsPrepromotionEvidence({
+      artifactDir: tempDir,
+      openpathRoot: '',
+      targetSha: 'abc123',
+      stagingVerification: { STAGING_VERIFIED_APP_SHA: 'abc123' },
+      env: applyStagingTargetToEnv({
+        env: {
+          STAGING_SSH_KEY: '/tmp/classroompath_staging_key',
+          WINDOWS_RUNNER_VMID: 'test-vmid',
+          WINDOWS_RUNNER_PROXMOX_HOST: 'proxmox.test',
+        },
+        stagingHost: '192.0.2.20',
+      }),
+      cwd: projectRoot,
+      spawnCommand(command, args, options) {
+        childEnvs.push({ command, host: options?.env?.STAGING_HOST });
+        if (command === 'ssh' && String(args[1]).includes('qm guest exec')) {
+          return guestExecResult();
+        }
+        return { status: 0 };
+      },
+    });
+
+    const canary = childEnvs.find((entry) => entry.command === 'npm');
+    const persist = childEnvs.find((entry) => entry.command === 'bash');
+    assert.equal(canary?.host, '192.0.2.20');
+    assert.equal(persist?.host, '192.0.2.20');
   });
 
   test('accepts LAN staging Linux bootstrap skip with the matching boundary', () => {
