@@ -315,14 +315,14 @@ async function readResponseBytes(response) {
 }
 
 /**
- * OpenPath workflow that publishes promotion contract v2. It only publishes on
- * workflow_dispatch (its push runs skip the contract job), so a missing dispatch
- * run for the exact SHA means the contract will never appear by waiting.
+ * OpenPath workflow that publishes promotion contract v2. Every main push run
+ * publishes it, and a manual workflow_dispatch republishes it for a SHA whose
+ * push run failed, so a SHA with neither run will never get it by waiting.
  */
 export const OPENPATH_PROMOTION_CONTRACT_PUBLISHER_WORKFLOW = Object.freeze({
   file: 'release-scripts.yml',
   name: 'Release Installation Scripts',
-  event: 'workflow_dispatch',
+  events: Object.freeze(['push', 'workflow_dispatch']),
 });
 
 /**
@@ -337,7 +337,7 @@ export const OPENPATH_PROMOTION_CONTRACT_PUBLISHER_WORKFLOW = Object.freeze({
  */
 
 /**
- * Classifies the newest publisher dispatch run for the exact SHA.
+ * Classifies the newest publisher run (push or dispatch) for the exact SHA.
  *
  * @param {Array<Record<string, any>>} runs
  * @param {string} sha
@@ -346,8 +346,8 @@ export const OPENPATH_PROMOTION_CONTRACT_PUBLISHER_WORKFLOW = Object.freeze({
 export function classifyOpenPathPublisherRuns(runs, sha) {
   const matching = (Array.isArray(runs) ? runs : [])
     .filter((run) => String(run?.head_sha ?? '') === sha)
-    .filter(
-      (run) => String(run?.event ?? '') === OPENPATH_PROMOTION_CONTRACT_PUBLISHER_WORKFLOW.event
+    .filter((run) =>
+      OPENPATH_PROMOTION_CONTRACT_PUBLISHER_WORKFLOW.events.includes(String(run?.event ?? ''))
     )
     .sort((left, right) =>
       String(right.created_at ?? '').localeCompare(String(left.created_at ?? ''))
@@ -378,8 +378,8 @@ export function describeOpenPathPublisherStatus(publisher, sha) {
   switch (publisher.state) {
     case 'none':
       return (
-        `no workflow_dispatch run of OpenPath '${name}' exists for ${sha}; the contract is only ` +
-        `published by a manual dispatch. Dispatch ${file} for that exact SHA, then rerun this job.`
+        `no run of OpenPath '${name}' exists for ${sha}; its main push run publishes the contract. ` +
+        `Dispatch ${file} for that exact SHA, then rerun this job.`
       );
     case 'failed':
       return (
@@ -455,6 +455,10 @@ export function createOpenPathPublisherStatusReader({
  * @param {(ms: number) => Promise<unknown>} [options.sleepImpl]
  * @param {() => number} [options.nowImpl]
  * @param {(message: string) => void} [options.logImpl]
+ * @param {number} [options.pendingWaitSeconds]
+ *   Hard cap, from the first attempt, that a still-pending publisher run may extend the wait
+ *   to. While the publisher is pending the deadline slides to waitSeconds past the latest
+ *   poll, so a finished publisher keeps only waitSeconds of grace. Defaults to waitSeconds.
  * @param {() => Promise<OpenPathPublisherStatus>} [options.publisherStatusImpl]
  *   Optional diagnosis of the OpenPath workflow that publishes the contract. When given, a
  *   404 fails immediately if no publisher run exists or it failed, and otherwise reports the
@@ -466,6 +470,7 @@ export async function resolveOpenPathPromotionContract({
   promotionContractsBaseUrl,
   fetchImpl = globalThis.fetch,
   waitSeconds = 0,
+  pendingWaitSeconds = 0,
   pollSeconds = 30,
   sleepImpl = (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms)),
   nowImpl = Date.now,
@@ -486,7 +491,13 @@ export async function resolveOpenPathPromotionContract({
   // status until waitSeconds elapses; any other status, transport error, or body
   // failure keeps the single-attempt behavior. waitSeconds = 0 (the default) is
   // byte-identical to the previous single attempt.
-  const deadline = nowImpl() + Math.max(0, Number(waitSeconds) || 0) * 1000;
+  const startedAt = nowImpl();
+  const baseWaitMs = Math.max(0, Number(waitSeconds) || 0) * 1000;
+  // An in-flight publisher run (the OpenPath release train takes over an hour)
+  // may extend the wait up to this cap; it never shortens the base wait.
+  const pendingCapAt =
+    startedAt + Math.max(baseWaitMs, Math.max(0, Number(pendingWaitSeconds) || 0) * 1000);
+  let deadline = startedAt + baseWaitMs;
   let response;
   for (;;) {
     try {
@@ -511,6 +522,9 @@ export async function resolveOpenPathPromotionContract({
         'exact OpenPath v2 promotion contract download failed: HTTP 404; ' +
           describeOpenPathPublisherStatus(publisher, requestedSha)
       );
+    }
+    if (publisher?.state === 'pending') {
+      deadline = Math.min(pendingCapAt, Math.max(deadline, nowImpl() + baseWaitMs));
     }
     if (nowImpl() >= deadline) {
       throw new Error(

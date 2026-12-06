@@ -78,9 +78,14 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          # A submodule bump can land minutes after the OpenPath push, while the
+          # OpenPath release train that publishes the contract runs for over an
+          # hour: keep waiting while that run is in flight (4 h cap), then 15 min
+          # of grace. A missing or failed publisher run still fails immediately.
           node scripts/resolve-openpath-promotion-contract.mjs \
             --openpath-sha "$OPENPATH_SHA" \
             --wait-seconds 900 \
+            --pending-wait-seconds 14400 \
             --publisher-repo balejosg/openpath \
             --contract-output openpath-promotion-contract.json >> "$GITHUB_OUTPUT"
 

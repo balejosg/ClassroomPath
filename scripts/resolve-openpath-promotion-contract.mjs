@@ -25,6 +25,7 @@ export function parseOpenPathPromotionContractCliArgs(argv = []) {
       DEFAULT_OPENPATH_PROMOTION_CONTRACTS_V2_BASE_URL,
     contractOutput: process.env.OPENPATH_PROMOTION_CONTRACT_OUTPUT?.trim() ?? '',
     waitSeconds: 0,
+    pendingWaitSeconds: 0,
     publisherRepo: '',
     json: false,
   };
@@ -58,6 +59,20 @@ export function parseOpenPathPromotionContractCliArgs(argv = []) {
         throw new Error('--wait-seconds requires a non-negative integer value');
       }
       options.waitSeconds = waitSeconds;
+      index += 1;
+      continue;
+    }
+    if (token === '--pending-wait-seconds') {
+      const rawPendingWaitSeconds = String(argv[index + 1] ?? '').trim();
+      const pendingWaitSeconds = Number(rawPendingWaitSeconds);
+      if (
+        !rawPendingWaitSeconds ||
+        !Number.isInteger(pendingWaitSeconds) ||
+        pendingWaitSeconds < 0
+      ) {
+        throw new Error('--pending-wait-seconds requires a non-negative integer value');
+      }
+      options.pendingWaitSeconds = pendingWaitSeconds;
       index += 1;
       continue;
     }
@@ -96,8 +111,9 @@ export async function runOpenPathPromotionContractResolver(
     baseUrl: options.baseUrl,
     fetchImpl: dependencies.fetchImpl,
     waitSeconds: options.waitSeconds,
+    pendingWaitSeconds: options.pendingWaitSeconds,
     // With --publisher-repo, a 404 is diagnosed against the OpenPath workflow that
-    // publishes the contract instead of waiting blindly for a manual dispatch.
+    // publishes the contract instead of waiting blindly for a run that never comes.
     publisherStatusImpl: options.publisherRepo
       ? (dependencies.publisherStatusImpl ??
         createOpenPathPublisherStatusReader({

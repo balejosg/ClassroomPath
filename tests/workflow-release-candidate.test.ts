@@ -60,6 +60,9 @@ describe('Release candidate workflow contracts', () => {
     assert.ok(!contractRun.includes('resolve-openpath-linux-agent-version.mjs'));
     // A missing contract is diagnosed against the OpenPath publisher instead of a blind wait.
     assert.ok(contractRun.includes('--publisher-repo balejosg/openpath'));
+    // A bump made right after an OpenPath push must outlast the in-flight release train.
+    assert.ok(contractRun.includes('--wait-seconds 900'));
+    assert.ok(contractRun.includes('--pending-wait-seconds 14400'));
     assert.equal(contractStep?.env?.GITHUB_TOKEN, '${{ secrets.GITHUB_TOKEN }}');
   });
 

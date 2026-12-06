@@ -277,6 +277,34 @@ describe('exact OpenPath v2 promotion contract', () => {
 });
 
 describe('OpenPath promotion contract resolver CLI', () => {
+  test('accepts --pending-wait-seconds as a non-negative integer, defaulting to 0', () => {
+    assert.equal(
+      parseOpenPathPromotionContractCliArgs(['--openpath-sha', openpathSha]).pendingWaitSeconds,
+      0
+    );
+    assert.equal(
+      parseOpenPathPromotionContractCliArgs([
+        '--openpath-sha',
+        openpathSha,
+        '--pending-wait-seconds',
+        '14400',
+      ]).pendingWaitSeconds,
+      14400
+    );
+    for (const value of ['', '-1', '1.5', '--json']) {
+      assert.throws(
+        () =>
+          parseOpenPathPromotionContractCliArgs([
+            '--openpath-sha',
+            openpathSha,
+            '--pending-wait-seconds',
+            value,
+          ]),
+        /--pending-wait-seconds requires a non-negative integer value/
+      );
+    }
+  });
+
   test('accepts --wait-seconds only with an explicit non-negative integer value', () => {
     assert.equal(
       parseOpenPathPromotionContractCliArgs(['--openpath-sha', openpathSha, '--wait-seconds', '0'])
@@ -323,16 +351,32 @@ describe('OpenPath promotion contract publisher diagnosis', () => {
     ...overrides,
   });
 
-  test('classifies only workflow_dispatch runs for the exact SHA, newest first', () => {
+  test('classifies push and workflow_dispatch runs for the exact SHA, newest first', () => {
     assert.equal(classifyOpenPathPublisherRuns([], openpathSha).state, 'none');
     assert.equal(
       classifyOpenPathPublisherRuns(
-        [run({ event: 'push' }), run({ head_sha: otherSha })],
+        [run({ event: 'schedule' }), run({ head_sha: otherSha })],
         openpathSha
       ).state,
       'none',
-      'push runs skip the contract job and other SHAs do not count'
+      'other events and other SHAs do not count'
     );
+    assert.equal(
+      classifyOpenPathPublisherRuns(
+        [run({ event: 'push', status: 'in_progress', conclusion: null })],
+        openpathSha
+      ).state,
+      'pending',
+      'main push runs publish the contract too, so an in-flight push run is worth waiting for'
+    );
+    const dispatchAfterPush = classifyOpenPathPublisherRuns(
+      [
+        run({ event: 'push', conclusion: 'cancelled', created_at: '2026-12-06T09:00:00Z' }),
+        run({ status: 'in_progress', conclusion: null, created_at: '2026-12-06T09:05:00Z' }),
+      ],
+      openpathSha
+    );
+    assert.equal(dispatchAfterPush.state, 'pending', 'the newest run wins across events');
     assert.equal(
       classifyOpenPathPublisherRuns([run({ status: 'queued', conclusion: null })], openpathSha)
         .state,
@@ -380,7 +424,7 @@ describe('OpenPath promotion contract publisher diagnosis', () => {
     const { promise, getAttempts } = resolveWith404({ state: 'none' }, 7200);
     await assert.rejects(
       promise,
-      /HTTP 404; no workflow_dispatch run of OpenPath 'Release Installation Scripts' exists for a3846d6c[0-9a-f]+[\s\S]*Dispatch release-scripts\.yml/u
+      /HTTP 404; no run of OpenPath 'Release Installation Scripts' exists for a3846d6c[0-9a-f]+[\s\S]*Dispatch release-scripts\.yml/u
     );
     assert.equal(getAttempts(), 1, 'must not wait for a contract nobody will publish');
   });
@@ -414,6 +458,87 @@ describe('OpenPath promotion contract publisher diagnosis', () => {
     );
     assert.equal(getAttempts(), 3);
     assert.match(notices[0], /is queued since/u);
+  });
+
+  function resolveWithPublisherSequence(
+    states: Array<Record<string, unknown>>,
+    {
+      waitSeconds,
+      pendingWaitSeconds,
+      publishAfterAttempts = Infinity,
+    }: {
+      waitSeconds: number;
+      pendingWaitSeconds?: number;
+      publishAfterAttempts?: number;
+    }
+  ) {
+    let attempts = 0;
+    let clock = 0;
+    const promise = resolveOpenPathPromotionContract({
+      openpathSha,
+      waitSeconds,
+      pendingWaitSeconds,
+      logImpl: () => {},
+      nowImpl: () => clock,
+      sleepImpl: async (ms: number) => {
+        clock += ms;
+      },
+      fetchImpl: async () => {
+        attempts += 1;
+        return attempts > publishAfterAttempts
+          ? responseFor(contractBytes())
+          : responseFor(Buffer.from('missing'), 404);
+      },
+      publisherStatusImpl: async () => states[Math.min(attempts - 1, states.length - 1)] as never,
+    });
+    return { promise, getAttempts: () => attempts, elapsedSeconds: () => clock / 1000 };
+  }
+
+  test('a pending publisher extends the wait up to the pending budget', async () => {
+    const pending = { state: 'pending', status: 'in_progress' };
+    const { promise, getAttempts } = resolveWithPublisherSequence(
+      Array.from({ length: 200 }, () => pending),
+      { waitSeconds: 60, pendingWaitSeconds: 3600, publishAfterAttempts: 100 }
+    );
+    const result = await promise;
+    assert.equal(result.openpathSha, openpathSha);
+    assert.equal(getAttempts(), 101, 'must outlast waitSeconds while the publisher is in flight');
+  });
+
+  test('the pending budget is a hard cap', async () => {
+    const { promise, elapsedSeconds } = resolveWithPublisherSequence(
+      [{ state: 'pending', status: 'in_progress' }],
+      { waitSeconds: 60, pendingWaitSeconds: 600 }
+    );
+    await assert.rejects(promise, /HTTP 404; .*is in_progress/u);
+    assert.ok(elapsedSeconds() <= 600, `waited ${elapsedSeconds()}s past the 600s cap`);
+    assert.ok(elapsedSeconds() >= 570, `gave up early at ${elapsedSeconds()}s`);
+  });
+
+  test('a publisher that finished keeps only the base grace window after it finished', async () => {
+    // 10 pending polls (300s), then the run succeeds: only waitSeconds (60s) more.
+    const states = [
+      ...Array.from({ length: 10 }, () => ({ state: 'pending', status: 'in_progress' })),
+      { state: 'succeeded', url: 'https://github.com/o/openpath/actions/runs/5' },
+    ];
+    const { promise, elapsedSeconds } = resolveWithPublisherSequence(states, {
+      waitSeconds: 60,
+      pendingWaitSeconds: 3600,
+    });
+    await assert.rejects(promise, /HTTP 404; .*succeeded/u);
+    assert.ok(
+      elapsedSeconds() <= 300 + 60,
+      `waited ${elapsedSeconds()}s after the publisher finished`
+    );
+  });
+
+  test('pendingWaitSeconds defaults to the base wait', async () => {
+    const { promise, getAttempts } = resolveWithPublisherSequence(
+      [{ state: 'pending', status: 'queued' }],
+      { waitSeconds: 60 }
+    );
+    await assert.rejects(promise, /is queued/u);
+    assert.equal(getAttempts(), 3);
   });
 
   test('keeps waiting through an unknown publisher status', async () => {
