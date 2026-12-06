@@ -10,7 +10,9 @@
 import { resolve } from 'node:path';
 import process from 'node:process';
 
+import { assertDeployTargetReady, getDeployTarget } from './deploy-targets.mjs';
 import {
+  assertRealStagingHost,
   buildPrepromotionProcessEnv,
   readStagingVerificationFromFile,
   readStagingVerificationFromHost,
@@ -105,7 +107,7 @@ function loadStagingVerification(options) {
   }
   if (options.stagingHost || options.command === 'run-and-persist') {
     return readStagingVerificationFromHost({
-      stagingHost: options.stagingHost || 'staging-host.example.invalid',
+      stagingHost: options.stagingHost,
       stagingUser: options.stagingUser,
       stagingPort: options.stagingPort,
       stagingSshKey: options.stagingSshKey,
@@ -166,6 +168,23 @@ function main() {
   }
   if (!options.stagingSshKey) {
     options.stagingSshKey = effectiveEnv.STAGING_SSH_KEY ?? '';
+  }
+
+  try {
+    if (options.command === 'run-and-persist') {
+      const stagingTarget = getDeployTarget('staging');
+      assertDeployTargetReady('staging', stagingTarget);
+      options.stagingHost = assertRealStagingHost(options.stagingHost, {
+        source: 'STAGING_HOST (environment or .env.local) or --staging-host',
+      });
+    } else if (options.stagingHost) {
+      options.stagingHost = assertRealStagingHost(options.stagingHost, {
+        source: '--staging-host',
+      });
+    }
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(1);
   }
 
   try {

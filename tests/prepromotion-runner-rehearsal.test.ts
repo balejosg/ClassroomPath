@@ -12,6 +12,7 @@ import {
   verifyWindowsAjaxArtifact,
 } from '../scripts/lib/prepromotion-runner-rehearsal.mjs';
 import {
+  assertRealStagingHost,
   buildWindowsPrepromotionPersistEnv,
   buildPrepromotionProcessEnv,
   resolveWindowsPrepromotionRequirement,
@@ -22,6 +23,7 @@ const tempDirs: string[] = [];
 const currentFilePath = fileURLToPath(import.meta.url);
 const projectRoot = resolve(dirname(currentFilePath), '..');
 const cliPath = resolve(projectRoot, 'scripts/prepromotion-runner-rehearsal.mjs');
+const evidenceCliPath = resolve(projectRoot, 'scripts/prepromotion-windows-evidence.mjs');
 
 function createTempDir(prefix: string) {
   const dir = mkdtempSync(join(tmpdir(), prefix));
@@ -126,6 +128,19 @@ function decodeGuestPowerShell(remoteCommand: string): string {
   const encoded = remoteCommand.match(/-EncodedCommand\s+([A-Za-z0-9+/=]+)/u)?.[1];
   assert.ok(encoded, 'cleanup command must carry an encoded PowerShell payload');
   return Buffer.from(encoded, 'base64').toString('utf16le');
+}
+
+function buildCliEnv(overrides: Record<string, string> = {}): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  for (const key of [
+    'CLASSROOMPATH_DEPLOY_TARGETS_FILE',
+    'CLASSROOMPATH_DEPLOY_TARGETS_ALLOW_EXAMPLE',
+    'STAGING_HOST',
+    'STAGING_SSH_KEY',
+  ]) {
+    delete env[key];
+  }
+  return { ...env, ...overrides };
 }
 
 afterEach(() => {
@@ -617,6 +632,115 @@ describe('prepromotion runner rehearsal', () => {
 
     assert.equal(result.state, 'failed');
     assert.match(result.reason, /must be true or false/);
+  });
+
+  test('rejects placeholder staging hosts before touching a real host', () => {
+    assert.throws(
+      () => assertRealStagingHost('staging-host.example.invalid'),
+      /STAGING_HOST.*placeholder.*staging-host\.example\.invalid/u
+    );
+    assert.throws(
+      () => assertRealStagingHost('staging-host.example.invalid'),
+      /config\/deploy-targets\.local\.json|CLASSROOMPATH_DEPLOY_TARGETS_FILE/u
+    );
+    assert.throws(() => assertRealStagingHost(''), /STAGING_HOST is required/u);
+    assert.equal(assertRealStagingHost('staging.internal'), 'staging.internal');
+  });
+
+  test('CLI run-and-persist aborts before SSH when deploy targets are placeholders', () => {
+    const tempDir = createTempDir('classroompath-prepromotion-placeholder-targets-');
+    const configPath = resolve(tempDir, 'deploy-targets.json');
+    writeJson(configPath, {
+      staging: { publicUrl: 'https://staging.example.invalid' },
+      production: { publicUrl: 'https://production.example.invalid' },
+    });
+
+    const result = spawnSync(
+      process.execPath,
+      [
+        evidenceCliPath,
+        'run-and-persist',
+        '--staging-host',
+        'staging-host.example.invalid',
+        '--artifact-dir',
+        tempDir,
+      ],
+      {
+        cwd: projectRoot,
+        encoding: 'utf8',
+        env: buildCliEnv({ CLASSROOMPATH_DEPLOY_TARGETS_FILE: configPath }),
+      }
+    );
+
+    assert.equal(result.status, 1);
+    assert.match(
+      result.stderr,
+      /config\/deploy-targets\.local\.json|CLASSROOMPATH_DEPLOY_TARGETS_FILE/u
+    );
+    assert.match(result.stderr, /\.invalid/u);
+    assert.doesNotMatch(result.stderr, /getaddrinfo/u);
+    assert.doesNotMatch(result.stderr, /qm guest exec/u);
+  });
+
+  test('CLI run-and-persist rejects a placeholder STAGING_HOST with real deploy targets', () => {
+    const tempDir = createTempDir('classroompath-prepromotion-placeholder-host-');
+    const configPath = resolve(tempDir, 'deploy-targets.json');
+    writeJson(configPath, {
+      staging: { publicUrl: 'https://192.0.2.10', containerPlatform: 'linux/amd64' },
+      production: { publicUrl: 'https://192.0.2.11', containerPlatform: 'linux/arm64' },
+    });
+
+    const result = spawnSync(
+      process.execPath,
+      [evidenceCliPath, 'run-and-persist', '--artifact-dir', tempDir],
+      {
+        cwd: projectRoot,
+        encoding: 'utf8',
+        env: buildCliEnv({
+          CLASSROOMPATH_DEPLOY_TARGETS_FILE: configPath,
+          STAGING_HOST: 'staging-host.example.invalid',
+        }),
+      }
+    );
+
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /STAGING_HOST/u);
+    assert.match(result.stderr, /staging-host\.example\.invalid/u);
+    assert.match(
+      result.stderr,
+      /config\/deploy-targets\.local\.json|CLASSROOMPATH_DEPLOY_TARGETS_FILE/u
+    );
+    assert.doesNotMatch(result.stderr, /getaddrinfo/u);
+  });
+
+  test('CLI inspect rejects a placeholder --staging-host before SSH', () => {
+    const tempDir = createTempDir('classroompath-prepromotion-inspect-placeholder-');
+    const configPath = resolve(tempDir, 'deploy-targets.json');
+    writeJson(configPath, {
+      staging: { publicUrl: 'https://192.0.2.10' },
+      production: { publicUrl: 'https://192.0.2.11' },
+    });
+
+    const result = spawnSync(
+      process.execPath,
+      [evidenceCliPath, 'inspect', '--staging-host', 'staging-host.example.invalid'],
+      {
+        cwd: projectRoot,
+        encoding: 'utf8',
+        env: buildCliEnv({
+          CLASSROOMPATH_DEPLOY_TARGETS_FILE: configPath,
+          STAGING_SSH_KEY: '/tmp/classroompath_staging_key',
+        }),
+      }
+    );
+
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /staging-host\.example\.invalid/u);
+    assert.match(
+      result.stderr,
+      /config\/deploy-targets\.local\.json|CLASSROOMPATH_DEPLOY_TARGETS_FILE/u
+    );
+    assert.doesNotMatch(result.stderr, /getaddrinfo/u);
   });
 
   test('CLI plan prints the direct runner command when rehearsal is required', () => {

@@ -124,6 +124,30 @@ export function readStagingVerificationFromFile(path) {
   return parseReleaseStateText(readFileSync(path, 'utf8'));
 }
 
+export function isPlaceholderStagingHost(host) {
+  return /(^|\.)example\.invalid$/iu.test(String(host ?? '').trim());
+}
+
+/**
+ * Refuses placeholder hosts in modes that touch a real staging host. The
+ * committed deploy target uses `*.example.invalid`; without a private config the
+ * script must abort here instead of failing later inside `ssh` with getaddrinfo.
+ */
+export function assertRealStagingHost(host, { source = 'STAGING_HOST' } = {}) {
+  const value = String(host ?? '').trim();
+  if (!value) {
+    throw new Error(
+      `${source} is required for runs that touch the staging host. Create config/deploy-targets.local.json or set CLASSROOMPATH_DEPLOY_TARGETS_FILE, and set STAGING_HOST in .env.local (or pass --staging-host).`
+    );
+  }
+  if (isPlaceholderStagingHost(value)) {
+    throw new Error(
+      `${source} resolved to placeholder host '${value}'. Create config/deploy-targets.local.json or set CLASSROOMPATH_DEPLOY_TARGETS_FILE, and set STAGING_HOST in .env.local (or pass --staging-host) before touching a real host.`
+    );
+  }
+  return value;
+}
+
 export function readStagingVerificationFromHost({
   stagingHost,
   stagingUser = 'deploy',
@@ -133,7 +157,9 @@ export function readStagingVerificationFromHost({
   stagingSshStrictHostkey = 'accept-new',
   remotePath = DEFAULT_STAGING_VERIFICATION_PATH,
 }) {
-  if (!stagingHost) throw new Error('--staging-host requires a value');
+  const resolvedHost = assertRealStagingHost(stagingHost, {
+    source: 'STAGING_HOST (environment or .env.local) or --staging-host',
+  });
   if (!stagingSshKey)
     throw new Error('--staging-ssh-key or STAGING_SSH_KEY is required with --staging-host');
 
@@ -154,7 +180,7 @@ export function readStagingVerificationFromHost({
       stagingSshKey,
       '-p',
       String(stagingPort),
-      `${stagingUser}@${stagingHost}`,
+      `${stagingUser}@${resolvedHost}`,
       `cat ${shellQuote(remotePath)}`,
     ],
     { encoding: 'utf8' }
@@ -335,6 +361,7 @@ function buildStagingSshArgs({ env, remoteCommand }) {
   if (!stagingSshKey) {
     throw new Error('STAGING_SSH_KEY is required to persist prepromotion rehearsal success');
   }
+  const stagingHost = assertRealStagingHost(env.STAGING_HOST, { source: 'STAGING_HOST' });
 
   return [
     '-F',
@@ -351,7 +378,7 @@ function buildStagingSshArgs({ env, remoteCommand }) {
     stagingSshKey,
     '-p',
     String(env.STAGING_PORT ?? '22'),
-    `${env.STAGING_USER ?? 'deploy'}@${env.STAGING_HOST ?? 'staging-host.example.invalid'}`,
+    `${env.STAGING_USER ?? 'deploy'}@${stagingHost}`,
     remoteCommand,
   ];
 }
