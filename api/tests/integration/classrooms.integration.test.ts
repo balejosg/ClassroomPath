@@ -964,7 +964,7 @@ describe('ClassroomPath classrooms integration (/cp/trpc)', async () => {
     assertStatus(deleteResp, 403);
     const deleteParsed = await parseTRPC(deleteResp);
     assert.strictEqual(deleteParsed.code, 'FORBIDDEN');
-    assert.strictEqual(deleteParsed.error, 'Teacher access required');
+    assert.strictEqual(deleteParsed.error, 'Admin access required');
   });
 
   test('classrooms.deleteMachine deletes a machine in an accessible classroom', async () => {
@@ -1174,7 +1174,7 @@ describe('ClassroomPath classrooms integration (/cp/trpc)', async () => {
     assertStatus(forgetAgain, 404);
   });
 
-  test('machine decommission: teacher (non tenant-admin) gets FORBIDDEN on request, cancel and forget', async () => {
+  test('machine removal: teacher (non tenant-admin) gets FORBIDDEN on request, cancel, forget and delete', async () => {
     await resetDb();
 
     const scenario = buildScenario();
@@ -1215,6 +1215,15 @@ describe('ClassroomPath classrooms integration (/cp/trpc)', async () => {
       assertStatus(resp, 403);
       assert.strictEqual((await parseTRPC(resp)).code, 'FORBIDDEN', procedure);
     }
+
+    const deleteResp = await trpcMutate(
+      integration.baseUrl,
+      'classrooms.deleteMachine',
+      { id: machineId, classroomId: classroom.id },
+      bearerAuth(teacher.token)
+    );
+    assertStatus(deleteResp, 403);
+    assert.strictEqual((await parseTRPC(deleteResp)).code, 'FORBIDDEN');
 
     const [row] = await openpathDb
       .select()

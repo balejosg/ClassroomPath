@@ -157,7 +157,7 @@ export const classroomsRouter = router({
       });
     }),
 
-  deleteMachine: teacherOrAdminProcedure
+  deleteMachine: tenantAdminProcedure
     .input(z.object({ id: z.string(), classroomId: z.string() }))
     .mutation(async ({ ctx, input }) => {
       await deleteClassroomMachineForTenant({ ctx, input });
