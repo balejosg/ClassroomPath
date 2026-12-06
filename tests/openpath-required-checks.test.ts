@@ -286,6 +286,102 @@ describe('openpath-required-checks CLI report output', () => {
     assert.match(result.stderr, /Next action: gh run rerun 102 --repo balejosg\/openpath/);
     assert.doesNotMatch(result.stderr, /Timed out/);
   });
+
+  it('retries a transient 502 from the GitHub Actions jobs API', async () => {
+    const originalFetch = globalThis.fetch;
+    const originalLog = console.log;
+    const originalError = console.error;
+    const originalExitCode = process.exitCode;
+    const originalDelay = process.env.CLASSROOMPATH_NETWORK_RETRY_DELAY_MS;
+    const originalToken = process.env.GITHUB_TOKEN;
+    const originalSha = process.env.OPENPATH_SHA;
+    const originalRepo = process.env.OPENPATH_REPO;
+    const originalChecks = process.env.OPENPATH_REQUIRED_CHECKS;
+    const originalTimeout = process.env.OPENPATH_REQUIRED_CHECKS_TIMEOUT_SECONDS;
+    const originalInterval = process.env.OPENPATH_REQUIRED_CHECKS_INTERVAL_SECONDS;
+    const originalBaseSha = process.env.OPENPATH_BASE_SHA;
+    let jobsCalls = 0;
+    let stdout = '';
+    let stderr = '';
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+
+      if (url.includes('/actions/runs/102/jobs')) {
+        jobsCalls += 1;
+        if (jobsCalls === 1) {
+          return {
+            ok: false,
+            status: 502,
+            text: async () => 'bad gateway',
+          } as Response;
+        }
+        return buildFetchResponse({ jobs: [] });
+      }
+
+      return buildFetchResponse({
+        check_runs: [
+          checkRun({
+            name: 'CI Success',
+            status: 'completed',
+            conclusion: 'failure',
+            runId: '102',
+            completedAt: '2026-04-27T18:02:00Z',
+          }),
+        ],
+      });
+    }) as typeof fetch;
+
+    console.log = (...args: unknown[]) => {
+      stdout += `${args.join(' ')}\n`;
+    };
+    console.error = (...args: unknown[]) => {
+      stderr += `${args.join(' ')}\n`;
+    };
+    process.exitCode = undefined;
+    process.env.CLASSROOMPATH_NETWORK_RETRY_DELAY_MS = '1';
+    process.env.GITHUB_TOKEN = 'test-token';
+    process.env.OPENPATH_SHA = '4d35dc2900000000000000000000000000000000';
+    process.env.OPENPATH_REPO = 'balejosg/openpath';
+    process.env.OPENPATH_REQUIRED_CHECKS = 'CI Success';
+    process.env.OPENPATH_REQUIRED_CHECKS_TIMEOUT_SECONDS = '60';
+    process.env.OPENPATH_REQUIRED_CHECKS_INTERVAL_SECONDS = '60';
+    delete process.env.OPENPATH_BASE_SHA;
+
+    try {
+      await runOpenPathRequiredChecksCommand([
+        process.execPath,
+        'scripts/openpath-required-checks.mjs',
+        'report',
+      ]);
+
+      assert.equal(jobsCalls, 2);
+      assert.equal(process.exitCode ?? 0, 0, stderr);
+      assert.match(stdout, /CI Success: failure \(run 102\)/);
+      assert.doesNotMatch(stderr, /GitHub Actions jobs API returned 502/);
+    } finally {
+      globalThis.fetch = originalFetch;
+      console.log = originalLog;
+      console.error = originalError;
+      process.exitCode = originalExitCode;
+      for (const [key, value] of Object.entries({
+        CLASSROOMPATH_NETWORK_RETRY_DELAY_MS: originalDelay,
+        GITHUB_TOKEN: originalToken,
+        OPENPATH_SHA: originalSha,
+        OPENPATH_REPO: originalRepo,
+        OPENPATH_REQUIRED_CHECKS: originalChecks,
+        OPENPATH_REQUIRED_CHECKS_TIMEOUT_SECONDS: originalTimeout,
+        OPENPATH_REQUIRED_CHECKS_INTERVAL_SECONDS: originalInterval,
+        OPENPATH_BASE_SHA: originalBaseSha,
+      })) {
+        if (value === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = value;
+        }
+      }
+    }
+  });
 });
 
 describe('evaluateRequiredChecks', () => {

@@ -23,7 +23,7 @@ import { buildGitHubApiHeaders, isDirectExecution } from './lib/github-actions.m
 import { rerunGitHubRunFailedJobs } from './lib/github-actions-artifacts.mjs';
 import { classifyWorkflowRunHealth } from './lib/github-actions-health.mjs';
 import { gitOutput } from './lib/git-process.mjs';
-import { fetchWithConnectionRetry } from './lib/network-retry.mjs';
+import { fetchWithConnectionRetry, fetchWithReadRetry } from './lib/network-retry.mjs';
 import {
   classifyOpenPathPrereleaseRecovery,
   formatOpenPathPrereleaseRecoveryDecision,
@@ -165,7 +165,7 @@ export async function fetchCheckRuns({ repo, sha, token }) {
     url.searchParams.set('per_page', String(GITHUB_PAGE_SIZE));
     url.searchParams.set('page', String(page));
 
-    const response = await fetchWithConnectionRetry(url, {
+    const response = await fetchWithReadRetry(url, {
       headers: buildGitHubApiHeaders({
         token,
         userAgent: 'classroompath-openpath-required-checks',
@@ -214,7 +214,7 @@ function selectLatestOpenPathCiRunId(checkRuns) {
 }
 
 async function fetchWorkflowRunJobs({ repo, runId, token }) {
-  const response = await fetchWithConnectionRetry(
+  const response = await fetchWithReadRetry(
     `https://api.github.com/repos/${repo}/actions/runs/${runId}/jobs`,
     {
       headers: buildGitHubApiHeaders({
@@ -287,7 +287,7 @@ export async function ensureOpenPathEvidenceRef({ repo, sha, token }) {
     userAgent: 'classroompath-openpath-required-checks-dispatch',
   });
   const refUrl = `https://api.github.com/repos/${repo}/git/ref/${refPath}`;
-  const refResponse = await fetchWithConnectionRetry(refUrl, { headers });
+  const refResponse = await fetchWithReadRetry(refUrl, { headers });
 
   if (refResponse.ok) {
     return refName;
@@ -315,7 +315,7 @@ export async function ensureOpenPathEvidenceRef({ repo, sha, token }) {
   }
 
   if (createResponse.status === 422) {
-    const retryResponse = await fetchWithConnectionRetry(refUrl, { headers });
+    const retryResponse = await fetchWithReadRetry(refUrl, { headers });
     if (retryResponse.ok) {
       return refName;
     }
@@ -332,7 +332,7 @@ async function fetchWorkflowRunsForSha({ repo, workflow, sha, token }) {
   url.searchParams.set('head_sha', sha);
   url.searchParams.set('per_page', String(GITHUB_PAGE_SIZE));
 
-  const response = await fetchWithConnectionRetry(url, {
+  const response = await fetchWithReadRetry(url, {
     headers: buildGitHubApiHeaders({
       token,
       userAgent: 'classroompath-openpath-required-checks-dispatch',

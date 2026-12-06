@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, test } from 'node:test';
 
 import {
   fetchWithConnectionRetry,
+  fetchWithReadRetry,
   isTransientFetchError,
   isTransientGitHubCliError,
 } from '../scripts/lib/network-retry.mjs';
@@ -56,6 +57,63 @@ describe('network-retry', () => {
     const response = await fetchWithConnectionRetry('https://example.test/');
     assert.equal(response.status, 500);
     assert.equal(calls, 1);
+  });
+
+  test('returns retryable 502/503/504 responses without retrying by default', async () => {
+    for (const status of [502, 503, 504]) {
+      let calls = 0;
+      globalThis.fetch = (async () => {
+        calls += 1;
+        return new Response('upstream', { status });
+      }) as typeof fetch;
+
+      const response = await fetchWithConnectionRetry('https://example.test/');
+      assert.equal(response.status, status);
+      assert.equal(await response.text(), 'upstream');
+      assert.equal(calls, 1);
+    }
+  });
+
+  test('fetchWithReadRetry retries 502/503/504 with the same backoff then succeeds', async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls += 1;
+      if (calls === 1) return new Response('bad gateway', { status: 502 });
+      if (calls === 2) return new Response('unavailable', { status: 503 });
+      if (calls === 3) return new Response('timed out', { status: 504 });
+      return new Response('ok', { status: 200 });
+    }) as typeof fetch;
+
+    const response = await fetchWithReadRetry('https://api.github.com/repos/o/r/actions/runs/1');
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), 'ok');
+    assert.equal(calls, 4);
+  });
+
+  test('fetchWithReadRetry returns a persistent retryable status after bounded attempts', async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls += 1;
+      return new Response('down', { status: 503 });
+    }) as typeof fetch;
+
+    const response = await fetchWithReadRetry('https://api.github.com/repos/o/r/actions/runs/1');
+    assert.equal(response.status, 503);
+    assert.equal(await response.text(), 'down');
+    assert.equal(calls, 4);
+  });
+
+  test('fetchWithReadRetry still retries connection errors', async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls += 1;
+      if (calls === 1) throw fetchError('ENOTFOUND');
+      return new Response('ok');
+    }) as typeof fetch;
+
+    const response = await fetchWithReadRetry('https://api.github.com/repos/o/r/actions/runs/1');
+    assert.equal(await response.text(), 'ok');
+    assert.equal(calls, 2);
   });
 
   test('does not retry ECONNRESET on POST but does on GET', async () => {

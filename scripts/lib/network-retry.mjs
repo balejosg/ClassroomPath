@@ -1,15 +1,24 @@
 /**
  * Retry helpers that survive a single dropped network connection on a self-hosted runner.
- * Only failures that happened before a response arrived are retried; an HTTP response of any
- * status is always returned to the caller unchanged.
+ *
+ * `fetchWithConnectionRetry` is the strict default: only failures that happened before a response
+ * arrived are retried, and an HTTP response of any status is always returned to the caller
+ * unchanged.
+ *
+ * `fetchWithReadRetry` is the opt-in variant for idempotent read-only API calls (for example the
+ * GitHub Actions jobs/check-runs endpoints used by promotion): it additionally retries HTTP
+ * 502/503/504 with the same backoff. Never use it for canary or product-behavior harnesses, where a
+ * transient-looking HTTP error must surface immediately instead of being hidden by retries.
  *
  * Invoked by: release/promotion scripts (actions-health, release-evidence-bundle, OpenPath
- * promotion checks). Not for canary or product-behavior harnesses, where retries could mask
- * product failures.
+ * promotion checks). Not for canary or product-behavior harnesses.
  * Env: CLASSROOMPATH_NETWORK_RETRY_DELAY_MS (base delay in ms, default 5000, multiplied by attempt).
  */
 
 export const NETWORK_RETRY_ATTEMPTS = 4;
+
+export const RETRYABLE_HTTP_STATUSES = Object.freeze([502, 503, 504]);
+const RETRYABLE_HTTP_STATUS_SET = new Set(RETRYABLE_HTTP_STATUSES);
 
 // gh failures where the request never reached GitHub.
 const GITHUB_CLI_CONNECTION_ERROR_PATTERN =
@@ -75,9 +84,15 @@ function sleep(ms) {
  * @param {() => Promise<T>} run
  * @param {(error: unknown) => boolean} isTransient
  * @param {string} [label]
+ * @param {{describeRetry?: (error: unknown) => string}} [options]
  * @returns {Promise<T>}
  */
-export async function withConnectionRetryAsync(run, isTransient, label = 'request') {
+export async function withConnectionRetryAsync(
+  run,
+  isTransient,
+  label = 'request',
+  { describeRetry = () => 'could not connect' } = {}
+) {
   for (let attempt = 1; ; attempt += 1) {
     try {
       return await run();
@@ -86,7 +101,7 @@ export async function withConnectionRetryAsync(run, isTransient, label = 'reques
         throw error;
       }
       process.stderr.write(
-        `${label} could not connect (attempt ${String(attempt)}/${String(NETWORK_RETRY_ATTEMPTS)}); retrying\n`
+        `${label} ${describeRetry(error)} (attempt ${String(attempt)}/${String(NETWORK_RETRY_ATTEMPTS)}); retrying\n`
       );
       await sleep(retryDelayMs() * attempt);
     }
@@ -107,4 +122,48 @@ export function fetchWithConnectionRetry(url, init) {
     (error) => isTransientFetchError(error, method),
     'fetch'
   );
+}
+
+class RetryableHttpStatusError extends Error {
+  /** @param {Response} response */
+  constructor(response) {
+    super(`HTTP ${response.status}`);
+    this.name = 'RetryableHttpStatusError';
+    this.response = response;
+  }
+}
+
+/**
+ * fetch() for idempotent read-only calls: retries connection errors and HTTP 502/503/504.
+ * A persistent retryable status is returned to the caller after the bounded attempts so the
+ * caller still produces its normal, visible error message.
+ *
+ * @param {string | URL | Request} url
+ * @param {RequestInit} [init]
+ * @returns {Promise<Response>}
+ */
+export function fetchWithReadRetry(url, init) {
+  const method = init?.method ?? (url instanceof Request ? url.method : 'GET');
+  return withConnectionRetryAsync(
+    async () => {
+      const response = await fetch(url, init);
+      if (RETRYABLE_HTTP_STATUS_SET.has(Number(response.status))) {
+        throw new RetryableHttpStatusError(response);
+      }
+      return response;
+    },
+    (error) => error instanceof RetryableHttpStatusError || isTransientFetchError(error, method),
+    'fetch',
+    {
+      describeRetry: (error) =>
+        error instanceof RetryableHttpStatusError
+          ? `returned HTTP ${error.response.status}`
+          : 'could not connect',
+    }
+  ).catch((error) => {
+    if (error instanceof RetryableHttpStatusError) {
+      return error.response;
+    }
+    throw error;
+  });
 }
