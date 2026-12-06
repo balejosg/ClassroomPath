@@ -122,6 +122,12 @@ function writeWindowsAjaxArtifact(filePath: string, overrides: Record<string, un
   });
 }
 
+function decodeGuestPowerShell(remoteCommand: string): string {
+  const encoded = remoteCommand.match(/-EncodedCommand\s+([A-Za-z0-9+/=]+)/u)?.[1];
+  assert.ok(encoded, 'cleanup command must carry an encoded PowerShell payload');
+  return Buffer.from(encoded, 'base64').toString('utf16le');
+}
+
 afterEach(() => {
   while (tempDirs.length > 0) {
     rmSync(tempDirs.pop() as string, { recursive: true, force: true });
@@ -279,7 +285,12 @@ describe('prepromotion runner rehearsal', () => {
       openpathRoot: '',
       targetSha: 'abc123',
       stagingVerification: { STAGING_VERIFIED_APP_SHA: 'abc123' },
-      env: { STAGING_SSH_KEY: '/tmp/classroompath_staging_key' },
+      env: {
+        STAGING_SSH_KEY: '/tmp/classroompath_staging_key',
+        STAGING_HOST: '192.0.2.10',
+        WINDOWS_RUNNER_VMID: 'test-vmid',
+        WINDOWS_RUNNER_PROXMOX_HOST: 'proxmox.test',
+      },
       cwd: projectRoot,
       spawnCommand(command, args, options) {
         calls.push({ command, args, env: options?.env });
@@ -288,11 +299,122 @@ describe('prepromotion runner rehearsal', () => {
     });
 
     assert.equal(result.persisted.STAGING_PREPROMOTION_REHEARSAL_RESULT, 'success');
-    assert.equal(calls.length, 3);
+    assert.equal(calls.length, 4);
     assert.equal(calls[1].command, 'bash');
     assert.equal(calls[1].env?.STAGING_PREPROMOTION_REHEARSAL_RESULT, 'success');
     assert.equal(calls[2].command, 'ssh');
     assert.equal(calls[2].args.includes('/tmp/classroompath_staging_key'), true);
+
+    assert.equal(calls[3].command, 'ssh');
+    assert.equal(calls[3].args[0], 'proxmox.test');
+    assert.match(calls[3].args[1], /qm guest exec test-vmid/u);
+    const cleanupScript = decodeGuestPowerShell(calls[3].args[1]);
+    assert.match(cleanupScript, /C:\\OpenPath\\Uninstall-OpenPath\.ps1/u);
+    assert.match(cleanupScript, /Set-DnsClientServerAddress/u);
+    assert.match(cleanupScript, /127\.0\.0\.1/u);
+  });
+
+  test('still uninstalls OpenPath and restores DNS when the canary fails', () => {
+    const tempDir = createTempDir('classroompath-prepromotion-cleanup-after-failure-');
+    const calls: Array<{ command: string; args: string[] }> = [];
+
+    assert.throws(
+      () =>
+        runAndPersistWindowsPrepromotionEvidence({
+          artifactDir: tempDir,
+          openpathRoot: '',
+          targetSha: 'abc123',
+          stagingVerification: { STAGING_VERIFIED_APP_SHA: 'abc123' },
+          env: {
+            STAGING_SSH_KEY: '/tmp/classroompath_staging_key',
+            STAGING_HOST: '192.0.2.10',
+            WINDOWS_RUNNER_VMID: 'test-vmid',
+            WINDOWS_RUNNER_PROXMOX_HOST: 'proxmox.test',
+          },
+          cwd: projectRoot,
+          spawnCommand(command, args) {
+            calls.push({ command, args });
+            if (command === 'npm') {
+              return { status: 1 };
+            }
+            return { status: 0 };
+          },
+        }),
+      /Windows AJAX direct canary failed/u
+    );
+
+    assert.ok(
+      calls.some(
+        ({ command, args }) =>
+          command === 'ssh' && String(args[1]).includes('qm guest exec test-vmid')
+      ),
+      'cleanup must run after a failed canary'
+    );
+  });
+
+  test('fails clearly when Windows cleanup cannot uninstall OpenPath or restore DNS', () => {
+    const tempDir = createTempDir('classroompath-prepromotion-cleanup-failure-');
+    const artifactPath = resolve(tempDir, 'production-windows-ajax-auto-allow-canary.json');
+    writeWindowsAjaxArtifact(artifactPath);
+
+    assert.throws(
+      () =>
+        runAndPersistWindowsPrepromotionEvidence({
+          artifactDir: tempDir,
+          openpathRoot: '',
+          targetSha: 'abc123',
+          stagingVerification: { STAGING_VERIFIED_APP_SHA: 'abc123' },
+          env: {
+            STAGING_SSH_KEY: '/tmp/classroompath_staging_key',
+            STAGING_HOST: '192.0.2.10',
+            WINDOWS_RUNNER_VMID: 'test-vmid',
+            WINDOWS_RUNNER_PROXMOX_HOST: 'proxmox.test',
+          },
+          cwd: projectRoot,
+          spawnCommand(command, args) {
+            if (command === 'ssh' && String(args[1]).includes('qm guest exec')) {
+              return { status: 1, stderr: 'guest cleanup failed' };
+            }
+            return { status: 0 };
+          },
+        }),
+      /Windows prepromotion cleanup failed/u
+    );
+  });
+
+  test('still cleans the VM when the canary process throws', () => {
+    const tempDir = createTempDir('classroompath-prepromotion-cleanup-after-throw-');
+    const calls: string[] = [];
+
+    assert.throws(
+      () =>
+        runAndPersistWindowsPrepromotionEvidence({
+          artifactDir: tempDir,
+          openpathRoot: '',
+          targetSha: 'abc123',
+          stagingVerification: { STAGING_VERIFIED_APP_SHA: 'abc123' },
+          env: {
+            STAGING_SSH_KEY: '/tmp/classroompath_staging_key',
+            STAGING_HOST: '192.0.2.10',
+            WINDOWS_RUNNER_VMID: 'test-vmid',
+            WINDOWS_RUNNER_PROXMOX_HOST: 'proxmox.test',
+          },
+          cwd: projectRoot,
+          spawnCommand(command, args) {
+            calls.push(`${command} ${String(args[1] ?? '')}`);
+            if (command === 'npm') {
+              throw new Error('spawn exploded');
+            }
+            return { status: 0 };
+          },
+        }),
+      /spawn exploded/u
+    );
+
+    assert.ok(
+      calls.some((call) => call.startsWith('ssh') && call.includes('qm guest exec test-vmid')),
+      'cleanup must run after an exception'
+    );
   });
 
   test('accepts LAN staging Linux bootstrap skip with the matching boundary', () => {

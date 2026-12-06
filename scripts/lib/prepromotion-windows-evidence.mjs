@@ -7,7 +7,8 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { parseReleaseStateText } from './release-state-contract.mjs';
 
@@ -16,6 +17,10 @@ const DEFAULT_OPENPATH_ROOT = '../OpenPath';
 const DEFAULT_STAGING_VERIFICATION_PATH =
   '/srv/classroompath/release-state/staging-verification.env';
 const DIRECT_WINDOWS_COMMAND = 'npm run diagnostics:windows-ajax:direct -- --environment staging';
+const DEFAULT_DNS_RESTORE_SCRIPT_PATH = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '../Restore-WindowsRunnerDns.ps1'
+);
 
 function valueOrNull(value) {
   if (value === undefined || value === null) return null;
@@ -406,7 +411,168 @@ write_staging_verification_state "$state_file"
   }
 }
 
-export function runAndPersistWindowsPrepromotionEvidence({
+function firstNonEmpty(...values) {
+  for (const value of values) {
+    const trimmed = String(value ?? '').trim();
+    if (trimmed) return trimmed;
+  }
+  return '';
+}
+
+/**
+ * PowerShell payload executed inside the Windows VM after the canary, on success or failure.
+ * Reuses the repository DNS restore helper so the runner does not keep OpenPath's loopback DNS.
+ */
+/**
+ * @param {{ dnsRestoreScriptPath?: string }} [options]
+ */
+export function buildWindowsPrepromotionCleanupScript({
+  dnsRestoreScriptPath = DEFAULT_DNS_RESTORE_SCRIPT_PATH,
+} = {}) {
+  const dnsRestoreScript = readFileSync(dnsRestoreScriptPath, 'utf8').trim();
+  return `
+$ErrorActionPreference = 'Stop'
+$cleanupFailures = New-Object System.Collections.Generic.List[string]
+$uninstallPath = 'C:\\OpenPath\\Uninstall-OpenPath.ps1'
+
+if (Test-Path -LiteralPath $uninstallPath) {
+  Write-Host "windows-prepromotion-cleanup: running $uninstallPath"
+  & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $uninstallPath
+  if ($LASTEXITCODE -ne 0) {
+    $cleanupFailures.Add("Uninstall-OpenPath.ps1 exited with $LASTEXITCODE") | Out-Null
+  }
+} else {
+  Write-Host "windows-prepromotion-cleanup: $uninstallPath not present; nothing to uninstall"
+}
+
+try {
+  & {
+${dnsRestoreScript.replace(/^/gmu, '    ')}
+  } -DnsServers @('1.1.1.1', '8.8.8.8') -ConnectivityHosts @('github.com', 'pipelines.actions.githubusercontent.com') -RequireConnectivity $false
+} catch {
+  $cleanupFailures.Add("DNS restore failed: $($_.Exception.Message)") | Out-Null
+}
+
+$loopbackDns = @(Get-DnsClientServerAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+  Where-Object { $_.ServerAddresses -contains '127.0.0.1' })
+if ($loopbackDns.Count -gt 0) {
+  $interfaces = ($loopbackDns | ForEach-Object { $_.InterfaceAlias }) -join ', '
+  $cleanupFailures.Add("DNS still points at 127.0.0.1 on: $interfaces") | Out-Null
+}
+
+$remainingRules = @(Get-NetFirewallRule -DisplayName 'OpenPath-*' -ErrorAction SilentlyContinue)
+if ($remainingRules.Count -gt 0) {
+  $cleanupFailures.Add("OpenPath firewall rules remain: $($remainingRules.Count)") | Out-Null
+}
+
+if ($cleanupFailures.Count -gt 0) {
+  Write-Error ("windows-prepromotion-cleanup failed: " + ($cleanupFailures -join '; '))
+  exit 1
+}
+
+Write-Host 'windows-prepromotion-cleanup complete: OpenPath uninstalled and DNS restored'
+`.trim();
+}
+
+/**
+ * @param {{ env?: NodeJS.ProcessEnv; dnsRestoreScriptPath?: string }} [options]
+ */
+export function buildWindowsPrepromotionCleanupCommand({
+  env = process.env,
+  dnsRestoreScriptPath,
+} = {}) {
+  const proxmoxHost = firstNonEmpty(
+    env.WINDOWS_RUNNER_PROXMOX_HOST,
+    env.PROXMOX_SSH_ALIAS,
+    env.PROXMOX_HOST
+  );
+  const vmid = String(env.WINDOWS_RUNNER_VMID ?? '').trim();
+  if (!proxmoxHost) {
+    throw new Error(
+      'Windows prepromotion cleanup requires WINDOWS_RUNNER_PROXMOX_HOST (or PROXMOX_SSH_ALIAS/PROXMOX_HOST) so it can reach the target VM.'
+    );
+  }
+  if (!vmid) {
+    throw new Error(
+      'Windows prepromotion cleanup requires WINDOWS_RUNNER_VMID so it can uninstall OpenPath on the target VM.'
+    );
+  }
+
+  const encodedCommand = Buffer.from(
+    buildWindowsPrepromotionCleanupScript({ dnsRestoreScriptPath }),
+    'utf16le'
+  ).toString('base64');
+  const remoteCommand = [
+    'qm',
+    'guest',
+    'exec',
+    vmid,
+    '--timeout',
+    '600',
+    '--',
+    'powershell.exe',
+    '-NoProfile',
+    '-ExecutionPolicy',
+    'Bypass',
+    '-EncodedCommand',
+    encodedCommand,
+  ]
+    .map(shellQuote)
+    .join(' ');
+
+  return { command: 'ssh', args: [proxmoxHost, remoteCommand] };
+}
+
+function runWindowsPrepromotionCleanup({ env, cwd, spawnCommand }) {
+  const cleanup = buildWindowsPrepromotionCleanupCommand({ env });
+  const cleanupResult = spawnCommand(cleanup.command, cleanup.args, {
+    cwd,
+    env,
+    stdio: 'inherit',
+  });
+  if (cleanupResult?.error) {
+    throw new Error(
+      `Windows prepromotion cleanup failed to start: ${
+        cleanupResult.error.message ?? String(cleanupResult.error)
+      }`
+    );
+  }
+  if (cleanupResult?.status !== 0) {
+    throw new Error(
+      `Windows prepromotion cleanup failed with exit code ${
+        cleanupResult?.status ?? 'unknown'
+      } on VM ${env.WINDOWS_RUNNER_VMID ?? '<unknown>'}; OpenPath may still be active or DNS may still point at 127.0.0.1.`
+    );
+  }
+}
+
+export function runAndPersistWindowsPrepromotionEvidence(options = {}) {
+  const { env = process.env, cwd = process.cwd(), spawnCommand = spawnSync } = options;
+  let primaryError = null;
+  try {
+    return runAndPersistWindowsPrepromotionEvidenceUnchecked(options);
+  } catch (error) {
+    primaryError = error;
+    throw error;
+  } finally {
+    try {
+      runWindowsPrepromotionCleanup({ env, cwd, spawnCommand });
+    } catch (cleanupError) {
+      const cleanupMessage =
+        cleanupError instanceof Error ? cleanupError.message : String(cleanupError);
+      if (primaryError) {
+        const primaryMessage =
+          primaryError instanceof Error ? primaryError.message : String(primaryError);
+        throw new Error(
+          `${primaryMessage}\nWindows prepromotion cleanup also failed: ${cleanupMessage}`
+        );
+      }
+      throw cleanupError;
+    }
+  }
+}
+
+function runAndPersistWindowsPrepromotionEvidenceUnchecked({
   artifactDir,
   openpathRoot = DEFAULT_OPENPATH_ROOT,
   targetSha,
