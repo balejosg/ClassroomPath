@@ -25,6 +25,12 @@ const projectRoot = resolve(dirname(currentFilePath), '..');
 const cliPath = resolve(projectRoot, 'scripts/prepromotion-runner-rehearsal.mjs');
 const evidenceCliPath = resolve(projectRoot, 'scripts/prepromotion-windows-evidence.mjs');
 
+const GUEST_EXEC_OK = JSON.stringify({ exitcode: 0, exited: 1, 'out-data': 'cleanup complete' });
+
+function guestExecResult(payload: Record<string, unknown> = { exitcode: 0, exited: 1 }) {
+  return { status: 0, stdout: JSON.stringify(payload), stderr: '' };
+}
+
 function createTempDir(prefix: string) {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   tempDirs.push(dir);
@@ -309,6 +315,9 @@ describe('prepromotion runner rehearsal', () => {
       cwd: projectRoot,
       spawnCommand(command, args, options) {
         calls.push({ command, args, env: options?.env });
+        if (command === 'ssh' && String(args[1]).includes('qm guest exec')) {
+          return { status: 0, stdout: GUEST_EXEC_OK };
+        }
         return { status: 0 };
       },
     });
@@ -351,6 +360,9 @@ describe('prepromotion runner rehearsal', () => {
             calls.push({ command, args });
             if (command === 'npm') {
               return { status: 1 };
+            }
+            if (command === 'ssh' && String(args[1]).includes('qm guest exec')) {
+              return guestExecResult();
             }
             return { status: 0 };
           },
@@ -420,6 +432,9 @@ describe('prepromotion runner rehearsal', () => {
             if (command === 'npm') {
               throw new Error('spawn exploded');
             }
+            if (command === 'ssh' && String(args[1]).includes('qm guest exec')) {
+              return guestExecResult();
+            }
             return { status: 0 };
           },
         }),
@@ -430,6 +445,173 @@ describe('prepromotion runner rehearsal', () => {
       calls.some((call) => call.startsWith('ssh') && call.includes('qm guest exec test-vmid')),
       'cleanup must run after an exception'
     );
+  });
+
+  const cleanupEnv = {
+    STAGING_SSH_KEY: '/tmp/classroompath_staging_key',
+    STAGING_HOST: '192.0.2.10',
+    WINDOWS_RUNNER_VMID: 'test-vmid',
+    WINDOWS_RUNNER_PROXMOX_HOST: 'proxmox.test',
+  };
+
+  function runWithGuestCleanupResult(guestResult: {
+    status: number;
+    stdout?: string;
+    stderr?: string;
+  }) {
+    const tempDir = createTempDir('classroompath-prepromotion-guest-exit-');
+    writeWindowsAjaxArtifact(resolve(tempDir, 'production-windows-ajax-auto-allow-canary.json'));
+    return () =>
+      runAndPersistWindowsPrepromotionEvidence({
+        artifactDir: tempDir,
+        openpathRoot: '',
+        targetSha: 'abc123',
+        stagingVerification: { STAGING_VERIFIED_APP_SHA: 'abc123' },
+        env: cleanupEnv,
+        cwd: projectRoot,
+        spawnCommand(command, args) {
+          if (command === 'ssh' && String(args[1]).includes('qm guest exec')) {
+            return guestResult;
+          }
+          return { status: 0 };
+        },
+      });
+  }
+
+  test('fails when the guest cleanup exits non-zero even though ssh/qm exit 0', () => {
+    assert.throws(
+      runWithGuestCleanupResult(
+        guestExecResult({ exitcode: 1, exited: 1, 'err-data': 'DNS still points at 127.0.0.1' })
+      ),
+      /Windows prepromotion cleanup exited with code 1 on VM test-vmid[\s\S]*DNS still points at 127\.0\.0\.1/u
+    );
+  });
+
+  test('fails when the guest cleanup did not finish within the guest exec timeout', () => {
+    assert.throws(
+      runWithGuestCleanupResult(guestExecResult({ exited: 0 })),
+      /Windows prepromotion cleanup did not finish within the guest exec timeout/u
+    );
+  });
+
+  test('fails when qm guest exec output cannot prove the cleanup result', () => {
+    assert.throws(
+      runWithGuestCleanupResult({ status: 0, stdout: 'not json' }),
+      /Windows prepromotion cleanup result on VM test-vmid is unknown/u
+    );
+    assert.throws(
+      runWithGuestCleanupResult({ status: 0 }),
+      /Windows prepromotion cleanup result on VM test-vmid is unknown/u
+    );
+  });
+
+  test('reports both the canary failure and a failed guest cleanup', () => {
+    const tempDir = createTempDir('classroompath-prepromotion-both-fail-');
+    assert.throws(
+      () =>
+        runAndPersistWindowsPrepromotionEvidence({
+          artifactDir: tempDir,
+          openpathRoot: '',
+          targetSha: 'abc123',
+          stagingVerification: { STAGING_VERIFIED_APP_SHA: 'abc123' },
+          env: cleanupEnv,
+          cwd: projectRoot,
+          spawnCommand(command, args) {
+            if (command === 'npm') return { status: 1 };
+            if (command === 'ssh' && String(args[1]).includes('qm guest exec')) {
+              return guestExecResult({ exitcode: 1, exited: 1 });
+            }
+            return { status: 0 };
+          },
+        }),
+      /Windows AJAX direct canary failed[\s\S]*Windows prepromotion cleanup also failed: Windows prepromotion cleanup exited with code 1/u
+    );
+  });
+
+  const exactShaSuccessState = {
+    STAGING_VERIFIED_APP_SHA: 'abc123',
+    STAGING_WINDOWS_FIREFOX_HIGH_RISK: 'true',
+    STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT: 'success',
+    STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA: 'abc123',
+    STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID: 'none',
+    STAGING_PREPROMOTION_REHEARSAL_RESULT: 'success',
+  };
+
+  test('run-and-persist skips the canary and never touches the VM when staging already has success for the exact SHA', () => {
+    for (const targetSha of ['abc123', undefined]) {
+      const calls: string[] = [];
+      const result = runAndPersistWindowsPrepromotionEvidence({
+        artifactDir: createTempDir('classroompath-prepromotion-skip-'),
+        openpathRoot: '',
+        targetSha,
+        stagingVerification: exactShaSuccessState,
+        env: cleanupEnv,
+        cwd: projectRoot,
+        spawnCommand(command) {
+          calls.push(command);
+          return { status: 0 };
+        },
+      });
+
+      assert.equal(result.skipped, true);
+      assert.match(result.reason, /already recorded success for abc123/u);
+      assert.equal(result.persisted.STAGING_PREPROMOTION_REHEARSAL_RESULT, 'success');
+      assert.deepEqual(calls, [], 'no canary, persist or VM cleanup command may run');
+    }
+  });
+
+  test('run-and-persist still runs the canary when the recorded evidence is not fresh for the exact SHA', () => {
+    const cases: Array<Record<string, string>> = [
+      { ...exactShaSuccessState, STAGING_PREPROMOTION_REHEARSAL_RESULT: 'failed' },
+      { ...exactShaSuccessState, STAGING_PREPROMOTION_REHEARSAL_RESULT: '' },
+      { ...exactShaSuccessState, STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA: 'old-sha' },
+      { ...exactShaSuccessState, STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID: 'x' },
+    ];
+    for (const stagingVerification of cases) {
+      const calls: string[] = [];
+      assert.throws(
+        () =>
+          runAndPersistWindowsPrepromotionEvidence({
+            artifactDir: createTempDir('classroompath-prepromotion-no-skip-'),
+            openpathRoot: '',
+            targetSha: 'abc123',
+            stagingVerification,
+            env: cleanupEnv,
+            cwd: projectRoot,
+            spawnCommand(command, args) {
+              calls.push(command);
+              if (command === 'npm') return { status: 1 };
+              if (command === 'ssh' && String(args[1]).includes('qm guest exec')) {
+                return guestExecResult();
+              }
+              return { status: 0 };
+            },
+          }),
+        /Windows AJAX direct canary failed/u
+      );
+      assert.equal(calls[0], 'npm', 'the canary must run when evidence is not fresh');
+    }
+  });
+
+  test('run-and-persist refuses a target SHA that staging does not hold before touching the VM', () => {
+    const calls: string[] = [];
+    assert.throws(
+      () =>
+        runAndPersistWindowsPrepromotionEvidence({
+          artifactDir: createTempDir('classroompath-prepromotion-mismatch-'),
+          openpathRoot: '',
+          targetSha: 'def456',
+          stagingVerification: exactShaSuccessState,
+          env: cleanupEnv,
+          cwd: projectRoot,
+          spawnCommand(command) {
+            calls.push(command);
+            return { status: 0 };
+          },
+        }),
+      /Target SHA def456 does not match staging verification SHA abc123/u
+    );
+    assert.deepEqual(calls, []);
   });
 
   test('accepts LAN staging Linux bootstrap skip with the matching boundary', () => {

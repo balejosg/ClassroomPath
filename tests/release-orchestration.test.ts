@@ -86,6 +86,10 @@ describe('release promotion orchestration', () => {
       commandsById['ensure-windows-prepromotion-evidence'],
       /--openpath-root upstream\/openpath/
     );
+    assert.match(
+      commandsById['ensure-windows-prepromotion-evidence'],
+      /--target-sha "\$STAGING_CLASSROOMPATH_SHA"/
+    );
     assert.match(commandsById['verify-staging-exact'], /npm run verify:staging-exact/);
     assert.match(commandsById['production-readiness'], /npm run verify:production-readiness/);
     assert.match(commandsById['release-preflight'], /RELEASE_PREFLIGHT_NEXT_TAG=v1\.2\.301/);

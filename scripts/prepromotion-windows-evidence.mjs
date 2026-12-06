@@ -129,10 +129,16 @@ function printInspect(requirement) {
 }
 
 function printPersisted(result) {
+  if (result.skipped) {
+    console.log('windows_prepromotion_evidence=skipped');
+    console.log(`reason=${result.reason}`);
+  }
   for (const [key, value] of Object.entries(result.persisted)) {
     console.log(`${key}=${value}`);
   }
-  console.log(`artifact_path=${result.artifactPath}`);
+  if (result.artifactPath) {
+    console.log(`artifact_path=${result.artifactPath}`);
+  }
 }
 
 function main() {

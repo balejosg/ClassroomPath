@@ -322,7 +322,7 @@ export async function runReleasePromoteCommand(argv = process.argv.slice(2), dep
           result.stderr = `${result.stderr ?? ''}\n${message}\n`;
           io.stderr(`${message}\n`);
         } else {
-          const evidenceStep = buildWindowsPrepromotionEvidenceStep();
+          const evidenceStep = buildWindowsPrepromotionEvidenceStep({ targetSha });
           retries.push({
             step: planStep.id,
             retryStep: evidenceStep.id,
@@ -675,10 +675,17 @@ function normalizePromotionSha256(value, label) {
   return normalized;
 }
 
-function buildWindowsPrepromotionEvidenceStep() {
+/** @param {{ targetSha?: string | null }} [options] */
+function buildWindowsPrepromotionEvidenceStep({ targetSha } = {}) {
+  const sha = String(targetSha ?? '').trim();
   return {
     id: 'ensure-windows-prepromotion-evidence',
-    command: ['node', 'scripts/prepromotion-windows-evidence.mjs', 'run-and-persist'],
+    command: [
+      'node',
+      'scripts/prepromotion-windows-evidence.mjs',
+      'run-and-persist',
+      ...(sha ? ['--target-sha', sha] : []),
+    ],
     description: 'Run and persist required Windows prepromotion evidence.',
   };
 }

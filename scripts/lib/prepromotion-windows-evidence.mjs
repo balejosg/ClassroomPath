@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { hasSuccessfulPrepromotionRehearsal } from './promotion-eligibility-contract.mjs';
 import { parseReleaseStateText } from './release-state-contract.mjs';
 
 const CANARY_ARTIFACT_NAME = 'production-windows-ajax-auto-allow-canary.json';
@@ -188,6 +189,14 @@ export function readStagingVerificationFromHost({
   return parseReleaseStateText(output);
 }
 
+/**
+ * @param {{
+ *   stagingVerification?: Record<string, any> | null;
+ *   artifactDir?: string;
+ *   openpathRoot?: string;
+ *   targetSha?: string | null;
+ * }} [options]
+ */
 export function resolveWindowsPrepromotionRequirement({
   stagingVerification,
   artifactDir,
@@ -550,12 +559,35 @@ export function buildWindowsPrepromotionCleanupCommand({
   return { command: 'ssh', args: [proxmoxHost, remoteCommand] };
 }
 
+/**
+ * `qm guest exec` exits 0 whenever the guest agent ran the command and reports
+ * the guest's own result only in its JSON payload (`exited`, `exitcode`), so the
+ * ssh exit status alone cannot prove the cleanup succeeded inside the VM.
+ *
+ * @param {unknown} stdout
+ * @returns {{ exitcode?: unknown; exited?: unknown; 'out-data'?: unknown; 'err-data'?: unknown }}
+ */
+function parseGuestExecPayload(stdout) {
+  const text = String(stdout ?? '').trim();
+  try {
+    const payload = JSON.parse(text);
+    if (payload && typeof payload === 'object') return payload;
+  } catch {
+    // fall through to the explicit error below
+  }
+  throw new Error(
+    `qm guest exec did not return a JSON result (${text ? text.slice(0, 200) : 'empty output'})`
+  );
+}
+
 function runWindowsPrepromotionCleanup({ env, cwd, spawnCommand }) {
   const cleanup = buildWindowsPrepromotionCleanupCommand({ env });
+  const vmLabel = env.WINDOWS_RUNNER_VMID ?? '<unknown>';
   const cleanupResult = spawnCommand(cleanup.command, cleanup.args, {
     cwd,
     env,
-    stdio: 'inherit',
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
   });
   if (cleanupResult?.error) {
     throw new Error(
@@ -564,17 +596,108 @@ function runWindowsPrepromotionCleanup({ env, cwd, spawnCommand }) {
       }`
     );
   }
+  const sshStderr = String(cleanupResult?.stderr ?? '').trim();
   if (cleanupResult?.status !== 0) {
     throw new Error(
       `Windows prepromotion cleanup failed with exit code ${
         cleanupResult?.status ?? 'unknown'
-      } on VM ${env.WINDOWS_RUNNER_VMID ?? '<unknown>'}; OpenPath may still be active or DNS may still point at 127.0.0.1.`
+      } on VM ${vmLabel}; OpenPath may still be active or DNS may still point at 127.0.0.1.${
+        sshStderr ? `\n${sshStderr}` : ''
+      }`
+    );
+  }
+
+  let payload;
+  try {
+    payload = parseGuestExecPayload(cleanupResult?.stdout);
+  } catch (error) {
+    throw new Error(
+      `Windows prepromotion cleanup result on VM ${vmLabel} is unknown: ${
+        error instanceof Error ? error.message : String(error)
+      }; OpenPath may still be active or DNS may still point at 127.0.0.1.`
+    );
+  }
+  const outData = String(payload['out-data'] ?? '').trim();
+  const errData = String(payload['err-data'] ?? '').trim();
+  if (outData) process.stdout.write(`${outData}\n`);
+  if (errData) process.stderr.write(`${errData}\n`);
+  if (payload.exited !== 1 || payload.exitcode !== 0) {
+    const reason =
+      payload.exited !== 1
+        ? 'did not finish within the guest exec timeout'
+        : `exited with code ${String(payload.exitcode ?? 'unknown')}`;
+    throw new Error(
+      `Windows prepromotion cleanup ${reason} on VM ${vmLabel}; OpenPath may still be active or DNS may still point at 127.0.0.1.${
+        errData || outData ? `\n${errData || outData}` : ''
+      }`
     );
   }
 }
 
+/**
+ * Returns the already-persisted evidence when staging records a successful
+ * prepromotion rehearsal AND fresh bootstrap canary evidence for the exact
+ * staged SHA, so run-and-persist never re-runs the canary (and never touches
+ * the shared Windows runner VM) for evidence that already exists.
+ * Throws before touching the VM when an explicit target SHA is not the staged SHA,
+ * because the persist step would refuse that evidence anyway.
+ */
+function resolveExistingWindowsPrepromotionEvidence({
+  targetSha,
+  stagingVerification,
+  artifactDir,
+  openpathRoot,
+}) {
+  const stagedSha = valueOrNull(stagingVerification?.STAGING_VERIFIED_APP_SHA);
+  const explicitSha = valueOrNull(targetSha);
+  if (explicitSha && stagedSha && explicitSha !== stagedSha) {
+    throw new Error(
+      `Target SHA ${explicitSha} does not match staging verification SHA ${stagedSha}; refusing to run Windows prepromotion evidence for a SHA staging does not hold.`
+    );
+  }
+  const requestedSha = explicitSha ?? stagedSha;
+  if (!requestedSha || !hasSuccessfulPrepromotionRehearsal(stagingVerification, requestedSha)) {
+    return null;
+  }
+  const requirement = resolveWindowsPrepromotionRequirement({
+    stagingVerification,
+    artifactDir,
+    openpathRoot,
+    targetSha: requestedSha,
+  });
+  if (requirement.state !== 'passed') {
+    return null;
+  }
+
+  return {
+    skipped: true,
+    reason: `Windows prepromotion evidence already recorded success for ${requestedSha}; not re-running the Windows canary.`,
+    artifactPath: null,
+    command: null,
+    persisted: {
+      STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT:
+        stagingVerification.STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT,
+      STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA:
+        stagingVerification.STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA,
+      STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID:
+        stagingVerification.STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID,
+      STAGING_PREPROMOTION_REHEARSAL_RESULT:
+        stagingVerification.STAGING_PREPROMOTION_REHEARSAL_RESULT,
+    },
+  };
+}
+
 export function runAndPersistWindowsPrepromotionEvidence(options = {}) {
   const { env = process.env, cwd = process.cwd(), spawnCommand = spawnSync } = options;
+  const existing = resolveExistingWindowsPrepromotionEvidence({
+    targetSha: options.targetSha,
+    stagingVerification: options.stagingVerification,
+    artifactDir: options.artifactDir,
+    openpathRoot: options.openpathRoot ?? DEFAULT_OPENPATH_ROOT,
+  });
+  if (existing) {
+    return existing;
+  }
   let primaryError = null;
   try {
     return runAndPersistWindowsPrepromotionEvidenceUnchecked(options);
