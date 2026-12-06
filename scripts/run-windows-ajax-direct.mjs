@@ -35,9 +35,13 @@ import {
   validateRunnerDiagnosticPlan,
 } from './lib/runner-diagnostic-execution.mjs';
 import { readEnvLocalFile } from './lib/prepromotion-windows-evidence.mjs';
+import {
+  DEFAULT_WINDOWS_RUNNER_PROXMOX_HOST,
+  resolveWindowsRunnerTarget,
+} from './lib/windows-runner-target.mjs';
 
 const DEFAULT_ENVIRONMENT = 'staging';
-const DEFAULT_PROXMOX_HOST = 'proxmox-host.example.invalid';
+const DEFAULT_PROXMOX_HOST = DEFAULT_WINDOWS_RUNNER_PROXMOX_HOST;
 const DEFAULT_WINDOWS_RUNNER_VMID = '';
 const DEFAULT_CANARY_TIMEOUT_MS = '180000';
 const DEFAULT_POST_FAILURE_OBSERVATION_MS = '60000';
@@ -165,11 +169,9 @@ function parseArgs(argv) {
     baseUrl: '',
     openpathRoot: resolve(projectRoot, '..', 'OpenPath'),
     artifactDir: '',
-    proxmoxHost:
-      process.env.WINDOWS_RUNNER_PROXMOX_HOST ??
-      process.env.PROXMOX_SSH_ALIAS ??
-      DEFAULT_PROXMOX_HOST,
-    vmid: process.env.WINDOWS_RUNNER_VMID ?? DEFAULT_WINDOWS_RUNNER_VMID,
+    // Shared with the prepromotion cleanup so both always target the same VM.
+    proxmoxHost: resolveWindowsRunnerTarget(process.env).proxmoxHost,
+    vmid: resolveWindowsRunnerTarget(process.env).vmid || DEFAULT_WINDOWS_RUNNER_VMID,
     canaryTimeoutMs: process.env.WINDOWS_AJAX_DIRECT_CANARY_TIMEOUT_MS ?? DEFAULT_CANARY_TIMEOUT_MS,
     postFailureObservationMs:
       process.env.WINDOWS_AJAX_DIRECT_POST_FAILURE_OBSERVATION_MS ??

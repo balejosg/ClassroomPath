@@ -39,9 +39,10 @@ function isSuccess(value) {
  * True only when the staging snapshot records a successful prepromotion
  * rehearsal for the exact staged ClassroomPath SHA.
  *
- * Shared by the release preflight/promotion eligibility gate and by
- * `release-promote` before it decides to rerun the Windows host diagnostic, so
- * a successful rehearsal can never be ignored or matched against another SHA.
+ * Used by `prepromotion-windows-evidence` run-and-persist to skip the Windows
+ * canary when the live staging state already proves the rehearsal for the exact
+ * SHA. The eligibility checks below evaluate the rehearsal result and the
+ * verified SHA as separate fields so each failure keeps its own message.
  *
  * @param {Record<string, unknown>|null|undefined} stagingState
  * @param {unknown} targetSha

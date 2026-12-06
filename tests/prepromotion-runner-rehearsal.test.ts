@@ -19,6 +19,10 @@ import {
   resolveWindowsPrepromotionRequirement,
   runAndPersistWindowsPrepromotionEvidence,
 } from '../scripts/lib/prepromotion-windows-evidence.mjs';
+import {
+  isPlaceholderHost,
+  resolveWindowsRunnerTarget,
+} from '../scripts/lib/windows-runner-target.mjs';
 
 const tempDirs: string[] = [];
 const currentFilePath = fileURLToPath(import.meta.url);
@@ -669,6 +673,87 @@ describe('prepromotion runner rehearsal', () => {
     const persist = childEnvs.find((entry) => entry.command === 'bash');
     assert.equal(canary?.host, '192.0.2.20');
     assert.equal(persist?.host, '192.0.2.20');
+  });
+
+  test('resolveWindowsRunnerTarget matches the direct canary precedence and skips empty values', () => {
+    assert.deepEqual(
+      resolveWindowsRunnerTarget({
+        WINDOWS_RUNNER_PROXMOX_HOST: ' ',
+        PROXMOX_SSH_ALIAS: 'alias.test',
+        PROXMOX_HOST: 'ignored.test',
+        WINDOWS_RUNNER_VMID: ' test-vmid ',
+      }),
+      { proxmoxHost: 'alias.test', vmid: 'test-vmid' }
+    );
+    assert.deepEqual(resolveWindowsRunnerTarget({}), {
+      proxmoxHost: 'proxmox-host.example.invalid',
+      vmid: '',
+    });
+  });
+
+  test('placeholder detection covers every .invalid host', () => {
+    for (const host of [
+      'staging-host.example.invalid',
+      'X.EXAMPLE.INVALID',
+      'foo.invalid',
+      'invalid',
+    ]) {
+      assert.equal(isPlaceholderHost(host), true, host);
+    }
+    for (const host of ['192.0.2.10', 'staging.example.com', 'invalid.example.com', '']) {
+      assert.equal(isPlaceholderHost(host), false, host);
+    }
+  });
+
+  test('run-and-persist refuses a placeholder or incomplete runner target before running anything', () => {
+    const cases: Array<[Record<string, string>, RegExp]> = [
+      [
+        { WINDOWS_RUNNER_VMID: 'test-vmid' },
+        /real Proxmox host[\s\S]*proxmox-host\.example\.invalid/u,
+      ],
+      [{ WINDOWS_RUNNER_PROXMOX_HOST: 'proxmox.test' }, /require WINDOWS_RUNNER_VMID/u],
+    ];
+    for (const [runnerEnv, expected] of cases) {
+      const calls: string[] = [];
+      assert.throws(
+        () =>
+          runAndPersistWindowsPrepromotionEvidence({
+            artifactDir: createTempDir('classroompath-prepromotion-runner-target-'),
+            openpathRoot: '',
+            targetSha: 'abc123',
+            stagingVerification: { STAGING_VERIFIED_APP_SHA: 'abc123' },
+            env: { STAGING_SSH_KEY: '/tmp/key', STAGING_HOST: '192.0.2.10', ...runnerEnv },
+            cwd: projectRoot,
+            spawnCommand(command) {
+              calls.push(command);
+              return { status: 0 };
+            },
+          }),
+        expected
+      );
+      assert.deepEqual(calls, [], 'no canary or ssh may start');
+    }
+  });
+
+  test('dry-run never runs the VM cleanup', () => {
+    const calls: string[] = [];
+    assert.throws(
+      () =>
+        runAndPersistWindowsPrepromotionEvidence({
+          artifactDir: createTempDir('classroompath-prepromotion-dry-run-'),
+          openpathRoot: '',
+          targetSha: 'abc123',
+          stagingVerification: { STAGING_VERIFIED_APP_SHA: 'abc123' },
+          env: { WINDOWS_AJAX_DIRECT_DRY_RUN: '1' },
+          cwd: projectRoot,
+          spawnCommand(command) {
+            calls.push(command);
+            return { status: 1 };
+          },
+        }),
+      /Windows AJAX direct canary failed/u
+    );
+    assert.deepEqual(calls, ['npm']);
   });
 
   test('accepts LAN staging Linux bootstrap skip with the matching boundary', () => {

@@ -15,6 +15,7 @@ import { describe, test } from 'node:test';
 import {
   cleanupTemporaryArtifactDir,
   downloadArtifactById,
+  rerunGitHubRunFailedJobs,
   viewGitHubWorkflowRun,
   waitForArtifactResolution,
 } from '../scripts/lib/github-actions-artifacts.mjs';
@@ -137,6 +138,60 @@ printf '{"databaseId":7,"status":"completed"}'
         'errors returned by GitHub must not be retried'
       );
       assert.equal(readFileSync(counter, 'utf8').trim(), '4');
+    } finally {
+      process.env.PATH = originalPath;
+      if (originalDelay === undefined) {
+        delete process.env.CLASSROOMPATH_GH_CONNECTION_RETRY_DELAY_MS;
+      } else {
+        process.env.CLASSROOMPATH_GH_CONNECTION_RETRY_DELAY_MS = originalDelay;
+      }
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  test('retries gh server 5xx only for read-only calls, never for rerun', () => {
+    const tempDir = mkdtempSync(resolve(tmpdir(), 'github-actions-artifacts-5xx-'));
+    const fakeBin = resolve(tempDir, 'bin');
+    const counter = resolve(tempDir, 'calls');
+    const originalPath = process.env.PATH;
+    const originalDelay = process.env.CLASSROOMPATH_GH_CONNECTION_RETRY_DELAY_MS;
+
+    mkdirSync(fakeBin);
+    writeFileSync(
+      resolve(fakeBin, 'gh'),
+      `#!/usr/bin/env bash
+set -euo pipefail
+calls=$(( $(cat "${counter}" 2>/dev/null || echo 0) + 1 ))
+echo "$calls" > "${counter}"
+if [ "$1" = run ] && [ "$2" = rerun ]; then
+  echo 'gh: Bad Gateway (HTTP 502)' >&2
+  exit 1
+fi
+if [ "$calls" -lt 3 ]; then
+  echo 'gh: Bad Gateway (HTTP 502)' >&2
+  exit 1
+fi
+printf '{"databaseId":7,"status":"completed"}'
+`,
+      'utf8'
+    );
+    chmodSync(resolve(fakeBin, 'gh'), 0o755);
+
+    try {
+      process.env.PATH = `${fakeBin}${delimiter}${originalPath ?? ''}`;
+      process.env.CLASSROOMPATH_GH_CONNECTION_RETRY_DELAY_MS = '1';
+
+      const run = viewGitHubWorkflowRun({ repo: 'owner/repo', runId: 7 });
+      assert.equal(run.databaseId, 7);
+      assert.equal(readFileSync(counter, 'utf8').trim(), '3');
+
+      writeFileSync(counter, '0');
+      assert.throws(() => rerunGitHubRunFailedJobs({ repo: 'owner/repo', runId: 7 }));
+      assert.equal(
+        readFileSync(counter, 'utf8').trim(),
+        '1',
+        'a state-changing rerun must never be retried on 5xx'
+      );
     } finally {
       process.env.PATH = originalPath;
       if (originalDelay === undefined) {

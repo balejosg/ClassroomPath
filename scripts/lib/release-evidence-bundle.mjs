@@ -35,7 +35,7 @@ import { verifyReleaseBundleArtifacts } from './release-bundle.mjs';
 import {
   NETWORK_RETRY_ATTEMPTS,
   fetchWithConnectionRetry,
-  isTransientGitHubCliError,
+  isTransientGitHubCliReadError,
 } from './network-retry.mjs';
 
 export {
@@ -372,12 +372,13 @@ function spawnGhWithRetry(args, options) {
     if (
       result.status === 0 ||
       attempt >= NETWORK_RETRY_ATTEMPTS ||
-      !isTransientGitHubCliError(String(result.stderr ?? ''))
+      // Only read-only `gh api` GETs go through here, so server 5xx is retried too.
+      !isTransientGitHubCliReadError(String(result.stderr ?? ''))
     ) {
       return result;
     }
     process.stderr.write(
-      `gh could not reach GitHub (attempt ${String(attempt)}/${String(NETWORK_RETRY_ATTEMPTS)}); retrying\n`
+      `gh failed transiently (attempt ${String(attempt)}/${String(NETWORK_RETRY_ATTEMPTS)}); retrying\n`
     );
     sleepSync(delayMs * attempt);
   }

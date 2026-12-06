@@ -12,6 +12,11 @@ import { fileURLToPath } from 'node:url';
 
 import { hasSuccessfulPrepromotionRehearsal } from './promotion-eligibility-contract.mjs';
 import { parseReleaseStateText } from './release-state-contract.mjs';
+import {
+  assertWindowsRunnerTargetReady,
+  isPlaceholderHost,
+  resolveWindowsRunnerTarget,
+} from './windows-runner-target.mjs';
 
 const CANARY_ARTIFACT_NAME = 'production-windows-ajax-auto-allow-canary.json';
 const DEFAULT_OPENPATH_ROOT = '../OpenPath';
@@ -163,7 +168,7 @@ export function readStagingVerificationFromFile(path) {
 }
 
 export function isPlaceholderStagingHost(host) {
-  return /(^|\.)example\.invalid$/iu.test(String(host ?? '').trim());
+  return isPlaceholderHost(host);
 }
 
 /**
@@ -484,14 +489,6 @@ write_staging_verification_state "$state_file"
   }
 }
 
-function firstNonEmpty(...values) {
-  for (const value of values) {
-    const trimmed = String(value ?? '').trim();
-    if (trimmed) return trimmed;
-  }
-  return '';
-}
-
 /**
  * PowerShell payload executed inside the Windows VM after the canary, on success or failure.
  * Reuses the repository DNS restore helper so the runner does not keep OpenPath's loopback DNS.
@@ -554,22 +551,9 @@ export function buildWindowsPrepromotionCleanupCommand({
   env = process.env,
   dnsRestoreScriptPath,
 } = {}) {
-  const proxmoxHost = firstNonEmpty(
-    env.WINDOWS_RUNNER_PROXMOX_HOST,
-    env.PROXMOX_SSH_ALIAS,
-    env.PROXMOX_HOST
-  );
-  const vmid = String(env.WINDOWS_RUNNER_VMID ?? '').trim();
-  if (!proxmoxHost) {
-    throw new Error(
-      'Windows prepromotion cleanup requires WINDOWS_RUNNER_PROXMOX_HOST (or PROXMOX_SSH_ALIAS/PROXMOX_HOST) so it can reach the target VM.'
-    );
-  }
-  if (!vmid) {
-    throw new Error(
-      'Windows prepromotion cleanup requires WINDOWS_RUNNER_VMID so it can uninstall OpenPath on the target VM.'
-    );
-  }
+  const { proxmoxHost, vmid } = assertWindowsRunnerTargetReady(resolveWindowsRunnerTarget(env), {
+    purpose: 'Windows prepromotion evidence and cleanup',
+  });
 
   const encodedCommand = Buffer.from(
     buildWindowsPrepromotionCleanupScript({ dnsRestoreScriptPath }),
@@ -617,7 +601,18 @@ function parseGuestExecPayload(stdout) {
   );
 }
 
+function isDirectWindowsDryRun(env) {
+  return env.WINDOWS_AJAX_DIRECT_DRY_RUN === '1';
+}
+
 function runWindowsPrepromotionCleanup({ env, cwd, spawnCommand }) {
+  if (isDirectWindowsDryRun(env)) {
+    // The direct canary only prints its guest commands in dry-run; never touch the VM here either.
+    process.stdout.write(
+      'windows-prepromotion-cleanup: dry-run (WINDOWS_AJAX_DIRECT_DRY_RUN=1); skipping qm guest exec\n'
+    );
+    return;
+  }
   const cleanup = buildWindowsPrepromotionCleanupCommand({ env });
   const vmLabel = env.WINDOWS_RUNNER_VMID ?? '<unknown>';
   const cleanupResult = spawnCommand(cleanup.command, cleanup.args, {
@@ -734,6 +729,13 @@ export function runAndPersistWindowsPrepromotionEvidence(options = {}) {
   });
   if (existing) {
     return existing;
+  }
+  if (!isDirectWindowsDryRun(env)) {
+    // Fail before the long canary (and before any ssh) when the runner VM the
+    // canary and its cleanup target is unknown or still a placeholder.
+    assertWindowsRunnerTargetReady(resolveWindowsRunnerTarget(env), {
+      purpose: 'Windows prepromotion evidence and cleanup',
+    });
   }
   let primaryError = null;
   try {

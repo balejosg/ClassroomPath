@@ -15,8 +15,6 @@ import { promisify } from 'node:util';
 
 import { isDirectExecution } from './lib/github-actions.mjs';
 import { rerunGitHubRunFailedJobs as defaultRerunGitHubRunFailedJobs } from './lib/github-actions-artifacts.mjs';
-import { readStagingVerificationFromFile } from './lib/prepromotion-windows-evidence.mjs';
-import { hasSuccessfulPrepromotionRehearsal } from './lib/promotion-eligibility-contract.mjs';
 import {
   buildPromotionPlan,
   formatCommand,
@@ -318,43 +316,43 @@ export async function runReleasePromoteCommand(argv = process.argv.slice(2), dep
         const targetSha = readReleaseBundleLocatorIdentity(
           plan.releaseBundleStateFile
         )?.classroomPathSha;
-        const stagingVerification = readLocalStagingVerification({
-          identityRoot: plan.identityRoot,
-          dependencies,
+        // run-and-persist reads the LIVE staging state and skips the Windows canary
+        // (without touching the runner VM) when fresh evidence for the exact SHA is
+        // already recorded, so the refresh is always delegated to it.
+        const evidenceStep = buildWindowsPrepromotionEvidenceStep({ targetSha });
+        retries.push({
+          step: planStep.id,
+          retryStep: evidenceStep.id,
+          reason: 'missing-or-stale-windows-prepromotion-evidence',
         });
-        if (hasSuccessfulPrepromotionRehearsal(stagingVerification, targetSha)) {
+        const evidenceResult = await executeStep(evidenceStep);
+        if (evidenceResult.status !== 'success') {
+          io.stderr(
+            'Windows prepromotion evidence refresh failed; check real deploy target/canary config for placeholders.\n'
+          );
+          writeTranscriptIfRequested({
+            dependencies,
+            tag,
+            identityRoot: plan.identityRoot,
+            rcRunId: plan.rcRunId,
+            status: 'failed',
+            startedAt,
+            results,
+            retries,
+            reruns,
+          });
+          return { status: 1, results, retries, reruns };
+        }
+        if (isSkippedWindowsPrepromotionEvidence(evidenceResult)) {
+          // Evidence was already fresh, so re-running the gate would fail the same
+          // way: surface the original failure instead of hiding it behind a retry.
           const message =
-            `Windows prepromotion evidence is already recorded success for ${targetSha} ` +
-            '(STAGING_PREPROMOTION_REHEARSAL_RESULT=success); not re-running ' +
-            'ensure-windows-prepromotion-evidence. Propagating original failure from ' +
-            `${planStep.id}: ${firstFailureDetail(result)}`;
+            `Windows prepromotion evidence is already recorded success for ${targetSha ?? 'the staged SHA'}; ` +
+            `the ${planStep.id} failure is not caused by missing Windows evidence. ` +
+            `Original failure: ${firstFailureDetail(result)}`;
           result.stderr = `${result.stderr ?? ''}\n${message}\n`;
           io.stderr(`${message}\n`);
         } else {
-          const evidenceStep = buildWindowsPrepromotionEvidenceStep({ targetSha });
-          retries.push({
-            step: planStep.id,
-            retryStep: evidenceStep.id,
-            reason: 'missing-or-stale-windows-prepromotion-evidence',
-          });
-          const evidenceResult = await executeStep(evidenceStep);
-          if (evidenceResult.status !== 'success') {
-            io.stderr(
-              'Windows prepromotion evidence refresh failed; check real deploy target/canary config for placeholders.\n'
-            );
-            writeTranscriptIfRequested({
-              dependencies,
-              tag,
-              identityRoot: plan.identityRoot,
-              rcRunId: plan.rcRunId,
-              status: 'failed',
-              startedAt,
-              results,
-              retries,
-              reruns,
-            });
-            return { status: 1, results, retries, reruns };
-          }
           result = await executeStep(planStep, { retryOf: planStep.id });
         }
       }
@@ -714,15 +712,8 @@ function shouldRefreshWindowsPrepromotionEvidence(result) {
   );
 }
 
-function readLocalStagingVerification({ identityRoot, dependencies }) {
-  const read = dependencies.readStagingVerification ?? readStagingVerificationFromFile;
-  try {
-    return read(join(identityRoot, 'staging-verification.env'));
-  } catch {
-    // A missing or unreadable snapshot cannot prove the evidence is already
-    // present; fall back to the existing remediation path.
-    return {};
-  }
+function isSkippedWindowsPrepromotionEvidence(result) {
+  return String(result.stdout ?? '').includes('windows_prepromotion_evidence=skipped');
 }
 
 function firstFailureDetail(result) {

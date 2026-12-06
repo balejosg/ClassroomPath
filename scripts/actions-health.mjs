@@ -15,7 +15,7 @@ import { promisify } from 'node:util';
 
 import { isDirectExecution } from './lib/github-actions.mjs';
 import { classifyWorkflowRunHealth } from './lib/github-actions-health.mjs';
-import { isTransientGitHubCliError, withConnectionRetryAsync } from './lib/network-retry.mjs';
+import { isTransientGitHubCliReadError, withConnectionRetryAsync } from './lib/network-retry.mjs';
 
 const execFile = promisify(nodeExecFile);
 const GH_RUN_VIEW_FIELDS = 'status,conclusion,jobs,updatedAt,url';
@@ -36,8 +36,12 @@ function runGhWithRetry(runExecFile, args) {
   return withConnectionRetryAsync(
     () => runExecFile('gh', args),
     (error) =>
-      isTransientGitHubCliError(String(/** @type {{stderr?: unknown}} */ (error)?.stderr ?? '')),
-    'gh'
+      // Every caller is a read-only `gh run view/list`, so server 5xx is retried too.
+      isTransientGitHubCliReadError(
+        String(/** @type {{stderr?: unknown}} */ (error)?.stderr ?? '')
+      ),
+    'gh',
+    { describeRetry: () => 'failed transiently' }
   );
 }
 

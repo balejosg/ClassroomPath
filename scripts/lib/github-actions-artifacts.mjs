@@ -18,14 +18,14 @@ import {
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 
-import { isTransientGitHubCliError } from './network-retry.mjs';
+import { isTransientGitHubCliError, isTransientGitHubCliReadError } from './network-retry.mjs';
 
 export const GITHUB_CLI_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
 const GITHUB_ARTIFACTS_JQ =
   '{artifacts: [.artifacts[] | {id, name, expired, created_at, updated_at, expires_at, workflow_run: {id: .workflow_run.id}}]}';
 
 /** @typedef {import('node:child_process').StdioOptions} StdioOptions */
-/** @typedef {{cwd?: string; stdio?: StdioOptions}} GitHubCliOptions */
+/** @typedef {{cwd?: string; stdio?: StdioOptions; readOnly?: boolean}} GitHubCliOptions */
 /** @typedef {Record<string, unknown> & {
  *   databaseId?: string|number;
  *   id?: string|number;
@@ -95,14 +95,16 @@ const GITHUB_ARTIFACTS_JQ =
  * @param {GitHubCliOptions} [options]
  * @returns {string}
  */
-function runGitHubCli(args, { cwd, stdio = ['ignore', 'pipe', 'pipe'] } = {}) {
-  return withGitHubCliConnectionRetry(() =>
-    execFileSync('gh', args, {
-      cwd,
-      encoding: 'utf8',
-      maxBuffer: GITHUB_CLI_MAX_BUFFER_BYTES,
-      stdio,
-    })
+function runGitHubCli(args, { cwd, stdio = ['ignore', 'pipe', 'pipe'], readOnly = false } = {}) {
+  return withGitHubCliConnectionRetry(
+    () =>
+      execFileSync('gh', args, {
+        cwd,
+        encoding: 'utf8',
+        maxBuffer: GITHUB_CLI_MAX_BUFFER_BYTES,
+        stdio,
+      }),
+    { readOnly }
   );
 }
 
@@ -112,38 +114,45 @@ function runGitHubCli(args, { cwd, stdio = ['ignore', 'pipe', 'pipe'] } = {}) {
  * @returns {Buffer}
  */
 function runGitHubCliBuffer(args, { cwd } = {}) {
-  return withGitHubCliConnectionRetry(() =>
-    execFileSync('gh', args, {
-      cwd,
-      maxBuffer: GITHUB_CLI_MAX_BUFFER_BYTES,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
+  // Only used for artifact zip downloads (read-only GETs).
+  return withGitHubCliConnectionRetry(
+    () =>
+      execFileSync('gh', args, {
+        cwd,
+        maxBuffer: GITHUB_CLI_MAX_BUFFER_BYTES,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }),
+    { readOnly: true }
   );
 }
 
-// Anything that is not a pre-connection failure (4xx/5xx, bad arguments) is returned unchanged.
+// Anything that is not a pre-connection failure (4xx, bad arguments) is returned unchanged;
+// server 5xx is retried only for read-only invocations (`readOnly: true`).
 const GITHUB_CLI_CONNECTION_ATTEMPTS = 4;
 
 /**
  * Retries a gh invocation when it failed before reaching GitHub, so one dropped
- * connection on a self-hosted runner does not fail a whole deploy.
+ * connection on a self-hosted runner does not fail a whole deploy. Read-only
+ * invocations also retry HTTP 502/503/504.
  *
  * @template T
  * @param {() => T} run
+ * @param {{ readOnly?: boolean }} [options]
  * @returns {T}
  */
-function withGitHubCliConnectionRetry(run) {
+function withGitHubCliConnectionRetry(run, { readOnly = false } = {}) {
+  const isTransient = readOnly ? isTransientGitHubCliReadError : isTransientGitHubCliError;
   const delayMs = Number(process.env.CLASSROOMPATH_GH_CONNECTION_RETRY_DELAY_MS ?? 5000);
   for (let attempt = 1; ; attempt += 1) {
     try {
       return run();
     } catch (error) {
       const stderr = String(/** @type {{stderr?: unknown}} */ (error)?.stderr ?? '');
-      if (attempt >= GITHUB_CLI_CONNECTION_ATTEMPTS || !isTransientGitHubCliError(stderr)) {
+      if (attempt >= GITHUB_CLI_CONNECTION_ATTEMPTS || !isTransient(stderr)) {
         throw error;
       }
       process.stderr.write(
-        `gh could not reach GitHub (attempt ${String(attempt)}/${String(GITHUB_CLI_CONNECTION_ATTEMPTS)}); retrying\n`
+        `gh failed transiently (attempt ${String(attempt)}/${String(GITHUB_CLI_CONNECTION_ATTEMPTS)}); retrying\n`
       );
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delayMs * attempt);
     }
@@ -238,7 +247,7 @@ export function listGitHubWorkflowRuns({ repo, workflow, sha, cwd, limit = 30 })
     args.splice(8, 0, '--commit', sha);
   }
 
-  const output = runGitHubCli(args, { cwd }).trim();
+  const output = runGitHubCli(args, { cwd, readOnly: true }).trim();
 
   /** @type {GitHubWorkflowRun[]} */
   const parsed = JSON.parse(output || '[]');
@@ -250,7 +259,10 @@ export function listGitHubWorkflowRuns({ repo, workflow, sha, cwd, limit = 30 })
  * @returns {GitHubRunJobsResponse}
  */
 export function viewGitHubRunJobs({ repo, runId, cwd }) {
-  const output = runGitHubCli(buildViewGitHubRunJobsArgs({ repo, runId }), { cwd }).trim();
+  const output = runGitHubCli(buildViewGitHubRunJobsArgs({ repo, runId }), {
+    cwd,
+    readOnly: true,
+  }).trim();
 
   /** @type {GitHubRunJobsResponse} */
   const parsed = JSON.parse(output || '{"jobs":[]}');
@@ -262,7 +274,10 @@ export function viewGitHubRunJobs({ repo, runId, cwd }) {
  * @returns {GitHubWorkflowRun}
  */
 export function viewGitHubWorkflowRun({ repo, runId, cwd }) {
-  const output = runGitHubCli(buildViewGitHubWorkflowRunArgs({ repo, runId }), { cwd }).trim();
+  const output = runGitHubCli(buildViewGitHubWorkflowRunArgs({ repo, runId }), {
+    cwd,
+    readOnly: true,
+  }).trim();
   /** @type {GitHubWorkflowRun} */
   const parsed = JSON.parse(output || '{}');
   return parsed;
@@ -274,7 +289,10 @@ export function viewGitHubWorkflowRun({ repo, runId, cwd }) {
  */
 export function viewGitHubRunFailedLog({ repo, runId, cwd }) {
   try {
-    return runGitHubCli(buildViewGitHubRunFailedLogArgs({ repo, runId }), { cwd }).trim();
+    return runGitHubCli(buildViewGitHubRunFailedLogArgs({ repo, runId }), {
+      cwd,
+      readOnly: true,
+    }).trim();
   } catch {
     return '';
   }
@@ -295,6 +313,7 @@ export function rerunGitHubRunFailedJobs({ repo, runId, cwd }) {
 export function listGitHubArtifacts({ repo, artifactName, cwd, perPage = 100 }) {
   const output = runGitHubCli(buildListGitHubArtifactsArgs({ repo, artifactName, perPage }), {
     cwd,
+    readOnly: true,
   }).trim();
 
   /** @type {GitHubArtifactsResponse} */
@@ -354,6 +373,7 @@ export function downloadRunArtifact({ repo, runId, artifactName, cwd, tempPrefix
       ],
       {
         cwd,
+        readOnly: true,
       }
     );
 

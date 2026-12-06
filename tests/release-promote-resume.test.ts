@@ -98,19 +98,6 @@ function writeReleaseBundleLocator(root: string, classroomPathSha = EXACT_STAGED
   );
 }
 
-function writeStagingVerificationSnapshot(root: string, fields: Record<string, string> = {}) {
-  writeFileSync(
-    join(root, `rc-${RC_RUN_ID}`, 'staging-verification.env'),
-    `${Object.entries({
-      STAGING_VERIFIED_APP_SHA: EXACT_STAGED_SHA,
-      STAGING_PREPROMOTION_REHEARSAL_RESULT: 'success',
-      ...fields,
-    })
-      .map(([key, value]) => `${key}=${value}`)
-      .join('\n')}\n`
-  );
-}
-
 // ---------------------------------------------------------------------------
 // parseReleasePromoteArgs — new flags
 // ---------------------------------------------------------------------------
@@ -529,17 +516,13 @@ describe('dry-run output with resume flags', () => {
 // ---------------------------------------------------------------------------
 
 describe('windows prepromotion evidence retry guard', () => {
-  it('does not rerun the Windows host diagnostic when staging already reports success for the exact SHA', async () => {
+  function runWithEvidenceOutcome(evidenceStdout: string) {
     const root = mkdtempSync(join(tmpdir(), 'release-promote-evidence-guard-'));
     writeReleaseBundleLocator(root);
-    writeStagingVerificationSnapshot(root, {
-      STAGING_VERIFIED_APP_SHA: EXACT_STAGED_SHA,
-      STAGING_PREPROMOTION_REHEARSAL_RESULT: 'success',
-    });
-
-    const executedSteps: string[] = [];
+    const executed: Array<{ id: string; command: string }> = [];
+    let verifyAttempts = 0;
     let stderr = '';
-    const result = await runReleasePromoteCommand(
+    const run = runReleasePromoteCommand(
       [
         '--tag',
         'v1.2.301',
@@ -549,15 +532,21 @@ describe('windows prepromotion evidence retry guard', () => {
       ],
       makeSuccessDeps({
         transcriptRoot: root,
-        runStep: async (step: { id: string }) => {
-          executedSteps.push(step.id);
+        runStep: async (step: { id: string; command: string[] }) => {
+          executed.push({ id: step.id, command: step.command.join(' ') });
           if (step.id === 'verify-staging-exact') {
-            return {
-              id: step.id,
-              status: 'failed',
-              seconds: 1,
-              stderr: 'windows-prepromotion-evidence-missing: rehearsal result is not success',
-            };
+            verifyAttempts += 1;
+            if (verifyAttempts === 1) {
+              return {
+                id: step.id,
+                status: 'failed',
+                seconds: 1,
+                stderr: 'windows-prepromotion-evidence-missing: rehearsal result is not success',
+              };
+            }
+          }
+          if (step.id === 'ensure-windows-prepromotion-evidence') {
+            return { id: step.id, status: 'success', seconds: 1, stdout: evidenceStdout };
           }
           return { id: step.id, status: 'success', seconds: 1 };
         },
@@ -566,59 +555,43 @@ describe('windows prepromotion evidence retry guard', () => {
         },
       })
     );
+    return { run, executed, getVerifyAttempts: () => verifyAttempts, getStderr: () => stderr };
+  }
 
-    assert.equal(result.status, 1);
-    assert.equal(executedSteps.includes('ensure-windows-prepromotion-evidence'), false);
-    assert.match(stderr, /already recorded success/i);
-    assert.match(stderr, /not re-running ensure-windows-prepromotion-evidence/i);
-    assert.match(stderr, /windows-prepromotion-evidence-missing/);
-  });
-
-  it('still refreshes Windows evidence when the recorded success belongs to a different SHA', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'release-promote-evidence-stale-'));
-    writeReleaseBundleLocator(root);
-    writeStagingVerificationSnapshot(root, {
-      STAGING_VERIFIED_APP_SHA: 'e'.repeat(40),
-      STAGING_PREPROMOTION_REHEARSAL_RESULT: 'success',
-    });
-
-    const executedSteps: string[] = [];
-    let verifyAttempts = 0;
-    const result = await runReleasePromoteCommand(
-      [
-        '--tag',
-        'v1.2.301',
-        '--execute',
-        '--no-high-risk-windows',
-        '--no-post-production-windows-canary',
-      ],
-      makeSuccessDeps({
-        transcriptRoot: root,
-        runStep: async (step: { id: string }) => {
-          executedSteps.push(step.id);
-          if (step.id === 'verify-staging-exact') {
-            verifyAttempts += 1;
-            if (verifyAttempts === 1) {
-              return {
-                id: step.id,
-                status: 'failed',
-                seconds: 1,
-                stderr: 'windows-prepromotion-evidence-missing: stale SHA',
-              };
-            }
-          }
-          return { id: step.id, status: 'success', seconds: 1 };
-        },
-      })
+  it('delegates the refresh to run-and-persist bound to the exact staged SHA', async () => {
+    const { run, executed, getVerifyAttempts } = runWithEvidenceOutcome(
+      'STAGING_PREPROMOTION_REHEARSAL_RESULT=success\nartifact_path=/tmp/a.json\n'
     );
+    const result = await run;
 
     assert.equal(result.status, 0);
-    assert.ok(executedSteps.includes('ensure-windows-prepromotion-evidence'));
+    const evidence = executed.filter((step) => step.id === 'ensure-windows-prepromotion-evidence');
+    assert.equal(evidence.length, 1);
+    assert.match(
+      evidence[0].command,
+      new RegExp(`run-and-persist --target-sha ${EXACT_STAGED_SHA}`)
+    );
+    assert.equal(getVerifyAttempts(), 2);
+  });
+
+  it('propagates the original failure without re-running the gate when evidence was already fresh', async () => {
+    const { run, executed, getVerifyAttempts, getStderr } = runWithEvidenceOutcome(
+      'windows_prepromotion_evidence=skipped\nreason=already recorded\n'
+    );
+    const result = await run;
+
+    assert.equal(result.status, 1);
     assert.equal(
-      executedSteps.filter((id) => id === 'ensure-windows-prepromotion-evidence').length,
+      executed.filter((step) => step.id === 'ensure-windows-prepromotion-evidence').length,
       1
     );
-    assert.equal(verifyAttempts, 2);
+    assert.equal(getVerifyAttempts(), 1, 'the failing gate must not be re-run');
+    assert.match(getStderr(), new RegExp(`already recorded success for ${EXACT_STAGED_SHA}`));
+    assert.match(getStderr(), /not caused by missing Windows evidence/);
+    assert.match(
+      getStderr(),
+      /windows-prepromotion-evidence-missing: rehearsal result is not success/
+    );
   });
 });
 

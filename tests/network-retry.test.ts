@@ -6,6 +6,7 @@ import {
   fetchWithReadRetry,
   isTransientFetchError,
   isTransientGitHubCliError,
+  isTransientGitHubCliReadError,
 } from '../scripts/lib/network-retry.mjs';
 
 function fetchError(code: string): TypeError {
@@ -103,6 +104,51 @@ describe('network-retry', () => {
     assert.equal(calls, 4);
   });
 
+  test('fetchWithReadRetry refuses non-idempotent methods without calling fetch', async () => {
+    for (const method of ['POST', 'patch', 'PUT', 'DELETE']) {
+      let calls = 0;
+      globalThis.fetch = (async () => {
+        calls += 1;
+        return new Response('ok');
+      }) as typeof fetch;
+
+      await assert.rejects(
+        fetchWithReadRetry('https://api.github.com/repos/o/r/git/refs', { method }),
+        /only retries idempotent GET\/HEAD requests/u
+      );
+      assert.equal(calls, 0, method);
+    }
+
+    let headCalls = 0;
+    globalThis.fetch = (async () => {
+      headCalls += 1;
+      return new Response(null, { status: 200 });
+    }) as typeof fetch;
+    const head = await fetchWithReadRetry('https://example.test/', { method: 'HEAD' });
+    assert.equal(head.status, 200);
+    assert.equal(headCalls, 1);
+  });
+
+  test('fetchWithReadRetry releases the body of each discarded 5xx response', async () => {
+    const cancelled: number[] = [];
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls += 1;
+      const attempt = calls;
+      const body = new ReadableStream({
+        cancel() {
+          cancelled.push(attempt);
+        },
+      });
+      return calls < 3 ? new Response(body, { status: 503 }) : new Response('ok');
+    }) as typeof fetch;
+
+    const response = await fetchWithReadRetry('https://api.github.com/repos/o/r/actions/runs/1');
+    assert.equal(await response.text(), 'ok');
+    await new Promise((resolveTick) => setImmediate(resolveTick));
+    assert.deepEqual(cancelled, [1, 2]);
+  });
+
   test('fetchWithReadRetry still retries connection errors', async () => {
     let calls = 0;
     globalThis.fetch = (async () => {
@@ -154,5 +200,24 @@ describe('network-retry', () => {
     assert.equal(isTransientGitHubCliError('dial tcp 1.2.3.4:443: i/o timeout'), true);
     assert.equal(isTransientGitHubCliError('HTTP 404: Not Found'), false);
     assert.equal(isTransientGitHubCliError(''), false);
+  });
+
+  test('isTransientGitHubCliReadError adds gh server 5xx only for the opt-in read predicate', () => {
+    for (const stderr of [
+      'gh: Bad Gateway (HTTP 502)',
+      'HTTP 503: Service Unavailable',
+      'gh: Gateway Timeout (HTTP 504)',
+      'error connecting to api.github.com',
+    ]) {
+      assert.equal(isTransientGitHubCliReadError(stderr), true, stderr);
+    }
+    assert.equal(isTransientGitHubCliError('gh: Bad Gateway (HTTP 502)'), false);
+    for (const stderr of [
+      'gh: Not Found (HTTP 404)',
+      'HTTP 500: Internal Server Error',
+      'HTTP 5020',
+    ]) {
+      assert.equal(isTransientGitHubCliReadError(stderr), false, stderr);
+    }
   });
 });
