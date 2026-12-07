@@ -221,8 +221,13 @@ describe('Deploy workflow contracts', () => {
     const workflowText = readText('.github/workflows/nightly-staging-candidate.yml');
     const job = findWorkflowJob(workflow, 'deploy-current-main-to-staging');
 
-    assert.ok(workflow.on?.schedule?.[0]?.cron);
-    assert.deepEqual(workflow.on?.workflow_dispatch, {});
+    // GitHub delays/drops scheduled runs; the nightly is dispatched by an
+    // operator-host timer with nightly=true instead.
+    assert.equal(workflow.on?.schedule, undefined);
+    assert.equal(workflow.on?.workflow_dispatch?.inputs?.nightly?.type, 'boolean');
+    assert.equal(workflow.on?.workflow_dispatch?.inputs?.nightly?.default, false);
+    assert.ok(!workflowText.includes('GITHUB_EVENT_NAME:-}" = "schedule"'));
+    assert.equal(workflowText.match(/\$\{\{ inputs\.nightly \}\}" = "true"/g)?.length, 2);
     assert.deepEqual(job['runs-on'], ['self-hosted', 'Linux', 'X64', 'proxmox', 'classroompath']);
     assert.equal(
       workflow.permissions?.actions,

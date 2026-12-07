@@ -1,9 +1,17 @@
 name: Nightly Staging Candidate
+run-name: ${{ inputs.nightly && 'Nightly Staging Candidate (nightly)' || 'Nightly Staging Candidate' }}
 
+# No `schedule:` trigger on purpose: GitHub delays scheduled runs by up to
+# 17 hours and sometimes drops them. The nightly run is dispatched with
+# nightly=true at 02:00 Europe/Madrid by an operator-host systemd timer so it
+# is ready before 06:15. Release Candidate Images dispatches it without inputs.
 on:
-  schedule:
-    - cron: '17 2 * * *'
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      nightly:
+        description: Nightly run (files failure issues like the old scheduled run)
+        type: boolean
+        default: false
 
 permissions:
   actions: write
@@ -179,7 +187,7 @@ jobs:
               echo
               echo "Staging deployment failed, so production promotion readiness was not checked. This scheduled red is an operational blocker until the deploy failure is fixed."
             } >> "$GITHUB_STEP_SUMMARY"
-            if [ "${GITHUB_EVENT_NAME:-}" = "schedule" ]; then
+            if [ "${{ inputs.nightly }}" = "true" ]; then
               issue_title="Nightly staging candidate failed for ${{ steps.release-candidate.outputs.sha }}"
               issue_body="$(mktemp)"
               {
@@ -441,7 +449,7 @@ jobs:
             exit 0
           fi
 
-          if [ "$status" -ne 0 ] && [ "${GITHUB_EVENT_NAME:-}" = "schedule" ]; then
+          if [ "$status" -ne 0 ] && [ "${{ inputs.nightly }}" = "true" ]; then
             issue_title="Nightly promotion-readiness gate failed for ${{ needs.deploy-current-main-to-staging.outputs.sha }}"
             issue_body="$(mktemp)"
             {

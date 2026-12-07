@@ -832,7 +832,7 @@ describe('Workflow core contracts', () => {
     assert.match(readinessScript, /gh issue list/);
     assert.match(readinessScript, /gh issue comment/);
     assert.match(readinessScript, /gh issue create/);
-    assert.match(readinessScript, /"\$\{GITHUB_EVENT_NAME:-\}" = "schedule"/);
+    assert.match(readinessScript, /"\$\{\{ inputs\.nightly \}\}" = "true"/);
     assert.ok(
       readinessScript.trimEnd().endsWith('exit "$status"'),
       'genuine gate errors must propagate their exit code and fail the run'
