@@ -12,6 +12,7 @@ import { getAccessibleRequestGroupIds, serializeRequestDates } from './request-s
 interface GroupRules {
   blocked: string[];
   whitelist: string[];
+  disabledWhitelist: string[];
 }
 
 function computeBlockCause(host: string, rules: GroupRules): RequestBlockCause {
@@ -31,6 +32,14 @@ function computeBlockCause(host: string, rules: GroupRules): RequestBlockCause {
     return { kind: 'already_allowed', matchedRule: allowedRule };
   }
 
+  const [disabledRule] = findMatchingRules(
+    host,
+    rules.disabledWhitelist.map((value) => ({ value }))
+  );
+  if (disabledRule) {
+    return { kind: 'disabled_in_whitelist', matchedRule: disabledRule };
+  }
+
   return { kind: 'not_allowed' };
 }
 
@@ -48,14 +57,18 @@ async function attachBlockCauses<
 
     let rules = rulesByGroup.get(row.groupId);
     if (!rules) {
-      const groupRules = (await getRulesByGroupId(row.groupId)).filter(
-        (rule) => rule.enabled === 1
-      );
+      const allGroupRules = await getRulesByGroupId(row.groupId);
+      const enabledRules = allGroupRules.filter((rule) => rule.enabled === 1);
       rules = {
-        blocked: groupRules
+        blocked: enabledRules
           .filter((rule) => rule.type === 'blocked_subdomain')
           .map((rule) => rule.value),
-        whitelist: groupRules.filter((rule) => rule.type === 'whitelist').map((rule) => rule.value),
+        whitelist: enabledRules
+          .filter((rule) => rule.type === 'whitelist')
+          .map((rule) => rule.value),
+        disabledWhitelist: allGroupRules
+          .filter((rule) => rule.type === 'whitelist' && rule.enabled === 0)
+          .map((rule) => rule.value),
       };
       rulesByGroup.set(row.groupId, rules);
     }
