@@ -316,6 +316,22 @@ if ! node "$SCRIPT_DIR/prepromotion-runner-rehearsal.mjs" verify \
   blocked "Windows prepromotion rehearsal evidence is not promotion-ready for $TARGET_SHA (see inspect output above)"
 fi
 
+# Windows-relevant OpenPath changes must have soaked on the fleet canary ring: the
+# latest fleet-canary/soak status on the exact staged OpenPath SHA must be success and
+# fresh (its evaluator re-posts it every 6 h). CLASSROOMPATH_FLEET_SOAK_OVERRIDE_REASON
+# (non-empty) lets an operator promote anyway with a logged reason.
+set +e
+node "$SCRIPT_DIR/prepromotion-fleet-soak.mjs" verify \
+  --openpath-sha "$TARGET_OPENPATH_SHA" \
+  --changed-files "$openpath_changed_files_file"
+fleet_soak_status="$?"
+set -e
+if [ "$fleet_soak_status" -eq "$PROMOTION_BLOCKED_EXIT_CODE" ]; then
+  blocked "Fleet canary soak is not green for OpenPath $TARGET_OPENPATH_SHA (see fleet canary soak output above)"
+elif [ "$fleet_soak_status" -ne 0 ]; then
+  die "Fleet canary soak gate could not evaluate (exit $fleet_soak_status)" "$fleet_soak_status"
+fi
+
 if "${PRODUCTION_SSH_CMD[@]}" "test -f '$PRODUCTION_CURRENT_STATE_PATH'" >/dev/null 2>&1; then
   "${PRODUCTION_SSH_CMD[@]}" "cat '$PRODUCTION_CURRENT_STATE_PATH'" > "$production_state_file" || true
 fi

@@ -1497,6 +1497,15 @@ warn_if_other_release_candidate_run_in_progress target-sha
         promotionReadyScript.includes('--target-sha "$TARGET_SHA"'),
       'promotion readiness should enforce the selective prepromotion runner rehearsal evidence'
     );
+    assert.ok(
+      promotionReadyScript.includes('prepromotion-fleet-soak.mjs" verify') &&
+        promotionReadyScript.includes('--openpath-sha "$TARGET_OPENPATH_SHA"') &&
+        promotionReadyScript.indexOf('prepromotion-fleet-soak.mjs" verify') <
+          promotionReadyScript.indexOf(
+            'log_success "Staging release for $TARGET_SHA is promotion-ready"'
+          ),
+      'promotion readiness should require a fresh fleet canary soak for the exact staged OpenPath SHA'
+    );
     const stagingReleaseHelper = readFileSync(stagingLocalReleaseHelperPath, 'utf8');
     assert.ok(
       stagingReleaseHelper.includes('Promotion-eligible staging requires a clean worktree') &&
