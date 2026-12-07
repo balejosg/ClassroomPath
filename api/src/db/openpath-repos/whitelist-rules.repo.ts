@@ -143,6 +143,50 @@ export async function updateRuleAndPublish(params: {
   return { row: updated, valueChanged };
 }
 
+export async function setRuleEnabledAndPublish(params: {
+  id: string;
+  groupId: string;
+  enabled: boolean;
+}): Promise<WhitelistRuleRow> {
+  const [existing] = await openpathDb
+    .select()
+    .from(whitelistRules)
+    .where(eq(whitelistRules.id, params.id))
+    .limit(1);
+
+  if (!existing || existing.groupId !== params.groupId) {
+    throw new Error('Rule not found');
+  }
+
+  const nextEnabled = params.enabled ? 1 : 0;
+  const [updated] = await openpathDb
+    .update(whitelistRules)
+    .set({ enabled: nextEnabled })
+    .where(eq(whitelistRules.id, params.id))
+    .returning();
+
+  if (existing.enabled !== nextEnabled) {
+    await publishWhitelistGroupChanged(params.groupId);
+  }
+
+  return updated ?? { ...existing, enabled: nextEnabled };
+}
+
+export async function setRulesEnabledByIdsAndPublishGroups(params: {
+  ruleIds: readonly string[];
+  groupIds: readonly string[];
+  enabled: boolean;
+}): Promise<number> {
+  const updateResult = await openpathDb
+    .update(whitelistRules)
+    .set({ enabled: params.enabled ? 1 : 0 })
+    .where(inArray(whitelistRules.id, [...params.ruleIds]));
+
+  await publishWhitelistGroupsChanged(params.groupIds);
+
+  return updateResult.rowCount ?? params.ruleIds.length;
+}
+
 export async function deleteRuleAndPublish(params: {
   id: string;
   groupId: string;

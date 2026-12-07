@@ -10,6 +10,8 @@ import {
   deleteRulesByIdsAndPublishGroups,
   getRulesByIds,
   insertRuleIfAbsentAndPublish,
+  setRuleEnabledAndPublish,
+  setRulesEnabledByIdsAndPublishGroups,
   updateRuleAndPublish,
 } from '../src/db/openpath-repos/whitelist-rules.repo.js';
 import { startOpenPathNotifyCapture } from './helpers/openpath-notify.js';
@@ -197,6 +199,85 @@ describe('whitelist-rules.repo', () => {
         [groupA, groupB].sort(),
         'dedupe: one publish per affected group'
       );
+    } finally {
+      await capture.stop();
+    }
+  });
+
+  it('setRuleEnabledAndPublish toggles enabled and publishes only when state changes', async () => {
+    const groupId = await seedGroup('toggle-enabled');
+    const { row } = await createOrReuseRuleAndPublish({
+      groupId,
+      type: 'whitelist',
+      value: 'toggle.com',
+    });
+    assert.ok(row);
+
+    const capture = await startOpenPathNotifyCapture();
+    try {
+      const disabled = await setRuleEnabledAndPublish({
+        id: row.id,
+        groupId,
+        enabled: false,
+      });
+      assert.equal(disabled.enabled, 0);
+
+      const same = await setRuleEnabledAndPublish({
+        id: row.id,
+        groupId,
+        enabled: false,
+      });
+      assert.equal(same.enabled, 0);
+
+      const reenabled = await setRuleEnabledAndPublish({
+        id: row.id,
+        groupId,
+        enabled: true,
+      });
+      assert.equal(reenabled.enabled, 1);
+
+      const events = await capture.waitForCount(2);
+      assert.deepEqual(events, [
+        { type: 'group', groupId },
+        { type: 'group', groupId },
+      ]);
+    } finally {
+      await capture.stop();
+    }
+  });
+
+  it('setRulesEnabledByIdsAndPublishGroups updates enabled in bulk and publishes each group once', async () => {
+    const groupA = await seedGroup('bulk-en-a');
+    const groupB = await seedGroup('bulk-en-b');
+    const { row: ruleA } = await createOrReuseRuleAndPublish({
+      groupId: groupA,
+      type: 'whitelist',
+      value: 'en-a.com',
+    });
+    const { row: ruleB } = await createOrReuseRuleAndPublish({
+      groupId: groupB,
+      type: 'whitelist',
+      value: 'en-b.com',
+    });
+    assert.ok(ruleA && ruleB);
+
+    const capture = await startOpenPathNotifyCapture();
+    try {
+      const updated = await setRulesEnabledByIdsAndPublishGroups({
+        ruleIds: [ruleA.id, ruleB.id],
+        groupIds: [groupA, groupB, groupA],
+        enabled: false,
+      });
+      assert.equal(updated, 2);
+
+      const stored = await getRulesByIds([ruleA.id, ruleB.id]);
+      assert.deepEqual(
+        stored.map((r) => r.enabled),
+        [0, 0]
+      );
+
+      const events = await capture.waitForCount(2);
+      assert.deepEqual(events.map((event) => event.groupId).sort(), [groupA, groupB].sort());
     } finally {
       await capture.stop();
     }

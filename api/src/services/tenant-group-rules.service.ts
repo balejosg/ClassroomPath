@@ -35,6 +35,12 @@ export type UpdateRuleInput = {
   comment?: string | null;
 };
 
+export type SetRuleEnabledInput = {
+  id: string;
+  groupId: string;
+  enabled: boolean;
+};
+
 type CreateRuleResult = SerializedWhitelistRule & { created: boolean };
 
 export type TenantGroupRulesDependencies = {
@@ -49,6 +55,7 @@ export type TenantGroupRulesDependencies = {
   updateGroupRule: (
     input: UpdateRuleInput
   ) => Promise<{ rule: SerializedWhitelistRule; valueChanged: boolean }>;
+  setGroupRuleEnabled: (input: SetRuleEnabledInput) => Promise<SerializedWhitelistRule>;
 };
 
 export interface TenantGroupRules {
@@ -60,6 +67,10 @@ export interface TenantGroupRules {
   updateRule(
     ctx: TenantGroupRulesContext,
     input: UpdateRuleInput
+  ): Promise<SerializedWhitelistRule>;
+  setRuleEnabled(
+    ctx: TenantGroupRulesContext,
+    input: SetRuleEnabledInput
   ): Promise<SerializedWhitelistRule>;
   deleteRule(ctx: TenantGroupRulesContext, input: DeleteRuleInput): Promise<{ success: true }>;
 }
@@ -85,6 +96,10 @@ const defaultDependencies: TenantGroupRulesDependencies = {
     const { updateGroupRule } = await import('./group-rules-update.service.js');
     return updateGroupRule(input);
   },
+  async setGroupRuleEnabled(input) {
+    const { setGroupRuleEnabled } = await import('./group-rules-update.service.js');
+    return setGroupRuleEnabled(input);
+  },
 };
 
 export function createTenantGroupRules(
@@ -107,6 +122,11 @@ export function createTenantGroupRules(
       await dependencies.assertCanUseGroup(ctx, input.groupId, GROUP_PERMISSION_OPTS);
       const { rule } = await dependencies.updateGroupRule(input);
       return rule;
+    },
+
+    async setRuleEnabled(ctx, input) {
+      await dependencies.assertCanUseGroup(ctx, input.groupId, GROUP_PERMISSION_OPTS);
+      return dependencies.setGroupRuleEnabled(input);
     },
 
     async deleteRule(ctx, input) {

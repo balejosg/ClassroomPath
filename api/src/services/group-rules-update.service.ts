@@ -1,5 +1,6 @@
 import {
   deleteRuleAndPublish,
+  setRuleEnabledAndPublish,
   updateRuleAndPublish,
 } from '../db/openpath-repos/whitelist-rules.repo.js';
 import {
@@ -11,6 +12,15 @@ import {
 
 export async function deleteGroupRule(params: { id: string; groupId: string }): Promise<boolean> {
   return deleteRuleAndPublish(params);
+}
+
+export async function setGroupRuleEnabled(params: {
+  id: string;
+  groupId: string;
+  enabled: boolean;
+}): Promise<SerializedWhitelistRule> {
+  const row = await setRuleEnabledAndPublish(params);
+  return serializeWhitelistRule(row);
 }
 
 export async function updateGroupRule(params: {

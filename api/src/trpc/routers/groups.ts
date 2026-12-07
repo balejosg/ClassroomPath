@@ -20,6 +20,7 @@ import {
 } from '../../services/group-read.service.js';
 import {
   bulkDeleteOrganizationGroupRules,
+  bulkSetOrganizationGroupRulesEnabled,
   createOrganizationGroup,
   deleteOrganizationGroup,
   getOrganizationGroupDeletionStatus,
@@ -71,6 +72,17 @@ const ListRulesPaginatedSchema = z.object({
 
 const BulkDeleteRulesSchema = z.object({
   ids: z.array(z.string().min(1)).min(1).max(100),
+});
+
+const SetRuleEnabledSchema = z.object({
+  id: z.string().min(1),
+  groupId: z.string().min(1),
+  enabled: z.boolean(),
+});
+
+const BulkSetRulesEnabledSchema = z.object({
+  ids: z.array(z.string().min(1)).min(1).max(100),
+  enabled: z.boolean(),
 });
 
 const ListRulesGroupedSchema = z.object({
@@ -183,6 +195,24 @@ export const groupsRouter = router({
         userId: ctx.user.sub,
         userRole: ctx.userRole,
         ids: input.ids,
+      });
+    }),
+
+  setRuleEnabled: tenantMemberProcedure
+    .input(SetRuleEnabledSchema)
+    .mutation(async ({ ctx, input }) => {
+      return tenantGroupRules.setRuleEnabled(ctx, input);
+    }),
+
+  bulkSetRulesEnabled: teacherOrAdminProcedure
+    .input(BulkSetRulesEnabledSchema)
+    .mutation(async ({ ctx, input }) => {
+      return bulkSetOrganizationGroupRulesEnabled({
+        organizationId: ctx.organizationId,
+        userId: ctx.user.sub,
+        userRole: ctx.userRole,
+        ids: input.ids,
+        enabled: input.enabled,
       });
     }),
 
