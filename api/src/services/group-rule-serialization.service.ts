@@ -9,6 +9,7 @@ export interface SerializedWhitelistRule {
   groupId: string;
   type: WhitelistRuleType;
   value: string;
+  enabled: boolean;
   comment: string | null;
   createdAt: string | null;
 }
@@ -19,6 +20,7 @@ export function serializeWhitelistRule(rule: OpenPathWhitelistRule): SerializedW
     groupId: rule.groupId,
     type: rule.type as WhitelistRuleType,
     value: rule.value,
+    enabled: rule.enabled !== 0,
     comment: rule.comment,
     createdAt: rule.createdAt?.toISOString() ?? null,
   };

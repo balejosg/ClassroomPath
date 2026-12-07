@@ -45,22 +45,25 @@ const UpdateGroupSchema = z.object({
   visibility: GroupVisibilitySchema.optional(),
 });
 
+const RuleTypeSchema = z.enum(['whitelist', 'blocked_subdomain', 'blocked_path', 'allowed_path']);
+
 const AddRuleSchema = z.object({
   groupId: z.string(),
-  type: z.enum(['whitelist', 'blocked_subdomain', 'blocked_path']),
+  type: RuleTypeSchema,
   value: z.string().min(1).max(500),
   comment: z.string().optional(),
 });
 
 const BulkCreateRulesSchema = z.object({
   groupId: z.string(),
-  type: z.enum(['whitelist', 'blocked_subdomain', 'blocked_path']),
+  type: RuleTypeSchema,
   values: z.array(z.string().min(1).max(500)),
 });
 
 const ListRulesPaginatedSchema = z.object({
   groupId: z.string(),
-  type: z.enum(['whitelist', 'blocked_subdomain', 'blocked_path']).optional(),
+  type: RuleTypeSchema.optional(),
+  enabled: z.boolean().optional(),
   limit: z.number().min(1).max(100).default(50),
   offset: z.number().min(0).default(0),
   search: z.string().optional(),
@@ -72,7 +75,8 @@ const BulkDeleteRulesSchema = z.object({
 
 const ListRulesGroupedSchema = z.object({
   groupId: z.string(),
-  type: z.enum(['whitelist', 'blocked_subdomain', 'blocked_path']).optional(),
+  type: RuleTypeSchema.optional(),
+  enabled: z.boolean().optional(),
   limit: z.number().min(1).max(50).optional().default(20),
   offset: z.number().min(0).optional().default(0),
   search: z.string().optional(),
@@ -148,7 +152,8 @@ export const groupsRouter = router({
     .input(
       z.object({
         groupId: z.string(),
-        type: z.enum(['whitelist', 'blocked_subdomain', 'blocked_path']).optional(),
+        type: RuleTypeSchema.optional(),
+        enabled: z.boolean().optional(),
       })
     )
     .query(async ({ ctx, input }) => {

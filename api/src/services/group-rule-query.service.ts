@@ -11,13 +11,15 @@ import {
 export async function loadGroupRules(params: {
   groupId: string;
   type?: WhitelistRuleType;
+  enabled?: boolean;
 }): Promise<WhitelistRuleRow[]> {
-  return getRulesByGroupId(params.groupId, params.type);
+  return getRulesByGroupId(params.groupId, params.type, params.enabled);
 }
 
 export async function listGroupRules(params: {
   groupId: string;
   type?: WhitelistRuleType;
+  enabled?: boolean;
 }): Promise<SerializedWhitelistRule[]> {
   const rules = await loadGroupRules(params);
   return rules.map(serializeWhitelistRule);
@@ -26,6 +28,7 @@ export async function listGroupRules(params: {
 export async function listPaginatedGroupRules(params: {
   groupId: string;
   type?: WhitelistRuleType;
+  enabled?: boolean;
   limit: number;
   offset: number;
   search?: string;

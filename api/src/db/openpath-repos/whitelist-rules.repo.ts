@@ -254,11 +254,15 @@ export async function applyApprovedRuleAndPublish(params: {
 
 export async function getRulesByGroupId(
   groupId: string,
-  type?: string
+  type?: string,
+  enabled?: boolean
 ): Promise<WhitelistRuleRow[]> {
   const conditions = [eq(whitelistRules.groupId, groupId)];
   if (type) {
     conditions.push(eq(whitelistRules.type, type as WhitelistRuleRow['type']));
+  }
+  if (enabled !== undefined) {
+    conditions.push(eq(whitelistRules.enabled, enabled ? 1 : 0));
   }
 
   return openpathDb

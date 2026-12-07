@@ -38,8 +38,9 @@ async function seedGroup(label: string): Promise<string> {
 
 async function seedRule(params: {
   groupId: string;
-  type: 'whitelist' | 'blocked_subdomain' | 'blocked_path';
+  type: 'whitelist' | 'blocked_subdomain' | 'blocked_path' | 'allowed_path';
   value: string;
+  enabled?: number;
   comment?: string | null;
 }): Promise<string> {
   const ruleId = nextId('rule');
@@ -48,6 +49,7 @@ async function seedRule(params: {
     groupId: params.groupId,
     type: params.type,
     value: params.value,
+    enabled: params.enabled ?? 1,
     comment: params.comment ?? null,
   });
   return ruleId;
@@ -97,6 +99,41 @@ describe('group-rules.service', () => {
     assert.strictEqual(allRules.length, 2);
     assert.strictEqual(whitelistOnly.length, 1);
     assert.strictEqual(whitelistOnly[0]?.type, 'whitelist');
+  });
+
+  it('filters rules by allowed_path type and enabled flag across list, paginated, and grouped queries', async () => {
+    const groupId = await seedGroup('Enabled And Allowed Path Group');
+    await seedRule({ groupId, type: 'whitelist', value: 'enabled.test', enabled: 1 });
+    await seedRule({ groupId, type: 'allowed_path', value: 'enabled.test/docs', enabled: 1 });
+    await seedRule({ groupId, type: 'blocked_subdomain', value: 'ads.enabled.test', enabled: 0 });
+
+    const allowedPaths = await listGroupRules({ groupId, type: 'allowed_path', enabled: true });
+    assert.strictEqual(allowedPaths.length, 1);
+    assert.strictEqual(allowedPaths[0]?.type, 'allowed_path');
+    assert.strictEqual(allowedPaths[0]?.enabled, true);
+
+    const disabledRules = await listGroupRules({ groupId, enabled: false });
+    assert.strictEqual(disabledRules.length, 1);
+    assert.strictEqual(disabledRules[0]?.value, 'ads.enabled.test');
+    assert.strictEqual(disabledRules[0]?.enabled, false);
+
+    const paginatedDisabled = await listPaginatedGroupRules({
+      groupId,
+      enabled: false,
+      limit: 50,
+      offset: 0,
+    });
+    assert.strictEqual(paginatedDisabled.total, 1);
+    assert.strictEqual(paginatedDisabled.rules[0]?.value, 'ads.enabled.test');
+
+    const groupedDisabled = await listGroupedGroupRules({
+      groupId,
+      enabled: false,
+      limit: 20,
+      offset: 0,
+    });
+    assert.strictEqual(groupedDisabled.totalRules, 1);
+    assert.strictEqual(groupedDisabled.groups[0]?.rules[0]?.value, 'ads.enabled.test');
   });
 
   it('filters paginated rules by search across value and comment', async () => {

@@ -8,6 +8,7 @@ import {
 export async function listGroupedGroupRules(params: {
   groupId: string;
   type?: WhitelistRuleType;
+  enabled?: boolean;
   limit: number;
   offset: number;
   search?: string;
@@ -47,7 +48,9 @@ export async function listGroupedGroupRules(params: {
       const groupRules = groupedMap.get(root) ?? [];
       groupRules.sort((a, b) => a.value.localeCompare(b.value));
 
-      const hasWhitelist = groupRules.some((rule) => rule.type === 'whitelist');
+      const hasWhitelist = groupRules.some(
+        (rule) => rule.type === 'whitelist' || rule.type === 'allowed_path'
+      );
       const hasBlocked = groupRules.some(
         (rule) => rule.type === 'blocked_subdomain' || rule.type === 'blocked_path'
       );
