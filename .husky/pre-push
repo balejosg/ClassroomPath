@@ -3,3 +3,7 @@ set -e
 bash scripts/require-main-branch.sh pre-push ClassroomPath
 
 echo "Pre-push: trunk policy verified"
+
+# Root scripts/ and tests/ are typechecked by no workspace gate; without this the
+# ratchet only fails in CI, after the push, and blocks the release candidate.
+npm run -s verify:scripts-types
