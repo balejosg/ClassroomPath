@@ -282,3 +282,115 @@ describe('Release Candidate Bundle v2 locator', () => {
     }
   });
 });
+
+describe('Release Candidate Bundle v2 wait fails fast on a finished publisher', () => {
+  const repository = 'owner/ClassroomPath';
+  // The JS waiter carries no JSDoc for its options bag; type the call surface the tests use.
+  const waitForBundle = releaseCandidateBundle.waitForExactReleaseCandidateBundle as unknown as (
+    options: Record<string, unknown>
+  ) => unknown;
+
+  function pushRun(overrides: Record<string, unknown>) {
+    return {
+      databaseId: 100,
+      headSha: targetSha,
+      event: 'push',
+      status: 'completed',
+      conclusion: 'failure',
+      createdAt: '2026-12-07T18:15:50Z',
+      updatedAt: '2026-12-07T18:30:00Z',
+      ...overrides,
+    };
+  }
+
+  function waitWithRuns(runs: Array<Record<string, unknown>>) {
+    let attempts = 0;
+    let artifactLookups = 0;
+    const started = Date.now();
+    let error: unknown;
+    try {
+      waitForBundle({
+        repository,
+        classroomPathSha: targetSha,
+        timeoutSeconds: 0,
+        intervalSeconds: 1,
+        listRuns: () => {
+          attempts++;
+          return runs;
+        },
+        listArtifacts: () => {
+          artifactLookups++;
+          return { artifacts: [] };
+        },
+      });
+    } catch (caught) {
+      error = caught;
+    }
+    return { attempts, artifactLookups, error, elapsedMs: Date.now() - started };
+  }
+
+  test('throws at once when the only exact push run finished without success', () => {
+    const { attempts, error } = waitWithRuns([pushRun({})]);
+
+    assert.equal(attempts, 1);
+    assert.ok(error instanceof Error);
+    assert.match(error.message, /Release Candidate Images run 100/);
+    assert.match(error.message, /finished failure/);
+    assert.match(error.message, /https:\/\/github\.com\/owner\/ClassroomPath\/actions\/runs\/100/);
+    assert.doesNotMatch(error.message, /Timed out/);
+  });
+
+  test('keeps waiting while a re-run of the failed publisher is in flight', () => {
+    const { error } = waitWithRuns([
+      pushRun({}),
+      pushRun({ databaseId: 101, status: 'in_progress', conclusion: '' }),
+    ]);
+
+    assert.ok(error instanceof Error);
+    assert.match(error.message, /Timed out waiting for an exact Release Bundle v2/);
+  });
+
+  test('does not fail fast when another exact push run succeeded', () => {
+    const { artifactLookups, error } = waitWithRuns([
+      pushRun({}),
+      pushRun({ databaseId: 102, conclusion: 'success' }),
+    ]);
+
+    assert.equal(artifactLookups, 1);
+    assert.ok(error instanceof Error);
+    assert.match(error.message, /Timed out waiting for an exact Release Bundle v2/);
+  });
+
+  test('ignores failed runs for other SHAs or non-push events', () => {
+    const { error } = waitWithRuns([
+      pushRun({ headSha: 'b'.repeat(40) }),
+      pushRun({ databaseId: 103, event: 'workflow_dispatch' }),
+    ]);
+
+    assert.ok(error instanceof Error);
+    assert.match(error.message, /Timed out waiting for an exact Release Bundle v2/);
+  });
+
+  test('honours the pinned run locator when deciding the publisher failed', () => {
+    let error: unknown;
+    try {
+      waitForBundle({
+        repository,
+        classroomPathSha: targetSha,
+        runId: '200',
+        timeoutSeconds: 0,
+        intervalSeconds: 1,
+        listRuns: () => [
+          pushRun({}),
+          pushRun({ databaseId: 200, status: 'queued', conclusion: '' }),
+        ],
+        listArtifacts: () => ({ artifacts: [] }),
+      });
+    } catch (caught) {
+      error = caught;
+    }
+
+    assert.ok(error instanceof Error);
+    assert.match(error.message, /Timed out waiting for an exact Release Bundle v2/);
+  });
+});

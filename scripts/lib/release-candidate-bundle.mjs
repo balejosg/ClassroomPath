@@ -79,6 +79,38 @@ function successfulExactReleaseCandidateRuns(runs, classroomPathSha, { runId } =
 }
 
 /**
+ * Returns the newest exact push run that finished without success, but only
+ * when no exact push run succeeded and none is still queued or running (a
+ * re-run keeps its run ID and goes back to in_progress). Such a publisher can
+ * no longer produce the bundle, so waiting for it only burns the timeout.
+ *
+ * @param {unknown} runs
+ * @param {string} classroomPathSha
+ * @param {{ runId?: string | number }} [options]
+ */
+export function findTerminalFailedReleaseCandidateRun(runs, classroomPathSha, { runId } = {}) {
+  const targetSha = assertSha40(classroomPathSha, 'ClassroomPath SHA');
+  const requestedRunId = runId === undefined ? '' : String(runId).trim();
+  const exactRuns = (Array.isArray(runs) ? runs : []).filter(
+    (run) =>
+      run &&
+      headShaOf(run) === targetSha &&
+      String(run.event ?? '').trim() === 'push' &&
+      runIdOf(run) &&
+      (!requestedRunId || runIdOf(run) === requestedRunId)
+  );
+  const stillPublishing = exactRuns.some(
+    (run) =>
+      String(run.status ?? '').trim() !== 'completed' ||
+      String(run.conclusion ?? '').trim() === 'success'
+  );
+  if (stillPublishing) return null;
+  return (
+    exactRuns.sort((left, right) => updatedAtOf(right).localeCompare(updatedAtOf(left)))[0] ?? null
+  );
+}
+
+/**
  * Selects the successful workflow run for one exact ClassroomPath SHA.
  * The target SHA is the only default selection key; an optional exact run ID
  * can further pin the locator recorded by promotion evidence. No ancestor or
@@ -572,6 +604,26 @@ export function waitForExactReleaseCandidateBundle({
         sha: targetSha,
         cwd,
       });
+
+      const failedPublisher = findTerminalFailedReleaseCandidateRun(listedRuns, targetSha, {
+        runId,
+      });
+      if (failedPublisher) {
+        const failedRunId = runIdOf(failedPublisher);
+        throw new Error(
+          'Release Candidate Images run ' +
+            failedRunId +
+            ' for SHA ' +
+            targetSha +
+            ' finished ' +
+            (String(failedPublisher.conclusion ?? '').trim() || 'without a conclusion') +
+            ' without publishing a Release Bundle v2 (https://github.com/' +
+            repo +
+            '/actions/runs/' +
+            failedRunId +
+            '); fix or re-run it, then re-dispatch'
+        );
+      }
 
       if (releaseId !== undefined && runId === undefined) {
         try {
