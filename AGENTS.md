@@ -74,7 +74,7 @@ Test and build:
 - `test:windows-bootstrap-gate`: run after editing Windows bootstrap or enrollment scripts.
 - `test:smoke`: every describe is skipped unless `SMOKE_TEST_URL` is set. `test:smoke:staging` and `test:smoke:production` **make live HTTP requests** to the deployed host.
 - `build`: turbo build of `@classroompath/api` and `@classroompath/react-spa` in dependency order; required before docker image builds or e2e tests.
-- `db:test:reset`: **destroys the local test DB containers and volumes**, then starts postgres again; data loss is expected.
+- `db:test:reset`: **destroys the local test DB containers and volumes**, then starts postgres again; data loss is expected. It listens on `TEST_DB_PORT` (default 5435, which `api` `test:coverage` also defaults to); 5433 belongs to the OpenPath test DB, which the OpenPath pre-push hook starts.
 - `submodule:update`: **advances `upstream/openpath`** to the latest commit on its remote default branch; review the diff before committing the pointer bump.
 
 Release and deploy (operational work: see Public Repository Posture):
