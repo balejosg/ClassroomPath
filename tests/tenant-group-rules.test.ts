@@ -23,6 +23,7 @@ function createHarness(overrides: Partial<TenantGroupRulesDependencies> = {}) {
         type: input.type,
         value: input.value,
         comment: input.comment ?? null,
+        enabled: true,
         createdAt: null,
         created: true,
       };
@@ -45,8 +46,21 @@ function createHarness(overrides: Partial<TenantGroupRulesDependencies> = {}) {
           type: 'whitelist',
           value: input.value ?? 'example.org',
           comment: input.comment ?? null,
+          enabled: true,
           createdAt: null,
         },
+      };
+    },
+    setGroupRuleEnabled: async (input) => {
+      calls.push({ name: 'setGroupRuleEnabled', payload: input });
+      return {
+        id: input.id,
+        groupId: input.groupId,
+        type: 'whitelist',
+        value: 'example.org',
+        comment: null,
+        enabled: input.enabled,
+        createdAt: null,
       };
     },
     ...overrides,
@@ -101,6 +115,7 @@ describe('TenantGroupRules', () => {
           value: input.value,
           comment: null,
           source: 'manual',
+          enabled: true,
           createdAt: null,
           created: false,
         };
@@ -148,6 +163,7 @@ describe('TenantGroupRules', () => {
             value: 'example.org',
             comment: input.comment ?? null,
             source: 'manual',
+            enabled: true,
             createdAt: null,
           },
         };
