@@ -53,6 +53,7 @@ runs:
         password: ${{ inputs.password }}
 
     - name: Publish multiarch image tag
+      id: create
       if: ${{ inputs.build-required == 'true' }}
       shell: bash
       run: |
@@ -60,11 +61,22 @@ runs:
 
         test -n "${{ inputs.amd64-digest }}"
         test -n "${{ inputs.arm64-digest }}"
+        command -v jq >/dev/null 2>&1
+
+        metadata_file="$(mktemp)"
+        trap 'rm -f "$metadata_file"' EXIT
 
         docker buildx imagetools create \
+          --metadata-file "$metadata_file" \
           --tag "${{ inputs.tag }}" \
           "${{ inputs.image-repo }}@${{ inputs.amd64-digest }}" \
           "${{ inputs.image-repo }}@${{ inputs.arm64-digest }}"
+
+        manifest_digest="$(jq -er '.["containerimage.digest"] // empty' "$metadata_file" 2>/dev/null || true)"
+        if [[ "$manifest_digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+          echo "Captured created manifest digest for ${{ inputs.tag }}: $manifest_digest"
+          echo "manifest_digest=$manifest_digest" >> "$GITHUB_OUTPUT"
+        fi
 
     - name: Publish manifest output
       id: publish
@@ -73,22 +85,30 @@ runs:
         set -euo pipefail
 
         if [ "${{ inputs.build-required }}" = 'true' ]; then
+          created_digest='${{ steps.create.outputs.manifest_digest }}'
+          inspect_ref="${{ inputs.tag }}"
+          if [[ "$created_digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            # Inspect by immutable digest instead of mutable tag so GHCR tag-cache
+            # propagation lag (which can exceed 3 minutes) cannot stall or fail publication.
+            inspect_ref="${{ inputs.image-repo }}@$created_digest"
+          fi
+
           manifest_digest=''
           for attempt in $(seq 1 36); do
-            if manifest_digest="$(docker buildx imagetools inspect "${{ inputs.tag }}" 2>/dev/null | awk '/^Digest:/ {print $2; exit}')" && [ -n "$manifest_digest" ]; then
-              echo "Resolved manifest digest for ${{ inputs.tag }} on attempt ${attempt}."
+            if manifest_digest="$(docker buildx imagetools inspect "$inspect_ref" 2>/dev/null | awk '/^Digest:/ {print $2; exit}')" && [ -n "$manifest_digest" ]; then
+              echo "Resolved manifest digest for $inspect_ref on attempt ${attempt}."
               break
             fi
 
             manifest_digest=''
-            echo "Waiting for manifest digest for ${{ inputs.tag }} (attempt ${attempt}/36)..." >&2
+            echo "Waiting for manifest digest for $inspect_ref (attempt ${attempt}/36)..." >&2
             if [ "$attempt" -lt 36 ]; then
               sleep 5
             fi
           done
 
           if [ -z "$manifest_digest" ]; then
-            echo "::error::Timed out waiting for manifest digest for ${{ inputs.tag }} after 36 attempts." >&2
+            echo "::error::Timed out waiting for manifest digest for $inspect_ref after 36 attempts." >&2
             exit 1
           fi
           image="${{ inputs.image-repo }}@$manifest_digest"
