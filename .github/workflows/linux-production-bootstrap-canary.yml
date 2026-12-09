@@ -85,10 +85,15 @@ jobs:
           fi
           diagnostic_mode="${{ inputs.diagnostic_mode || github.event.inputs.diagnostic_mode || 'false' }}"
           gate_id="${{ inputs.gate_id || github.event.inputs.gate_id || '' }}"
+          install_retry=0
+          if [ "$target_environment" = "staging" ]; then
+            install_retry=1
+          fi
           echo "target_environment=$target_environment" >> "$GITHUB_OUTPUT"
           echo "base_url=${base_url%/}" >> "$GITHUB_OUTPUT"
           echo "diagnostic_mode=$diagnostic_mode" >> "$GITHUB_OUTPUT"
           echo "gate_id=$gate_id" >> "$GITHUB_OUTPUT"
+          echo "install_retry=$install_retry" >> "$GITHUB_OUTPUT"
 
       - name: Install Linux Firefox canary dependencies
         shell: bash
@@ -336,6 +341,7 @@ jobs:
           LINUX_AJAX_AUTO_ALLOW_FIREFOX_EXTENSION_URL: ${{ steps.provision.outputs.public_firefox_xpi_url }}
           EXPECTED_EXTENSION_ID: ${{ steps.provision.outputs.extension_id }}
           LINUX_BOOTSTRAP_CANARY_INSTALLER_PATH: ${{ runner.temp }}/linux-production-bootstrap-canary/install-openpath.sh
+          LINUX_BOOTSTRAP_CANARY_RETRY_INSTALL: ${{ steps.inputs.outputs.install_retry }}
         run: |
           set -euo pipefail
           bash scripts/run-linux-bootstrap-ajax-canary-runtime.sh

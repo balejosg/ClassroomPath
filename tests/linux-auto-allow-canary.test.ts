@@ -22,7 +22,7 @@ const runtimeScriptPath = 'scripts/run-linux-bootstrap-ajax-canary-runtime.sh';
 
 function createLinuxCanaryRuntimeHarness(
   options: {
-    installer?: 'missing' | 'success' | 'failure';
+    installer?: 'missing' | 'success' | 'failure' | 'failure-once';
     nodeCanaryExitCode?: number;
     extensionDownload?: 'success' | 'failure';
   } = {}
@@ -64,7 +64,7 @@ function createLinuxCanaryRuntimeHarness(
     'timeout',
     `echo "timeout $*" >> "${callsPath}"; while [ "$#" -gt 0 ]; do case "$1" in --kill-after=*) shift ;; [0-9]*s|[0-9]*m) shift; break ;; *) break ;; esac; done; exec "$@"`
   );
-  shim('tee', `cat > "$1"`);
+  shim('tee', `if [ "$1" = "-a" ]; then shift; fi; cat >> "$1"`);
   shim(
     'node',
     `echo "node $* firefox-extension-path=\${LINUX_AJAX_AUTO_ALLOW_FIREFOX_EXTENSION_PATH:-}" >> "${nodeCallsPath}"; if [ "$1" = "-e" ]; then exec /usr/bin/node "$@"; fi; echo '{"ok":false,"failureBoundary":{"id":"node-rich","message":"rich artifact"}}' > production-linux-ajax-auto-allow-canary.json; exit ${options.nodeCanaryExitCode ?? 0}`
@@ -76,9 +76,22 @@ function createLinuxCanaryRuntimeHarness(
 
   if (options.installer !== 'missing') {
     const installerPath = join(workspace, 'install-openpath.sh');
+    const installerAttemptsPath = join(tempDir, 'installer-attempts');
     writeFileSync(
       installerPath,
-      `#!/usr/bin/env bash\necho installer-ran\nexit ${options.installer === 'failure' ? 27 : 0}\n`
+      [
+        '#!/usr/bin/env bash',
+        'echo installer-ran',
+        `attempts_file='${installerAttemptsPath}'`,
+        'attempts=0',
+        '[ -f "$attempts_file" ] && attempts=$(cat "$attempts_file")',
+        'attempts=$((attempts + 1))',
+        'echo "$attempts" > "$attempts_file"',
+        `if [ "${options.installer}" = "failure" ]; then exit 27; fi`,
+        `if [ "${options.installer}" = "failure-once" ] && [ "$attempts" -eq 1 ]; then exit 27; fi`,
+        'exit 0',
+        '',
+      ].join('\n')
     );
     chmodSync(installerPath, 0o755);
   }
@@ -367,6 +380,74 @@ describe('Linux AJAX auto-allow canary contracts', () => {
         ).boundarySource,
         'infrastructure'
       );
+      const installLog = readFileSync(join(harness.tempDir, 'linux-install-openpath.log'), 'utf8');
+      assert.match(installLog, /Linux enrollment attempt 1\/1/);
+      assert.doesNotMatch(installLog, /Linux enrollment attempt 2\/1/);
+      const calls = readFileSync(harness.callsPath, 'utf8');
+      assert.match(calls, /sudo dpkg --audit/);
+      assert.match(calls, /sudo tail -n 160 \/var\/log\/apt\/term\.log/);
+      assert.match(calls, /sudo dpkg-query/);
+      const artifact = JSON.parse(
+        readFileSync(join(harness.tempDir, 'production-linux-ajax-auto-allow-canary.json'), 'utf8')
+      );
+      assert.equal(artifact.installAttempts, 1);
+      assert.equal(artifact.retriedInstall, false);
+    } finally {
+      harness.cleanup();
+    }
+  });
+
+  test('Linux bootstrap runtime retries the installer once on staging and records diagnostics', () => {
+    const harness = createLinuxCanaryRuntimeHarness({ installer: 'failure-once' });
+    try {
+      const result = runProjectCommand('bash', [runtimeScriptPath], {
+        env: {
+          ...harness.env,
+          LINUX_BOOTSTRAP_CANARY_RETRY_INSTALL: '1',
+          LINUX_BOOTSTRAP_CANARY_INSTALL_RETRY_DELAY_SECONDS: '0',
+        },
+      });
+
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(readFileSync(harness.outputPath, 'utf8'), /canary_result=success/);
+      const installLog = readFileSync(join(harness.tempDir, 'linux-install-openpath.log'), 'utf8');
+      assert.match(installLog, /Linux enrollment attempt 1\/2/);
+      assert.match(installLog, /Linux install failure diagnostics \(attempt 1\)/);
+      assert.match(installLog, /Linux enrollment attempt 2\/2/);
+      const calls = readFileSync(harness.callsPath, 'utf8');
+      assert.match(calls, /sudo dpkg --audit/);
+      assert.match(calls, /sudo dpkg --configure -a/);
+      assert.match(calls, /sudo journalctl -u dnsmasq/);
+    } finally {
+      harness.cleanup();
+    }
+  });
+
+  test('Linux bootstrap runtime keeps a deterministic install failure red after the staging retry', () => {
+    const harness = createLinuxCanaryRuntimeHarness({ installer: 'failure' });
+    try {
+      const result = runProjectCommand('bash', [runtimeScriptPath], {
+        env: {
+          ...harness.env,
+          LINUX_BOOTSTRAP_CANARY_RETRY_INSTALL: '1',
+          LINUX_BOOTSTRAP_CANARY_INSTALL_RETRY_DELAY_SECONDS: '0',
+        },
+      });
+
+      assert.equal(result.status, 27);
+      const installLog = readFileSync(join(harness.tempDir, 'linux-install-openpath.log'), 'utf8');
+      assert.match(installLog, /Linux enrollment attempt 1\/2/);
+      assert.match(installLog, /Linux install failure diagnostics \(attempt 1\)/);
+      assert.match(installLog, /Linux enrollment attempt 2\/2/);
+      assert.match(installLog, /Linux install failure diagnostics \(attempt 2\)/);
+      const calls = readFileSync(harness.callsPath, 'utf8');
+      assert.match(calls, /sudo dpkg --configure -a/);
+      const artifact = JSON.parse(
+        readFileSync(join(harness.tempDir, 'production-linux-ajax-auto-allow-canary.json'), 'utf8')
+      );
+      assert.equal(artifact.installAttempts, 2);
+      assert.equal(artifact.retriedInstall, true);
+      assert.equal(artifact.boundarySource, 'infrastructure');
     } finally {
       harness.cleanup();
     }
@@ -763,6 +844,27 @@ describe('Linux AJAX auto-allow canary contracts', () => {
     assert.match(resetStep, /APT::Periodic::Unattended-Upgrade "0";/);
   });
 
+  test('Linux canary enables the installer retry only for staging', () => {
+    const workflow = readProjectText('.github/workflows/linux-production-bootstrap-canary.yml');
+    const inputsStep =
+      /name: Resolve canary inputs[\s\S]*?(?=\n      - name:)/.exec(workflow)?.[0] ?? '';
+    const ajaxStep =
+      /name: Verify Linux AJAX auto-allow canary[\s\S]*?(?=\n      - name: Summarize Linux AJAX auto-allow evidence)/.exec(
+        workflow
+      )?.[0] ?? '';
+
+    assert.match(
+      inputsStep,
+      /if \[ "\$target_environment" = "staging" \]; then\s+install_retry=1\s+fi/,
+      'the installer retry must be enabled only for the staging gate'
+    );
+    assert.match(
+      ajaxStep,
+      /LINUX_BOOTSTRAP_CANARY_RETRY_INSTALL: \$\{\{ steps\.inputs\.outputs\.install_retry \}\}/,
+      'the AJAX step must pass the staging-only retry decision to the runtime'
+    );
+  });
+
   test('Linux bootstrap canary restores runner connectivity before the AJAX step exits', () => {
     const workflow = readProjectText('.github/workflows/linux-production-bootstrap-canary.yml');
     const runtimeScript = readProjectText(runtimeScriptPath);
@@ -788,7 +890,7 @@ describe('Linux AJAX auto-allow canary contracts', () => {
     );
     assert.match(
       runtimeScript,
-      /trap restore_linux_bootstrap_canary_external_dns EXIT[\s\S]*sudo env OPENPATH_ALLOW_DEFERRED_FIREFOX_REGISTRATION=1 bash "\$installer_path" 2>&1 \| tee linux-install-openpath\.log[\s\S]*install_status="\$\{PIPESTATUS\[0\]\}"/,
+      /trap restore_linux_bootstrap_canary_external_dns EXIT[\s\S]*run_linux_bootstrap_install "\$installer_path" \|\| install_status=\$\?[\s\S]*write_install_failure_artifact "\$message" "\$LINUX_INSTALL_ATTEMPTS_USED"/,
       'runtime script must install OpenPath, preserve the installer log, and always restore runner DNS before exiting'
     );
     assert.match(
@@ -803,7 +905,7 @@ describe('Linux AJAX auto-allow canary contracts', () => {
     );
     assert.match(
       runtimeScript,
-      /FAILURE_MESSAGE="\$message" node -e/,
+      /FAILURE_MESSAGE="\$message" INSTALL_ATTEMPTS="\$attempts" node -e/,
       'installer failure artifact should be written without an indentation-sensitive heredoc'
     );
     assert.match(

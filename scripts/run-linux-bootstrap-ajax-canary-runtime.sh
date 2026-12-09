@@ -12,8 +12,80 @@ write_github_output() {
 
 write_install_failure_artifact() {
   local message="$1"
+  local attempts="${2:-1}"
 
-  FAILURE_MESSAGE="$message" node -e 'const fs = require("node:fs"); const message = process.env.FAILURE_MESSAGE; fs.writeFileSync("production-linux-ajax-auto-allow-canary.json", JSON.stringify({ success: false, boundarySource: "infrastructure", error: message, failureBoundary: { id: "linux-install-openpath", message }, diagnosticPhases: [{ id: "linux-install-openpath", status: "failed", message, evidence: { artifactWritten: true } }], artifactWritten: true }, null, 2));'
+  FAILURE_MESSAGE="$message" INSTALL_ATTEMPTS="$attempts" node -e 'const fs = require("node:fs"); const message = process.env.FAILURE_MESSAGE; const attempts = Number(process.env.INSTALL_ATTEMPTS); fs.writeFileSync("production-linux-ajax-auto-allow-canary.json", JSON.stringify({ success: false, boundarySource: "infrastructure", error: message, failureBoundary: { id: "linux-install-openpath", message }, installAttempts: attempts, retriedInstall: attempts > 1, diagnosticPhases: [{ id: "linux-install-openpath", status: "failed", message, evidence: { artifactWritten: true, installAttempts: attempts } }], artifactWritten: true }, null, 2));'
+}
+
+capture_linux_install_failure_diagnostics() {
+  local attempt="$1"
+  local target="${2:-linux-install-openpath.log}"
+
+  # Keep this inside the artifact bundle: the previous canary only preserved
+  # "E: Sub-process /usr/bin/dpkg returned an error code (1)" and could not
+  # classify the failure. Every command is best-effort so diagnostics never
+  # replace the real installer status.
+  {
+    echo
+    echo "===== Linux install failure diagnostics (attempt ${attempt}) ====="
+    echo "--- dpkg --audit ---"
+    sudo dpkg --audit 2>&1 || true
+    echo "--- /var/log/dpkg.log (tail) ---"
+    sudo tail -n 120 /var/log/dpkg.log 2>&1 || true
+    echo "--- /var/log/apt/term.log (tail) ---"
+    sudo tail -n 160 /var/log/apt/term.log 2>&1 || true
+    echo "--- /var/log/apt/history.log (tail) ---"
+    sudo tail -n 40 /var/log/apt/history.log 2>&1 || true
+    echo "--- /var/log/openpath.log (tail) ---"
+    sudo tail -n 80 /var/log/openpath.log 2>&1 || true
+    echo "--- systemctl status ---"
+    sudo systemctl status dnsmasq openpath-dnsmasq.service openpath-dnsmasq.timer openpath-sse-listener.service openpath-runtime-dependency-apply.service --no-pager 2>&1 || true
+    echo "--- journalctl ---"
+    sudo journalctl -u dnsmasq -u openpath-dnsmasq.service -u openpath-runtime-dependency-apply.service --no-pager -n 120 2>&1 || true
+    echo "--- openpath-dnsmasq package state ---"
+    sudo dpkg-query -W -f='${Package} ${Version} ${Status}\n' openpath-dnsmasq 2>&1 || true
+  } | tee -a "$target"
+}
+
+linux_install_retry_enabled() {
+  [ "${LINUX_BOOTSTRAP_CANARY_RETRY_INSTALL:-0}" = "1" ]
+}
+
+run_linux_bootstrap_install() {
+  local installer_path="$1"
+  local max_attempts=1
+  local attempt=1
+  local status=0
+
+  if linux_install_retry_enabled; then
+    max_attempts=2
+  fi
+
+  while [ "$attempt" -le "$max_attempts" ]; do
+    echo "===== Linux enrollment attempt ${attempt}/${max_attempts} =====" | tee -a linux-install-openpath.log
+    set +e
+    sudo env OPENPATH_ALLOW_DEFERRED_FIREFOX_REGISTRATION=1 bash "$installer_path" 2>&1 | tee -a linux-install-openpath.log
+    status="${PIPESTATUS[0]}"
+    set -e
+
+    if [ "$status" -eq 0 ]; then
+      LINUX_INSTALL_ATTEMPTS_USED="$attempt"
+      return 0
+    fi
+
+    capture_linux_install_failure_diagnostics "$attempt"
+
+    if [ "$attempt" -lt "$max_attempts" ]; then
+      echo "Linux enrollment attempt ${attempt}/${max_attempts} failed with status ${status}; retrying once after diagnostics" | tee -a linux-install-openpath.log
+      timeout --kill-after=10s 120s sudo dpkg --configure -a 2>&1 | tee -a linux-install-openpath.log || true
+      sleep "${LINUX_BOOTSTRAP_CANARY_INSTALL_RETRY_DELAY_SECONDS:-10}"
+    fi
+
+    attempt=$((attempt + 1))
+  done
+
+  LINUX_INSTALL_ATTEMPTS_USED="$max_attempts"
+  return "$status"
 }
 
 write_runtime_failure_artifact() {
@@ -162,7 +234,7 @@ main() {
     write_github_output canary_result failure
     write_github_output failure_boundary_id linux-install-openpath
     write_github_output failure_boundary_message "$message"
-    write_install_failure_artifact "$message"
+    write_install_failure_artifact "$message" 0
     exit 1
   fi
 
@@ -176,17 +248,16 @@ main() {
     exit 1
   fi
 
-  set +e
-  sudo env OPENPATH_ALLOW_DEFERRED_FIREFOX_REGISTRATION=1 bash "$installer_path" 2>&1 | tee linux-install-openpath.log
-  local install_status="${PIPESTATUS[0]}"
-  set -e
+  local install_status=0
+  LINUX_INSTALL_ATTEMPTS_USED=0
+  run_linux_bootstrap_install "$installer_path" || install_status=$?
 
   if [ "$install_status" -ne 0 ]; then
     local message='Linux enrollment script failed before the AJAX auto-allow canary could run.'
     write_github_output canary_result failure
     write_github_output failure_boundary_id linux-install-openpath
     write_github_output failure_boundary_message "$message"
-    write_install_failure_artifact "$message"
+    write_install_failure_artifact "$message" "$LINUX_INSTALL_ATTEMPTS_USED"
     exit "$install_status"
   fi
 
