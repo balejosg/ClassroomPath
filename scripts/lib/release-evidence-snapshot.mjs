@@ -729,12 +729,24 @@ export function readReleaseTimingEvidence(env) {
 }
 
 export function deriveReleaseOutcome({ deployResult, smokeResult, rollbackResult }) {
-  if (smokeResult === 'success') {
-    return 'released';
+  if (rollbackResult === 'failure') {
+    return 'rollback_failed';
   }
 
   if (rollbackResult === 'success') {
-    return 'rolled_back_after_failed_smoke';
+    if (deployResult === 'failure') {
+      return 'rolled_back_after_failed_deploy';
+    }
+
+    if (smokeResult === 'failure') {
+      return 'rolled_back_after_failed_smoke';
+    }
+
+    return 'rolled_back_after_failed_canary';
+  }
+
+  if (smokeResult === 'success') {
+    return 'released';
   }
 
   if (deployResult === 'failure') {

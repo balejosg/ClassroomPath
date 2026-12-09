@@ -341,6 +341,28 @@ describe('release evidence rendering', () => {
     });
   });
 
+  test('deriveReleaseOutcome lets the rollback result win over a passing smoke', () => {
+    const rows: Array<[string | null, string | null, string | null, string]> = [
+      ['success', 'success', 'success', 'rolled_back_after_failed_canary'],
+      ['failure', 'skipped', 'success', 'rolled_back_after_failed_deploy'],
+      ['success', 'failure', 'success', 'rolled_back_after_failed_smoke'],
+      ['success', 'success', 'failure', 'rollback_failed'],
+      ['failure', 'skipped', 'failure', 'rollback_failed'],
+      ['success', 'success', 'skipped', 'released'],
+      ['success', 'failure', 'skipped', 'deployed_without_passing_smoke'],
+      ['failure', 'skipped', 'skipped', 'deployment_failed'],
+      [null, null, null, 'blocked_before_deploy'],
+    ];
+
+    for (const [deployResult, smokeResult, rollbackResult, expected] of rows) {
+      assert.equal(
+        deriveReleaseOutcome({ deployResult, smokeResult, rollbackResult }),
+        expected,
+        `deploy=${deployResult} smoke=${smokeResult} rollback=${rollbackResult}`
+      );
+    }
+  });
+
   test('builds release timing evidence through the named timing policy', () => {
     const timing = buildReleaseTimingEvidence({
       totals: { wallSeconds: 505 },
