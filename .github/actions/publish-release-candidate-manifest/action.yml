@@ -72,10 +72,15 @@ runs:
           "${{ inputs.image-repo }}@${{ inputs.amd64-digest }}" \
           "${{ inputs.image-repo }}@${{ inputs.arm64-digest }}"
 
-        manifest_digest="$(jq -er '.["containerimage.digest"] // empty' "$metadata_file" 2>/dev/null || true)"
+        manifest_digest="$(
+          jq -er '(.["containerimage.descriptor"] | objects | .digest) // .["containerimage.digest"] // empty' "$metadata_file" 2>/dev/null || true
+        )"
         if [[ "$manifest_digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
           echo "Captured created manifest digest for ${{ inputs.tag }}: $manifest_digest"
           echo "manifest_digest=$manifest_digest" >> "$GITHUB_OUTPUT"
+        else
+          metadata_keys="$(jq -c 'keys' "$metadata_file" 2>/dev/null || echo 'unreadable')"
+          echo "::warning::Could not extract created manifest digest from imagetools metadata (keys=$metadata_keys); falling back to tag inspection for ${{ inputs.tag }}." >&2
         fi
 
     - name: Publish manifest output

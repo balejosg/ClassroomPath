@@ -206,6 +206,7 @@ describe('Release candidate workflow contracts', () => {
     assert.ok(
       publishManifestActionText.includes('docker buildx imagetools create') &&
         publishManifestActionText.includes('--metadata-file') &&
+        publishManifestActionText.includes('containerimage.descriptor') &&
         publishManifestActionText.includes('containerimage.digest') &&
         publishManifestActionText.includes('docker buildx imagetools inspect') &&
         publishManifestActionText.includes('seq 1 36') &&
