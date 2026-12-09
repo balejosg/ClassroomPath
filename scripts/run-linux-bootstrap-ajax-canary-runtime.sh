@@ -108,7 +108,7 @@ restore_linux_bootstrap_canary_external_dns() {
     sudo sysctl -w "net.ipv4.ip_unprivileged_port_start=$original_unprivileged_port_start" || true
   fi
 
-  timeout --kill-after=5s 20s sudo systemctl stop openpath-sse-listener.service openpath-update.timer openpath-update.service dnsmasq || true
+  timeout --kill-after=5s 20s sudo systemctl stop openpath-sse-listener.service openpath-dnsmasq.timer openpath-dnsmasq.service dnsmasq || true
   timeout --kill-after=5s 20s sudo systemctl reset-failed dnsmasq || true
 
   if [ -x /usr/local/lib/openpath/uninstall.sh ]; then

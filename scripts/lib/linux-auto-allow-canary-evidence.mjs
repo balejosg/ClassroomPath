@@ -186,7 +186,7 @@ export const LINUX_AUTO_ALLOW_FAILURE_BOUNDARIES = Object.freeze({
   'explicit-whitelist-apply': {
     message: 'Explicit Linux rules were missing from remote or local whitelist state.',
     recommendedNextAction:
-      'Inspect canary provisioning seed rules, openpath-update.service, openpath-sse-listener.service, and /var/lib/openpath/whitelist.txt.',
+      'Inspect canary provisioning seed rules, openpath-dnsmasq.service, openpath-sse-listener.service, and /var/lib/openpath/whitelist.txt.',
   },
   'explicit-probe-traffic': {
     message: 'Explicitly whitelisted Linux browser probes still did not reach the canary server.',

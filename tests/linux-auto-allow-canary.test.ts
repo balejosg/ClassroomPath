@@ -740,7 +740,7 @@ describe('Linux AJAX auto-allow canary contracts', () => {
     );
     assert.match(
       workflow,
-      /name: Cleanup Linux canary runtime[\s\S]*if: \$\{\{ always\(\) \}\}[\s\S]*timeout-minutes: 2[\s\S]*timeout --kill-after=5s 20s sudo systemctl stop openpath-sse-listener\.service openpath-update\.timer openpath-update\.service dnsmasq[\s\S]*timeout --kill-after=5s 20s pkill -TERM -f 'firefox|geckodriver|linux-ajax-auto-allow-canary\.mjs'/
+      /name: Cleanup Linux canary runtime[\s\S]*if: \$\{\{ always\(\) \}\}[\s\S]*timeout-minutes: 2[\s\S]*timeout --kill-after=5s 20s sudo systemctl stop openpath-sse-listener\.service openpath-dnsmasq\.timer openpath-dnsmasq\.service dnsmasq[\s\S]*timeout --kill-after=5s 20s pkill -TERM -f 'firefox|geckodriver|linux-ajax-auto-allow-canary\.mjs'/
     );
     assert.match(
       workflow,
@@ -813,7 +813,7 @@ describe('Linux AJAX auto-allow canary contracts', () => {
     );
     assert.match(
       runtimeScript,
-      /sudo systemctl stop openpath-sse-listener\.service openpath-update\.timer openpath-update\.service dnsmasq[\s\S]*sudo systemctl reset-failed dnsmasq[\s\S]*sudo apt-get purge -y openpath-dnsmasq[\s\S]*\/etc\/systemd\/system\/dnsmasq\.service\.d\/openpath-override\.conf[\s\S]*\/etc\/dnsmasq\.d\/openpath\.conf[\s\S]*raw\.githubusercontent\.com/,
+      /sudo systemctl stop openpath-sse-listener\.service openpath-dnsmasq\.timer openpath-dnsmasq\.service dnsmasq[\s\S]*sudo systemctl reset-failed dnsmasq[\s\S]*sudo apt-get purge -y openpath-dnsmasq[\s\S]*\/etc\/systemd\/system\/dnsmasq\.service\.d\/openpath-override\.conf[\s\S]*\/etc\/dnsmasq\.d\/openpath\.conf[\s\S]*raw\.githubusercontent\.com/,
       'AJAX step restoration should remove OpenPath DNS state and verify external GitHub DNS'
     );
     assert.match(
@@ -1075,11 +1075,11 @@ describe('Linux AJAX auto-allow canary contracts', () => {
     assert.match(canaryScript, /collectLinuxFailureDebugSnapshot/);
     assert.match(
       canaryScript,
-      /systemctl status openpath-sse-listener\.service openpath-update\.service/
+      /systemctl status openpath-sse-listener\.service openpath-dnsmasq\.timer openpath-dnsmasq\.service/
     );
     assert.match(
       canaryScript,
-      /journalctl -u openpath-sse-listener\.service -u openpath-update\.service/
+      /journalctl -u openpath-sse-listener\.service -u openpath-dnsmasq\.service/
     );
     assert.match(
       canaryScript,

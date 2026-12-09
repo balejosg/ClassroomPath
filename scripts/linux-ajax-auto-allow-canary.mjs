@@ -473,9 +473,9 @@ async function collectBrowserNavigationDiagnostics(driver) {
 
 async function collectLinuxFailureDebugSnapshot() {
   const systemctlCommand =
-    'systemctl status openpath-sse-listener.service openpath-update.service --no-pager';
+    'systemctl status openpath-sse-listener.service openpath-dnsmasq.timer openpath-dnsmasq.service --no-pager';
   const journalctlCommand =
-    'journalctl -u openpath-sse-listener.service -u openpath-update.service --no-pager -n 120';
+    'journalctl -u openpath-sse-listener.service -u openpath-dnsmasq.service --no-pager -n 120';
   const runtimeDependencyApplyStatusCommand =
     'systemctl status openpath-runtime-dependency-apply.path openpath-runtime-dependency-apply.service --no-pager';
   const runtimeDependencyApplyJournalCommand =
@@ -511,14 +511,15 @@ async function collectLinuxFailureDebugSnapshot() {
     runDiagnosticCommand('systemctl', [
       'status',
       'openpath-sse-listener.service',
-      'openpath-update.service',
+      'openpath-dnsmasq.timer',
+      'openpath-dnsmasq.service',
       '--no-pager',
     ]),
     runDiagnosticCommand('journalctl', [
       '-u',
       'openpath-sse-listener.service',
       '-u',
-      'openpath-update.service',
+      'openpath-dnsmasq.service',
       '--no-pager',
       '-n',
       '120',

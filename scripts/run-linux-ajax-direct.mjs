@@ -270,8 +270,8 @@ function main() {
       'systemctl',
       'stop',
       'openpath-sse-listener.service',
-      'openpath-update.timer',
-      'openpath-update.service',
+      'openpath-dnsmasq.timer',
+      'openpath-dnsmasq.service',
       'dnsmasq',
     ],
     { allowFailure: true, logDir: artifactDir, logName: 'reset-stop-services' }
