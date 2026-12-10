@@ -12,6 +12,10 @@ on:
         description: Nightly run (files failure issues like the old scheduled run)
         type: boolean
         default: false
+      force_advance:
+        description: Force advancing staging even when an active Windows canary is soaking or ready to promote
+        type: boolean
+        default: false
 
 permissions:
   actions: write
@@ -48,6 +52,9 @@ jobs:
       release_candidate_run_id: ${{ steps.release-candidate.outputs.run_id }}
       staging_url: ${{ steps.nightly-staging.outputs.staging_url }}
       windows_firefox_high_risk: ${{ steps.nightly-staging.outputs.windows_firefox_high_risk }}
+      staging_deployed: ${{ steps.canary-slot.outputs.allow_staging_advance }}
+      should_publish_canary: ${{ steps.canary-slot.outputs.should_publish_canary }}
+      target_openpath_sha: ${{ steps.canary-slot.outputs.target_openpath_sha }}
 
     steps:
       - name: Reset OpenPath submodule checkout
@@ -127,8 +134,94 @@ jobs:
           echo "STAGING_SSH_KEY=$RUNNER_TEMP/classroompath-ssh/staging" >> "$GITHUB_ENV"
           echo "DEPLOY_SSH_KEY=$RUNNER_TEMP/classroompath-ssh/production" >> "$GITHUB_ENV"
 
+      - name: Evaluate Windows canary slot policy
+        id: canary-slot
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OPENPATH_API_URL: ${{ vars.OPENPATH_API_URL || vars.CLASSROOMPATH_PRODUCTION_PUBLIC_URL || vars.PRODUCTION_PUBLIC_URL }}
+          OPENPATH_AGENT_RELEASE_TOKEN: ${{ secrets.OPENPATH_AGENT_RELEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          target_openpath_sha="$(git rev-parse HEAD:upstream/openpath)"
+          echo "target_openpath_sha=$target_openpath_sha" >> "$GITHUB_OUTPUT"
+
+          if [ "${{ inputs.nightly }}" != "true" ] || [ -z "${OPENPATH_API_URL:-}" ] || [ -z "${OPENPATH_AGENT_RELEASE_TOKEN:-}" ]; then
+            echo "action=noop-not-required" >> "$GITHUB_OUTPUT"
+            echo "allow_staging_advance=true" >> "$GITHUB_OUTPUT"
+            echo "should_retire_canary=false" >> "$GITHUB_OUTPUT"
+            echo "should_publish_canary=false" >> "$GITHUB_OUTPUT"
+            echo "stale=false" >> "$GITHUB_OUTPUT"
+            echo "reason=canary slot policy skipped (non-nightly or token not configured)" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          paused_flag=()
+          pause_issue_url="$(
+            gh issue list \
+              --state open \
+              --search "Canary soak failed — automatic canary publication paused in:title" \
+              --json url \
+              --jq '.[0].url // ""'
+          )"
+          if [ -n "$pause_issue_url" ]; then
+            paused_flag+=(--paused-by-failure)
+          fi
+
+          force_flag=()
+          if [ "${{ inputs.force_advance }}" = "true" ]; then
+            force_flag+=(--force-advance)
+          fi
+
+          changed_files_tmp="$(mktemp)"
+          git -C upstream/openpath diff --name-only HEAD~1..HEAD > "$changed_files_tmp" 2>/dev/null || true
+
+          policy_outputs="$RUNNER_TEMP/canary-slot-policy.outputs"
+          node scripts/canary-slot-policy.mjs evaluate \
+            --target-openpath-sha "$target_openpath_sha" \
+            --production-openpath-sha "" \
+            --changed-files "$changed_files_tmp" \
+            "${paused_flag[@]}" \
+            "${force_flag[@]}" > "$policy_outputs"
+          cat "$policy_outputs" >> "$GITHUB_OUTPUT"
+
+          action="$(awk -F= '$1=="action"{print $2; exit}' "$policy_outputs")"
+          allow_staging_advance="$(awk -F= '$1=="allow_staging_advance"{print $2; exit}' "$policy_outputs")"
+          should_retire_canary="$(awk -F= '$1=="should_retire_canary"{print $2; exit}' "$policy_outputs")"
+          active_canary_build="$(awk -F= '$1=="active_canary_build"{print $2; exit}' "$policy_outputs")"
+          reason="$(awk -F= '$1=="reason"{sub(/^reason=/,""); print; exit}' "$policy_outputs")"
+
+          if [ "$should_retire_canary" = "true" ] && [ -n "$active_canary_build" ]; then
+            node scripts/canary-slot-policy.mjs retire --build "$active_canary_build"
+          fi
+
+          if [ "$action" = "retire-and-halt-failed" ]; then
+            issue_body="$(mktemp)"
+            printf '## Canary soak failed\n\n%s\n\nAutomatic canary publication is now paused. Diagnose the failure, dispatch `publish-windows-canary.yml` manually when ready, and close this issue to resume automatic publication.\n' "$reason" > "$issue_body"
+            if [ -n "$pause_issue_url" ]; then
+              gh issue comment "$pause_issue_url" --body-file "$issue_body"
+            else
+              gh issue create \
+                --title "Canary soak failed — automatic canary publication paused" \
+                --body-file "$issue_body"
+            fi
+          fi
+
+          if [ "$allow_staging_advance" != "true" ]; then
+            {
+              echo "## Nightly Staging Candidate (Held)"
+              echo
+              echo "- **Policy action:** \`$action\`"
+              echo "- **Reason:** $reason"
+              echo "- **Queued OpenPath SHA:** \`$target_openpath_sha\`"
+              echo
+              echo "Staging and canary were kept aligned; re-run with \`force_advance=true\` to override."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Resolve release-candidate bundle
         id: release-candidate
+        if: steps.canary-slot.outputs.allow_staging_advance == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -155,6 +248,7 @@ jobs:
 
       - name: Deploy staging
         id: deploy-staging
+        if: steps.canary-slot.outputs.allow_staging_advance == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -225,6 +319,7 @@ jobs:
 
       - name: Resolve nightly staging outputs
         id: nightly-staging
+        if: steps.canary-slot.outputs.allow_staging_advance == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -235,7 +330,7 @@ jobs:
   windows-staging-bootstrap-canary:
     name: Windows Staging Bootstrap Canary
     needs: deploy-current-main-to-staging
-    if: needs.deploy-current-main-to-staging.outputs.windows_firefox_high_risk == 'true'
+    if: needs.deploy-current-main-to-staging.outputs.staging_deployed == 'true' && needs.deploy-current-main-to-staging.outputs.windows_firefox_high_risk == 'true'
     uses: ./.github/workflows/windows-production-bootstrap-canary.yml
     with:
       target_environment: staging
@@ -283,6 +378,23 @@ jobs:
           STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_MESSAGE: ${{ needs.windows-staging-bootstrap-canary.outputs.failure_boundary_message || 'Windows staging bootstrap canary completed successfully.' }}
         run: bash scripts/persist-staging-windows-bootstrap-canary.sh
 
+      - name: Dispatch Windows canary publication when slot is free
+        if: needs.deploy-current-main-to-staging.outputs.should_publish_canary == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.CLASSROOMPATH_SYNC_TOKEN }}
+          TARGET_OPENPATH_SHA: ${{ needs.deploy-current-main-to-staging.outputs.target_openpath_sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ] || [ -z "${TARGET_OPENPATH_SHA:-}" ]; then
+            echo "Skipping automatic publish-windows-canary dispatch (CLASSROOMPATH_SYNC_TOKEN or SHA missing)"
+            exit 0
+          fi
+          gh workflow run publish-windows-canary.yml \
+            --repo balejosg/openpath \
+            -f sha="$TARGET_OPENPATH_SHA" \
+            -f replace_active=false
+
   verify-production-promotion-readiness:
     name: Verify production promotion readiness
     runs-on: [self-hosted, Linux, X64, proxmox, classroompath]
@@ -295,7 +407,7 @@ jobs:
         windows-staging-bootstrap-canary,
         persist-windows-staging-bootstrap-canary,
       ]
-    if: always() && needs.deploy-current-main-to-staging.result == 'success' && (needs.persist-windows-staging-bootstrap-canary.result == 'success' || needs.persist-windows-staging-bootstrap-canary.result == 'skipped')
+    if: always() && needs.deploy-current-main-to-staging.result == 'success' && needs.deploy-current-main-to-staging.outputs.staging_deployed == 'true' && (needs.persist-windows-staging-bootstrap-canary.result == 'success' || needs.persist-windows-staging-bootstrap-canary.result == 'skipped')
 
     steps:
       - name: Reset OpenPath submodule checkout
