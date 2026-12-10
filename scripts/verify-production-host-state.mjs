@@ -6,13 +6,15 @@
  * green after rollback-production already reverted the host. The only authority is
  * the host's release-state directory.
  *
- * Invoked by: release-promote.mjs step `verify-production-host-state`.
+ * Invoked by: release-promote.mjs step `verify-production-host-state`, and by the
+ * `verify-production-host-state` job in deploy.yml after reading the state files over SSH.
  * Usage: node scripts/verify-production-host-state.mjs --tag vX.Y.Z [--app-sha SHA] [--openpath-sha SHA]
+ *        node scripts/verify-production-host-state.mjs --current-images-file <path> --deployment-phase-file <path> --app-sha <sha> --openpath-sha <sha>
  */
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
@@ -109,11 +111,69 @@ export function createSshRemoteFileReader({ env, run = execFileAsync }) {
 }
 
 function parseArgs(argv) {
+  /** @type {Record<string, string | undefined>} */
   const args = {};
   for (let i = 0; i < argv.length; i += 2) {
     args[argv[i].replace(/^--/, '')] = argv[i + 1];
   }
   return args;
+}
+
+function isFileMode(args) {
+  return args['current-images-file'] !== undefined || args['deployment-phase-file'] !== undefined;
+}
+
+function readLocalStateFile(filePath) {
+  const fileName = basename(filePath);
+  try {
+    return readFileSync(filePath, 'utf8');
+  } catch (error) {
+    if (error && error.code === 'ENOENT') {
+      throw new Error(`Production host state file is missing: ${fileName}`);
+    }
+    throw new Error(`Production host state file could not be read: ${fileName}`);
+  }
+}
+
+/**
+ * CLI mode used by the deploy workflow after it reads the state files over SSH.
+ * It deliberately prints only file base names, never the server-side path.
+ *
+ * @param {Record<string, string | undefined>} args
+ */
+function verifyLocalStateFiles(args) {
+  const currentImagesFile = args['current-images-file'];
+  const deploymentPhaseFile = args['deployment-phase-file'];
+  const appSha = args['app-sha'];
+  const openpathSha = args['openpath-sha'];
+  const missing = [
+    ['--current-images-file', currentImagesFile],
+    ['--deployment-phase-file', deploymentPhaseFile],
+    ['--app-sha', appSha],
+    ['--openpath-sha', openpathSha],
+  ]
+    .filter(([, value]) => !value)
+    .map(([flag]) => flag);
+  if (missing.length > 0) {
+    throw new Error(
+      `Usage: verify-production-host-state.mjs --current-images-file <path> --deployment-phase-file <path> --app-sha <sha> --openpath-sha <sha> (missing ${missing.join(', ')})`
+    );
+  }
+  const currentImagesText = readLocalStateFile(String(currentImagesFile));
+  const deploymentPhaseText = readLocalStateFile(String(deploymentPhaseFile));
+  const result = evaluateProductionHostState({
+    currentImagesText,
+    deploymentPhaseText,
+    expected: { appSha: String(appSha), openpathSha: String(openpathSha) },
+  });
+  if (!result.ok) {
+    throw new Error(
+      `Production host state does not match the release (production may have been rolled back):\n${result.failures.join(
+        '\n'
+      )}`
+    );
+  }
+  return result;
 }
 
 async function git(...args) {
@@ -123,6 +183,9 @@ async function git(...args) {
 
 export async function main(argv = process.argv.slice(2), env = process.env, deps = {}) {
   const args = parseArgs(argv);
+  if (isFileMode(args)) {
+    return verifyLocalStateFiles(args);
+  }
   if (!args.tag) {
     throw new Error('Usage: verify-production-host-state.mjs --tag <vX.Y.Z>');
   }
