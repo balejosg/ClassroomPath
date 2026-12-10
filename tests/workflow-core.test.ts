@@ -859,8 +859,8 @@ describe('Workflow core contracts', () => {
     assert.equal(workflow.on?.workflow_dispatch?.inputs?.force_alert?.type, 'boolean');
     assert.deepEqual(workflow.permissions, { actions: 'read' });
 
-    assert.match(workflowText, /secrets\.NIGHTLY_WATCHDOG_TELEGRAM_BOT_TOKEN/u);
-    assert.match(workflowText, /secrets\.NIGHTLY_WATCHDOG_TELEGRAM_CHAT_ID/u);
+    assert.match(workflowText, /secrets\.TELEGRAM_BOT_TOKEN/u);
+    assert.match(workflowText, /secrets\.TELEGRAM_CHAT_ID/u);
     assert.match(workflowText, /scripts\/nightly-watchdog\.mjs/u);
   });
 

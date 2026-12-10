@@ -103,8 +103,8 @@ describe('Nightly watchdog', () => {
     let fetchCalls = 0;
     const result = await runNightlyWatchdog({
       env: {
-        NIGHTLY_WATCHDOG_TELEGRAM_BOT_TOKEN: '123:secret-token',
-        NIGHTLY_WATCHDOG_TELEGRAM_CHAT_ID: '12345',
+        TELEGRAM_BOT_TOKEN: '123:secret-token',
+        TELEGRAM_CHAT_ID: '12345',
       },
       now: NOW,
       maxAgeHours: MAX_AGE_HOURS,
@@ -129,8 +129,8 @@ describe('Nightly watchdog', () => {
     const logs: string[] = [];
     const result = await runNightlyWatchdog({
       env: {
-        NIGHTLY_WATCHDOG_TELEGRAM_BOT_TOKEN: '123:secret-token',
-        NIGHTLY_WATCHDOG_TELEGRAM_CHAT_ID: '12345',
+        TELEGRAM_BOT_TOKEN: '123:secret-token',
+        TELEGRAM_CHAT_ID: '12345',
       },
       now: NOW,
       maxAgeHours: MAX_AGE_HOURS,
@@ -149,9 +149,9 @@ describe('Nightly watchdog', () => {
     assert.equal(result.sent, true);
     assert.equal(capturedUrl, 'https://api.telegram.org/bot123:secret-token/sendMessage');
 
-    const body = JSON.parse(capturedBody) as Record<string, unknown>;
-    assert.equal(body.chat_id, '12345');
-    assert.match(String(body.text), /26 h/u);
+    const body = new URLSearchParams(capturedBody);
+    assert.equal(body.get('chat_id'), '12345');
+    assert.match(String(body.get('text')), /26 h/u);
     assert.doesNotMatch(logs.join('\n'), /secret-token/u);
   });
 
@@ -159,8 +159,8 @@ describe('Nightly watchdog', () => {
     const logs: string[] = [];
     const result = await runNightlyWatchdog({
       env: {
-        NIGHTLY_WATCHDOG_TELEGRAM_BOT_TOKEN: '123:secret-token',
-        NIGHTLY_WATCHDOG_TELEGRAM_CHAT_ID: '12345',
+        TELEGRAM_BOT_TOKEN: '123:secret-token',
+        TELEGRAM_CHAT_ID: '12345',
       },
       now: NOW,
       maxAgeHours: MAX_AGE_HOURS,
@@ -176,10 +176,60 @@ describe('Nightly watchdog', () => {
     assert.doesNotMatch(logs.join('\n'), /secret-token/u);
   });
 
-  test('missing secret fails before sending', async () => {
+  test('transport errors fail without printing the token', async () => {
+    const logs: string[] = [];
+    const result = await runNightlyWatchdog({
+      env: {
+        TELEGRAM_BOT_TOKEN: '123:secret-token',
+        TELEGRAM_CHAT_ID: '12345',
+      },
+      now: NOW,
+      maxAgeHours: MAX_AGE_HOURS,
+      listRuns: async () => [run({ created_at: '2026-12-09T06:30:00Z' })],
+      fetchImpl: (async () => {
+        throw new Error('request failed for https://api.telegram.org/bot123:secret-token');
+      }) as unknown as typeof fetch,
+      summaryPath: '',
+      log: (message: string) => logs.push(message),
+    });
+
+    assert.equal(result.exitCode, 1);
+    assert.equal(result.sent, false);
+    assert.match(String(result.error), /network error/u);
+    assert.doesNotMatch(logs.join('\n'), /secret-token/u);
+    assert.doesNotMatch(String(result.error), /secret-token/u);
+  });
+
+  test('uses the existing TELEGRAM_API_BASE override', async () => {
+    let capturedUrl = '';
+    const result = await runNightlyWatchdog({
+      env: {
+        TELEGRAM_BOT_TOKEN: '123:secret-token',
+        TELEGRAM_CHAT_ID: '12345',
+        TELEGRAM_API_BASE: 'https://telegram.example.invalid/',
+      },
+      now: NOW,
+      maxAgeHours: MAX_AGE_HOURS,
+      listRuns: async () => [run({ created_at: '2026-12-09T06:30:00Z' })],
+      fetchImpl: (async (url: RequestInfo | URL) => {
+        capturedUrl = String(url);
+        return { ok: true, status: 200 };
+      }) as unknown as typeof fetch,
+      summaryPath: '',
+      log: () => {},
+    });
+
+    assert.equal(result.exitCode, 0);
+    assert.equal(capturedUrl, 'https://telegram.example.invalid/bot123:secret-token/sendMessage');
+  });
+
+  test('control characters in a Telegram secret fail without printing the value', async () => {
     let fetchCalls = 0;
     const result = await runNightlyWatchdog({
-      env: { NIGHTLY_WATCHDOG_TELEGRAM_CHAT_ID: '12345' },
+      env: {
+        TELEGRAM_BOT_TOKEN: '123:SECRET\rX',
+        TELEGRAM_CHAT_ID: '12345',
+      },
       now: NOW,
       maxAgeHours: MAX_AGE_HOURS,
       listRuns: async () => [],
@@ -192,7 +242,28 @@ describe('Nightly watchdog', () => {
     });
 
     assert.equal(result.exitCode, 1);
-    assert.match(String(result.error), /NIGHTLY_WATCHDOG_TELEGRAM_BOT_TOKEN/u);
+    assert.match(String(result.error), /TELEGRAM_BOT_TOKEN/u);
+    assert.doesNotMatch(String(result.error), /SECRET/u);
+    assert.equal(fetchCalls, 0);
+  });
+
+  test('missing secret fails before sending', async () => {
+    let fetchCalls = 0;
+    const result = await runNightlyWatchdog({
+      env: { TELEGRAM_CHAT_ID: '12345' },
+      now: NOW,
+      maxAgeHours: MAX_AGE_HOURS,
+      listRuns: async () => [],
+      fetchImpl: (async () => {
+        fetchCalls += 1;
+        return { ok: true, status: 200 };
+      }) as unknown as typeof fetch,
+      summaryPath: '',
+      log: () => {},
+    });
+
+    assert.equal(result.exitCode, 1);
+    assert.match(String(result.error), /TELEGRAM_BOT_TOKEN/u);
     assert.equal(fetchCalls, 0);
   });
 });

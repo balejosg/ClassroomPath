@@ -8,8 +8,9 @@
  *
  * Invoked by: `.github/workflows/nightly-watchdog.yml`.
  * Usage: node scripts/nightly-watchdog.mjs [--force-alert]
- * Env: GH_TOKEN, GITHUB_STEP_SUMMARY,
- *      NIGHTLY_WATCHDOG_TELEGRAM_BOT_TOKEN, NIGHTLY_WATCHDOG_TELEGRAM_CHAT_ID.
+ * Env: GH_TOKEN, GITHUB_STEP_SUMMARY, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID,
+ *      optional TELEGRAM_API_BASE (same credential names and API shape as the
+ *      operator fleet alerter).
  */
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
@@ -24,8 +25,32 @@ import {
 const WORKFLOW_FILE = 'nightly-staging-candidate.yml';
 const DEFAULT_MAX_AGE_HOURS = 26;
 const DEFAULT_RUN_LIMIT = 30;
-const TOKEN_ENV = 'NIGHTLY_WATCHDOG_TELEGRAM_BOT_TOKEN';
-const CHAT_ID_ENV = 'NIGHTLY_WATCHDOG_TELEGRAM_CHAT_ID';
+const DEFAULT_TELEGRAM_API_BASE = 'https://api.telegram.org';
+const TOKEN_ENV = 'TELEGRAM_BOT_TOKEN';
+const CHAT_ID_ENV = 'TELEGRAM_CHAT_ID';
+const API_BASE_ENV = 'TELEGRAM_API_BASE';
+
+/**
+ * Mirrors the operator fleet alerter's `clean_secret()`: trim the value and
+ * refuse control characters before they reach a URL or header. The error names
+ * the variable but never echoes its value.
+ *
+ * @param {string} name
+ * @param {string | undefined} value
+ * @returns {string}
+ */
+export function cleanTelegramSecret(name, value) {
+  const cleaned = String(value ?? '').trim();
+
+  for (const char of cleaned) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code < 32 || code === 127) {
+      throw new Error(`${name} contains control characters (CR/LF); fix the secret`);
+    }
+  }
+
+  return cleaned;
+}
 
 /**
  * @typedef {object} NightlyRun
@@ -116,15 +141,33 @@ export async function runNightlyWatchdog({
   summaryPath = env.GITHUB_STEP_SUMMARY ?? '',
   log = console.log,
 } = {}) {
-  const token = String(env[TOKEN_ENV] ?? '').trim();
-  const chatId = String(env[CHAT_ID_ENV] ?? '').trim();
+  let token = '';
+  let chatId = '';
+  let apiBase = DEFAULT_TELEGRAM_API_BASE;
+
+  try {
+    token = cleanTelegramSecret(TOKEN_ENV, env[TOKEN_ENV]);
+    chatId = cleanTelegramSecret(CHAT_ID_ENV, env[CHAT_ID_ENV]);
+    apiBase = cleanTelegramSecret(API_BASE_ENV, env[API_BASE_ENV]) || DEFAULT_TELEGRAM_API_BASE;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    log(`Nightly watchdog failed: ${message}`);
+    writeSummary(summaryPath, [
+      '### Nightly staging watchdog',
+      '',
+      '- Resultado: configuración de Telegram inválida',
+      `- ${message}`,
+    ]);
+    return { exitCode: 1, stale: null, sent: false, message: null, error: message };
+  }
+
   const missing = [];
 
   if (!token) missing.push(TOKEN_ENV);
   if (!chatId) missing.push(CHAT_ID_ENV);
 
   if (missing.length > 0) {
-    const error = `Missing required repository secret(s): ${missing.join(', ')}`;
+    const error = `Telegram credentials are not configured: missing ${missing.join(', ')}`;
     log(`Nightly watchdog failed: ${error}`);
     writeSummary(summaryPath, [
       '### Nightly staging watchdog',
@@ -167,14 +210,11 @@ export async function runNightlyWatchdog({
           });
 
     try {
-      const response = await fetchImpl(`https://api.telegram.org/bot${token}/sendMessage`, {
+      const body = new URLSearchParams({ chat_id: chatId, text: message });
+      const response = await fetchImpl(`${apiBase.replace(/\/+$/u, '')}/bot${token}/sendMessage`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          chat_id: chatId,
-          text: message,
-          disable_web_page_preview: true,
-        }),
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: body.toString(),
       });
 
       if (!response.ok) {
@@ -185,7 +225,10 @@ export async function runNightlyWatchdog({
       log('Nightly watchdog: Telegram alert sent');
     } catch (error) {
       const raw = error instanceof Error ? error.message : String(error);
-      const safeMessage = raw.replaceAll(token, '[redacted]').replaceAll(chatId, '[redacted]');
+      const isHttpFailure = /^Telegram sendMessage failed \(HTTP \d+\)$/u.test(raw);
+      // Mirror the fleet alerter: transport errors print only a safe label,
+      // because some transports echo the request URL (which carries the token).
+      const safeMessage = isHttpFailure ? raw : 'Telegram sendMessage failed (network error)';
       log(`Nightly watchdog failed to send the Telegram alert: ${safeMessage}`);
       writeSummary(summaryPath, [
         '### Nightly staging watchdog',

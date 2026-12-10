@@ -33,6 +33,7 @@ jobs:
       - name: Check the nightly staging freshness
         env:
           GH_TOKEN: ${{ github.token }}
-          NIGHTLY_WATCHDOG_TELEGRAM_BOT_TOKEN: ${{ secrets.NIGHTLY_WATCHDOG_TELEGRAM_BOT_TOKEN }}
-          NIGHTLY_WATCHDOG_TELEGRAM_CHAT_ID: ${{ secrets.NIGHTLY_WATCHDOG_TELEGRAM_CHAT_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_API_BASE: ${{ vars.TELEGRAM_API_BASE }}
         run: node scripts/nightly-watchdog.mjs ${{ inputs.force_alert && '--force-alert' || '' }}
