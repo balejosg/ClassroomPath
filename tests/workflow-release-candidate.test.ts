@@ -13,6 +13,7 @@ type WorkflowJob = {
   needs?: string | string[];
   uses?: string;
   if?: string;
+  permissions?: Record<string, string>;
   with?: Record<string, unknown>;
   steps?: Array<{
     name?: string;
@@ -64,6 +65,64 @@ describe('Release candidate workflow contracts', () => {
     assert.ok(contractRun.includes('--wait-seconds 900'));
     assert.ok(contractRun.includes('--pending-wait-seconds 14400'));
     assert.equal(contractStep?.env?.GITHUB_TOKEN, '${{ secrets.GITHUB_TOKEN }}');
+  });
+
+  test('release candidate diff base is resolved once for push and dispatch', () => {
+    const workflow = readWorkflow('.github/workflows/release-candidate-images.yml');
+    const workflowText = readText('.github/workflows/release-candidate-images.yml');
+    const jobs = workflow.jobs ?? {};
+    const detectJob = jobs['detect-release-candidate-components'];
+    const aptJob = jobs['verify-openpath-prerelease-apt'];
+    const resolveStep = detectJob?.steps?.find(
+      (step) => step.name === 'Resolve release candidate diff base'
+    );
+    const detectFetchStep = detectJob?.steps?.find(
+      (step) => step.name === 'Fetch release candidate diff base'
+    );
+    const detectStep = detectJob?.steps?.find(
+      (step) => step.name === 'Detect changed release-candidate components'
+    );
+    const aptFetchStep = aptJob?.steps?.find(
+      (step) => step.name === 'Fetch release candidate diff base'
+    );
+    const aptWaitStep = aptJob?.steps?.find(
+      (step) => step.name === 'Wait for OpenPath prerelease APT publish'
+    );
+    const detectPermissions = (detectJob as WorkflowJob | undefined)?.permissions;
+
+    assert.ok(resolveStep, 'workflow must resolve the release-candidate diff base once');
+    assert.ok(
+      String(resolveStep?.run ?? '').includes(
+        'node scripts/resolve-release-candidate-diff-base.mjs'
+      )
+    );
+    assert.equal(
+      (workflowText.match(/github\.event\.before/g) ?? []).length,
+      1,
+      'github.event.before must only be passed to the diff-base resolver'
+    );
+    assert.equal(resolveStep?.env?.EVENT_BEFORE, '${{ github.event.before }}');
+    assert.equal(
+      detectJob?.outputs?.['base_sha'],
+      '${{ steps.resolve-diff-base.outputs.base_sha }}'
+    );
+    assert.equal(detectFetchStep?.env?.BASE_SHA, '${{ steps.resolve-diff-base.outputs.base_sha }}');
+    assert.equal(detectStep?.env?.BASE_SHA, '${{ steps.resolve-diff-base.outputs.base_sha }}');
+    assert.equal(
+      aptFetchStep?.env?.BASE_SHA,
+      '${{ needs.detect-release-candidate-components.outputs.base_sha }}'
+    );
+    assert.ok(
+      String(aptWaitStep?.run ?? '').includes(
+        'before_sha="${{ needs.detect-release-candidate-components.outputs.base_sha }}"'
+      )
+    );
+    assert.equal(detectPermissions?.actions, 'read');
+    assert.equal(
+      detectJob?.steps?.find((step) => step.name === 'Checkout')?.with?.['fetch-depth'],
+      0,
+      'the detector needs superproject history for git merge-base ancestry checks'
+    );
   });
 
   test('release candidate detector classifies OpenPath gitlink changes through the shared component mapper', () => {
@@ -357,7 +416,10 @@ describe('Release candidate workflow contracts', () => {
     assert.ok(!waitForOpenPathAptPublishRun.includes('for attempt in $(seq 1 60)'));
     assert.ok(!waitForOpenPathAptPublishRun.includes('sleep 10'));
     assert.equal(aptFetchDiffBaseStep?.shell, 'bash');
-    assert.equal(aptFetchDiffBaseStep?.env?.BASE_SHA, '${{ github.event.before }}');
+    assert.equal(
+      aptFetchDiffBaseStep?.env?.BASE_SHA,
+      '${{ needs.detect-release-candidate-components.outputs.base_sha }}'
+    );
     assert.equal(aptFetchDiffBaseStep?.env?.HEAD_SHA, '${{ github.sha }}');
     assert.ok(
       String(aptFetchDiffBaseStep?.run ?? '').includes(
@@ -562,14 +624,17 @@ describe('Release candidate workflow contracts', () => {
         'openpath_api_changed'
       )
     );
-    assert.equal(detectCheckout?.with?.['fetch-depth'], 1);
+    assert.equal(detectCheckout?.with?.['fetch-depth'], 0);
     assert.equal(detectCheckout?.with?.submodules, 'recursive');
     assert.ok(
       String(fetchDiffBaseStep?.run ?? '').includes(
         'bash scripts/fetch-release-candidate-diff-base.sh'
       )
     );
-    assert.equal(fetchDiffBaseStep?.env?.BASE_SHA, '${{ github.event.before }}');
+    assert.equal(
+      fetchDiffBaseStep?.env?.BASE_SHA,
+      '${{ steps.resolve-diff-base.outputs.base_sha }}'
+    );
     assert.equal(fetchDiffBaseStep?.env?.HEAD_SHA, '${{ github.sha }}');
     assert.ok(String(fetchDiffBaseStep?.run ?? '').includes('"$BASE_SHA" "$HEAD_SHA"'));
     assert.ok(!workflowText.includes('WEB_EXT_API_KEY: ${{ secrets.WEB_EXT_API_KEY }}'));

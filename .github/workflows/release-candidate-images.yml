@@ -126,7 +126,7 @@ jobs:
       - name: Fetch release candidate diff base
         shell: bash
         env:
-          BASE_SHA: ${{ github.event.before }}
+          BASE_SHA: ${{ needs.detect-release-candidate-components.outputs.base_sha }}
           HEAD_SHA: ${{ github.sha }}
         run: bash scripts/fetch-release-candidate-diff-base.sh "$BASE_SHA" "$HEAD_SHA"
 
@@ -172,7 +172,7 @@ jobs:
             exit 0
           fi
 
-          before_sha="${{ github.event.before }}"
+          before_sha="${{ needs.detect-release-candidate-components.outputs.base_sha }}"
           if [ -n "$before_sha" ] \
             && [ "$before_sha" != "0000000000000000000000000000000000000000" ] \
             && git diff --quiet "$before_sha" "${{ github.sha }}" -- upstream/openpath; then
@@ -257,7 +257,11 @@ jobs:
   detect-release-candidate-components:
     name: Detect Release Candidate Components
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     outputs:
+      base_sha: ${{ steps.resolve-diff-base.outputs.base_sha }}
       gateway_changed: ${{ steps.detect.outputs.gateway_changed }}
       migrations_changed: ${{ steps.detect.outputs.migrations_changed }}
       openpath_firefox_assets_changed: ${{ steps.detect.outputs.openpath_firefox_assets_changed }}
@@ -271,13 +275,29 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          fetch-depth: 1
+          fetch-depth: 0
           submodules: recursive
+
+      - name: Resolve release candidate diff base
+        id: resolve-diff-base
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_BEFORE: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/resolve-release-candidate-diff-base.mjs \
+            --head-sha "$HEAD_SHA" \
+            --event-name "$EVENT_NAME" \
+            --event-before "$EVENT_BEFORE" \
+            --repo "${{ github.repository }}" \
+            --workflow release-candidate-images.yml
 
       - name: Fetch release candidate diff base
         shell: bash
         env:
-          BASE_SHA: ${{ github.event.before }}
+          BASE_SHA: ${{ steps.resolve-diff-base.outputs.base_sha }}
           HEAD_SHA: ${{ github.sha }}
         run: bash scripts/fetch-release-candidate-diff-base.sh "$BASE_SHA" "$HEAD_SHA"
 
@@ -285,7 +305,7 @@ jobs:
         id: detect
         shell: bash
         env:
-          BASE_SHA: ${{ github.event.before }}
+          BASE_SHA: ${{ steps.resolve-diff-base.outputs.base_sha }}
           HEAD_SHA: ${{ github.sha }}
         run: bash scripts/detect-release-candidate-components.sh "$BASE_SHA" "$HEAD_SHA"
 
