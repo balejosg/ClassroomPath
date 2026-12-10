@@ -131,7 +131,7 @@ function assertNightlyStagingCandidateGate(
 
   assert.ok(!('dry_run' in workflowDispatchInputs));
   assert.equal(prepareSshStep.if, undefined);
-  assert.equal(deployStep.if, undefined);
+  assert.equal(deployStep.if, "steps.canary-slot.outputs.allow_staging_advance == 'true'");
   assert.equal(prepareSshStep.shell, 'bash');
   assert.match(String(prepareSshStep.run ?? ''), /STAGING_SSH_KEY=/);
   assert.match(String(prepareSshStep.run ?? ''), /DEPLOY_SSH_KEY=/);
