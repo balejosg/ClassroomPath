@@ -89,6 +89,10 @@ void describe('openpath-proxy-policy', () => {
       rewriteOpenPathProxyUrl('/api/agent/windows/bootstrap/bundle.zip'),
       '/api/agent/windows/bootstrap/bundle.zip'
     );
+    assert.strictEqual(
+      rewriteOpenPathProxyUrl('/api/agent/windows/bundle.zip?build=' + 'a'.repeat(64)),
+      '/api/agent/windows/bundle.zip?build=' + 'a'.repeat(64)
+    );
   });
 
   test('returns null for non-/trpc URLs', () => {
@@ -121,6 +125,7 @@ void describe('openpath-proxy-policy', () => {
     );
     assert.strictEqual(findBlockedOpenPathPassthroughPath('/api/agent/windows/latest.json'), null);
     assert.strictEqual(findBlockedOpenPathPassthroughPath('/api/agent/windows/file'), null);
+    assert.strictEqual(findBlockedOpenPathPassthroughPath('/api/agent/windows/bundle.zip'), null);
     assert.strictEqual(findBlockedOpenPathPassthroughPath('/api/agent/linux/latest.json'), null);
     assert.strictEqual(findBlockedOpenPathPassthroughPath('/api/agent/linux/package'), null);
     assert.strictEqual(
