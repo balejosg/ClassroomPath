@@ -10,6 +10,7 @@ import {
 } from './helpers/ops-contracts.ts';
 
 type WorkflowJob = {
+  name?: string;
   needs?: string | string[];
   uses?: string;
   if?: string;
@@ -774,7 +775,7 @@ describe('Release candidate workflow contracts', () => {
     assert.ok(workflowText.includes('release-candidate-timings-${{ github.sha }}'));
   });
 
-  test('a new OpenPath contract in the release candidate triggers the staging candidate', () => {
+  test('green main release candidates that change images trigger staging', () => {
     const workflow = readWorkflow('.github/workflows/release-candidate-images.yml');
     const job = workflow.jobs?.['trigger-staging-candidate'] as
       | (WorkflowJob & { permissions?: Record<string, unknown> })
@@ -782,22 +783,35 @@ describe('Release candidate workflow contracts', () => {
     const runText =
       job?.steps?.find((step) => step.name === 'Dispatch Nightly Staging Candidate')?.run ?? '';
 
-    assert.ok(job, 'workflow must trigger staging when the RC brings a new OpenPath contract');
+    assert.ok(job, 'workflow must trigger staging when the RC changes any image family');
+    assert.equal(job?.name, 'Trigger Staging Candidate For New Images');
     assert.deepEqual(
       normalizeNeeds(job?.needs).sort(),
-      ['derive-release-image-refs', 'publish-release-candidate-manifest'].sort()
+      [
+        'derive-release-image-refs',
+        'detect-release-candidate-components',
+        'publish-release-candidate-manifest',
+      ].sort()
     );
     assert.ok(String(job?.if ?? '').includes('refs/heads/main'));
     assert.ok(
       String(job?.if ?? '').includes(
         "needs.derive-release-image-refs.outputs.openpath_derived_rebuild_required == 'true'"
-      )
+      ),
+      'a new OpenPath contract must keep triggering staging'
+    );
+    assert.ok(
+      String(job?.if ?? '').includes(
+        "needs.detect-release-candidate-components.outputs.manifest_only != 'true'"
+      ),
+      'any changed image family must trigger staging even without a new OpenPath contract'
     );
     assert.ok(
       String(job?.if ?? '').includes("needs.publish-release-candidate-manifest.result == 'success'")
     );
     assert.equal(job?.permissions?.actions, 'write');
     assert.ok(runText.includes('gh workflow run nightly-staging-candidate.yml'));
+    assert.ok(runText.includes('--ref main'));
   });
 
   test('migrations release image avoids recursive ownership fixups on arm64 builds', () => {
