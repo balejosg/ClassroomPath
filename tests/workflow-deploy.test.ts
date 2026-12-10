@@ -1365,4 +1365,40 @@ describe('Deploy workflow contracts', () => {
     assert.equal(uploadDeployDebugStep?.with?.path, 'deploy-debug.json');
     assert.ok(!deployNeeds.includes('release-gate-staging'));
   });
+
+  test('deploy workflow verifies the real production host state last', () => {
+    const workflow = readWorkflow('.github/workflows/deploy.yml');
+    const workflowText = readText('.github/workflows/deploy.yml');
+    const job = findWorkflowJob(workflow, 'verify-production-host-state');
+    const needs = normalizeNeeds(job.needs);
+    const condition = String(job.if ?? '');
+    const verifyStep = findWorkflowStepByName(job, 'Verify production host state');
+    const verifyScript = String(verifyStep.run ?? '');
+
+    assert.match(condition, /always\(\)/u);
+    assert.match(condition, /startsWith\(github\.ref, 'refs\/tags\/v'\)/u);
+    assert.match(condition, /needs\.deploy-production\.result != 'skipped'/u);
+    for (const required of [
+      'deploy-production',
+      'smoke-test-production',
+      'windows-production-bootstrap-canary',
+      'windows-production-bootstrap-canary-retry',
+      'rollback-production',
+    ]) {
+      assert.ok(needs.includes(required), `verify-production-host-state must need ${required}`);
+    }
+    assert.match(verifyScript, /scripts\/verify-production-host-state\.mjs/u);
+    assert.match(verifyScript, /--current-images-file/u);
+    assert.match(verifyScript, /--deployment-phase-file/u);
+    assert.equal(
+      job.steps?.some((step) => step['continue-on-error'] === true),
+      false,
+      'the production host state gate must fail closed'
+    );
+    assert.ok(
+      workflowText.indexOf('  verify-production-host-state:') >
+        workflowText.indexOf('  rollback-production:'),
+      'the production host state gate must run after rollback-production'
+    );
+  });
 });
