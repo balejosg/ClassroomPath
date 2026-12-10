@@ -839,6 +839,31 @@ describe('Workflow core contracts', () => {
     );
   });
 
+  test('nightly watchdog runs on GitHub hosted runners with read-only actions access', () => {
+    const workflowPath = '.github/workflows/nightly-watchdog.yml';
+    const workflowText = readText(workflowPath);
+    const workflow = readWorkflow(workflowPath);
+    const jobs = Object.entries(workflow.jobs ?? {});
+
+    assert.equal(jobs.length, 1, 'nightly watchdog must define exactly one job');
+    const [, job] = jobs[0];
+    assert.ok(job, 'nightly watchdog job must be defined');
+    assert.equal(job['runs-on'], 'ubuntu-latest');
+    assert.doesNotMatch(workflowText, /self-hosted/u);
+
+    assert.deepEqual(
+      (workflow.on?.schedule ?? []).map((entry) => entry.cron),
+      ['30 6 * * *', '30 9 * * *', '30 12 * * *'],
+      'nightly watchdog must carry the three UTC schedule slots'
+    );
+    assert.equal(workflow.on?.workflow_dispatch?.inputs?.force_alert?.type, 'boolean');
+    assert.deepEqual(workflow.permissions, { actions: 'read' });
+
+    assert.match(workflowText, /secrets\.NIGHTLY_WATCHDOG_TELEGRAM_BOT_TOKEN/u);
+    assert.match(workflowText, /secrets\.NIGHTLY_WATCHDOG_TELEGRAM_CHAT_ID/u);
+    assert.match(workflowText, /scripts\/nightly-watchdog\.mjs/u);
+  });
+
   test('Windows canary workflows keep live staging and production bootstrap coverage', () => {
     const windowsFirefoxWorkflowText = readText('.github/workflows/windows-firefox-canary.yml');
     const windowsFirefoxWorkflow = readWorkflow('.github/workflows/windows-firefox-canary.yml');

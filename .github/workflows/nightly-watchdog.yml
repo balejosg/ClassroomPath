@@ -1,0 +1,38 @@
+name: Nightly Watchdog
+
+# Runs on GitHub-hosted runners on purpose: the alert must still arrive when the
+# home Proxmox host that dispatches the nightly is down. Several schedule slots
+# cover GitHub's cron delays and dropped runs.
+on:
+  schedule:
+    - cron: '30 6 * * *'
+    - cron: '30 9 * * *'
+    - cron: '30 12 * * *'
+  workflow_dispatch:
+    inputs:
+      force_alert:
+        description: Send a Telegram alert even when the last nightly is fresh
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  actions: read
+
+jobs:
+  nightly-watchdog:
+    name: Alert when staging has no fresh nightly
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check the nightly staging freshness
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NIGHTLY_WATCHDOG_TELEGRAM_BOT_TOKEN: ${{ secrets.NIGHTLY_WATCHDOG_TELEGRAM_BOT_TOKEN }}
+          NIGHTLY_WATCHDOG_TELEGRAM_CHAT_ID: ${{ secrets.NIGHTLY_WATCHDOG_TELEGRAM_CHAT_ID }}
+        run: node scripts/nightly-watchdog.mjs ${{ inputs.force_alert && '--force-alert' || '' }}
