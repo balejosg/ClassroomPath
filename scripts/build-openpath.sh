@@ -21,10 +21,7 @@ bash "$SCRIPT_DIR/run-openpath.sh" npm run build --workspace=@openpath/react-spa
 echo "[4/5] Building @openpath/dashboard..."
 bash "$SCRIPT_DIR/run-openpath.sh" npm run build --workspace=@openpath/dashboard
 
-echo "[5/6] Building @openpath/firefox-extension..."
+echo "[5/5] Building @openpath/firefox-extension..."
 bash "$SCRIPT_DIR/run-openpath.sh" npm run build --workspace=@openpath/firefox-extension
-
-echo "[6/6] Preparing managed Chromium extension artifacts..."
-bash "$SCRIPT_DIR/run-openpath.sh" npm run build:chromium-managed --workspace=@openpath/firefox-extension
 
 echo "All OpenPath packages built successfully!"
