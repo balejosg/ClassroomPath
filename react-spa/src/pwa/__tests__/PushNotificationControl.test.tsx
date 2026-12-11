@@ -25,8 +25,11 @@ vi.mock('../../lib/cp-trpc', () => ({
 
 import { PushNotificationControl } from '../PushNotificationControl';
 
-function installPushBrowserMocks(options: { permission?: NotificationPermission } = {}) {
+function installPushBrowserMocks(
+  options: { permission?: NotificationPermission; localSubscription?: boolean } = {}
+) {
   const pushSubscription = {
+    endpoint: 'https://push.example.test/device',
     toJSON: () => ({
       endpoint: 'https://push.example.test/device',
       expirationTime: null,
@@ -38,12 +41,14 @@ function installPushBrowserMocks(options: { permission?: NotificationPermission 
   };
   const pushManager = {
     subscribe: vi.fn().mockResolvedValue(pushSubscription),
+    getSubscription: vi.fn().mockResolvedValue(options.localSubscription ? pushSubscription : null),
   };
   const registration = {
     pushManager,
   };
   const serviceWorker = {
     register: vi.fn().mockResolvedValue(registration),
+    getRegistration: vi.fn().mockResolvedValue(registration),
     ready: Promise.resolve(registration),
   };
 
@@ -115,6 +120,7 @@ describe('PushNotificationControl', () => {
   });
 
   it('shows active state when this browser already has a stored push subscription', async () => {
+    installPushBrowserMocks({ localSubscription: true });
     pushMocks.getStatus.mockResolvedValue({
       pushEnabled: true,
       subscriptionCount: 1,
@@ -133,6 +139,46 @@ describe('PushNotificationControl', () => {
     render(<PushNotificationControl />);
 
     expect(await screen.findByRole('button', { name: 'Notifications active' })).toBeDisabled();
+  });
+
+  it('keeps the enable button available when only another device is subscribed', async () => {
+    pushMocks.getStatus.mockResolvedValue({
+      pushEnabled: true,
+      subscriptionCount: 1,
+      subscriptions: [
+        {
+          id: 'push_other',
+          userId: 'teacher_1',
+          groupIds: ['grp-1'],
+          endpoint: 'https://push.example.test/other-phone',
+          userAgent: 'Phone Browser',
+          createdAt: '2026-01-02T03:04:05.000Z',
+        },
+      ],
+    });
+
+    render(<PushNotificationControl />);
+
+    await waitFor(() => {
+      expect(pushMocks.getStatus).toHaveBeenCalled();
+    });
+    expect(screen.getByRole('button', { name: 'Enable notifications' })).toBeEnabled();
+  });
+
+  it('explains an unreachable browser push service instead of the raw error', async () => {
+    const { pushManager } = installPushBrowserMocks();
+    pushManager.subscribe.mockRejectedValue(
+      new DOMException('Registration failed - push service error', 'AbortError')
+    );
+
+    render(<PushNotificationControl />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Enable notifications' }));
+
+    expect(
+      await screen.findByText(/could not reach its push notification service/)
+    ).toBeInTheDocument();
+    expect(pushMocks.subscribe).not.toHaveBeenCalled();
   });
 
   it('subscribes the current browser with the ClassroomPath push router', async () => {

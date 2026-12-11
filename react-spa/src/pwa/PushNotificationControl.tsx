@@ -59,6 +59,43 @@ function getInitialPushState(): PushState {
   return hasPushSupport() ? 'idle' : 'unsupported';
 }
 
+const PUSH_SUBSCRIBE_TIMEOUT_MS = 20_000;
+
+class PushServiceUnavailableError extends Error {}
+
+async function getCurrentBrowserSubscription(): Promise<PushSubscription | null> {
+  const registration = await navigator.serviceWorker.getRegistration?.('/');
+  return (await registration?.pushManager.getSubscription?.()) ?? null;
+}
+
+async function subscribeWithTimeout(
+  pushManager: PushManager,
+  options: PushSubscriptionOptionsInit
+): Promise<PushSubscription> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new PushServiceUnavailableError('push subscribe timed out'));
+    }, PUSH_SUBSCRIBE_TIMEOUT_MS);
+  });
+
+  try {
+    return await Promise.race([pushManager.subscribe(options), timeout]);
+  } catch (error) {
+    // Chromium reports an unreachable push service (FCM blocked, no Play
+    // Services, Brave without Google push) as AbortError "push service error".
+    if (
+      error instanceof DOMException &&
+      (error.name === 'AbortError' || /push service/i.test(error.message))
+    ) {
+      throw new PushServiceUnavailableError(error.message);
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function subscriptionToInput(subscription: PushSubscription) {
   const serialized = subscription.toJSON();
   return {
@@ -84,16 +121,24 @@ export function PushNotificationControl() {
     if (state !== 'idle') return;
 
     let active = true;
-    void cpTrpc.push.getStatus
-      .query()
-      .then((status) => {
+    void Promise.all([
+      cpTrpc.push.getStatus.query(),
+      getCurrentBrowserSubscription().catch(() => null),
+    ])
+      .then(([status, localSubscription]) => {
         if (!active) return;
         if (!status.pushEnabled) {
           setState('disabled');
           setMessage(t('pwa.notConfigured'));
           return;
         }
-        if (status.subscriptionCount > 0) {
+        // The server lists every device of this user; only this browser's own
+        // stored subscription means notifications are active here.
+        const localEndpoint = localSubscription?.endpoint;
+        if (
+          localEndpoint &&
+          status.subscriptions.some((subscription) => subscription.endpoint === localEndpoint)
+        ) {
           setState('enabled');
         }
       })
@@ -142,7 +187,7 @@ export function PushNotificationControl() {
       const existingSubscription = await registration.pushManager.getSubscription?.();
       const subscription =
         existingSubscription ??
-        (await registration.pushManager.subscribe({
+        (await subscribeWithTimeout(registration.pushManager, {
           userVisibleOnly: true,
           applicationServerKey: urlBase64ToArrayBuffer(vapid.publicKey),
         }));
@@ -155,6 +200,10 @@ export function PushNotificationControl() {
       setMessage(t('pwa.enabled'));
     } catch (error) {
       setState('error');
+      if (error instanceof PushServiceUnavailableError) {
+        setMessage(t('pwa.pushServiceUnavailable'));
+        return;
+      }
       setMessage(error instanceof Error ? error.message : t('pwa.enableFailed'));
     }
   };

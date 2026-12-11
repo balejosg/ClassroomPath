@@ -406,6 +406,8 @@ const classroomPathI18nEn = {
   'pwa.notConfigured': 'Notifications are not configured',
   'pwa.enabled': 'Notifications active',
   'pwa.enableFailed': 'Could not enable notifications',
+  'pwa.pushServiceUnavailable':
+    'This browser could not reach its push notification service. Check that push notifications are allowed in the browser settings and that no ad blocker, private DNS or network filter blocks it.',
   'pwa.enabling': 'Enabling...',
   'pwa.enable': 'Enable notifications',
   'pwa.iosTitle': 'Install ClassroomPath on this iPhone',
@@ -1115,6 +1117,8 @@ const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'pwa.notConfigured': 'Notificaciones no configuradas',
   'pwa.enabled': 'Notificaciones activas',
   'pwa.enableFailed': 'No se pudieron activar',
+  'pwa.pushServiceUnavailable':
+    'Este navegador no pudo conectar con su servicio de notificaciones push. Comprueba que las notificaciones push están permitidas en los ajustes del navegador y que ningún bloqueador de anuncios, DNS privado o filtro de red lo impide.',
   'pwa.enabling': 'Activando...',
   'pwa.enable': 'Activar notificaciones',
   'pwa.iosTitle': 'Instala ClassroomPath en este iPhone',
