@@ -28,7 +28,9 @@ import {
 } from '../../services/classrooms/classroom-favorites.service.js';
 import {
   cancelMachineDecommissionForTenant,
+  forgetClassroomMachinesForTenant,
   forgetMachineForTenant,
+  requestClassroomMachinesDecommissionForTenant,
   requestMachineDecommissionForTenant,
 } from '../../services/classrooms/classroom-machine-removal.service.js';
 import { assertOrgClassroomAccess } from '../../lib/tenant-access.js';
@@ -52,6 +54,10 @@ const UpdateClassroomSchema = z.object({
 // service asserts the classroom belongs to the caller's organization.
 const MachineRemovalSchema = z.object({
   machineId: z.string().min(1),
+  classroomId: z.string().min(1),
+});
+
+const ClassroomBulkRemovalSchema = z.object({
   classroomId: z.string().min(1),
 });
 
@@ -182,6 +188,21 @@ export const classroomsRouter = router({
     .mutation(async ({ ctx, input }) => {
       await forgetMachineForTenant({ ctx, input });
       return { success: true };
+    }),
+
+  requestClassroomMachinesDecommission: tenantAdminProcedure
+    .input(ClassroomBulkRemovalSchema)
+    .mutation(async ({ ctx, input }) => {
+      return requestClassroomMachinesDecommissionForTenant({
+        ctx,
+        classroomId: input.classroomId,
+      });
+    }),
+
+  forgetClassroomMachines: tenantAdminProcedure
+    .input(ClassroomBulkRemovalSchema)
+    .mutation(async ({ ctx, input }) => {
+      return forgetClassroomMachinesForTenant({ ctx, classroomId: input.classroomId });
     }),
 
   create: teacherOrAdminProcedure.input(CreateClassroomSchema).mutation(async ({ ctx, input }) => {

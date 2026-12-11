@@ -77,6 +77,18 @@ void describe('organization-mutation-workflow module', () => {
       userId: 'admin_1',
       classroomId: 'classroom_1',
     },
+    {
+      kind: 'classroomMachinesDecommission',
+      organizationId: 'org_1',
+      userId: 'admin_1',
+      classroomId: 'classroom_1',
+    },
+    {
+      kind: 'classroomMachinesForget',
+      organizationId: 'org_1',
+      userId: 'admin_1',
+      classroomId: 'classroom_1',
+    },
   ];
 
   void test('exposes stable operation types and facts from the module entrypoint', () => {
@@ -95,6 +107,8 @@ void describe('organization-mutation-workflow module', () => {
         'org_1:group-public',
         'org_1:group_1',
         'org_1:maths',
+        'org_1:classroom_1',
+        'org_1:classroom_1',
         'org_1:classroom_1',
       ]
     );
@@ -117,6 +131,10 @@ void describe('organization-mutation-workflow module', () => {
     );
     assert.equal(getOrganizationMutationWorkflowFamily('groups.create_group'), 'upstream-first');
     assert.equal(getOrganizationMutationWorkflowFamily('classrooms.delete_classroom'), 'delete');
+    assert.equal(
+      getOrganizationMutationWorkflowFamily('classrooms.decommission_classroom_machines'),
+      'upstream-only'
+    );
     assert.equal(getOrganizationMutationWorkflowFamily('unsupported.operation'), undefined);
 
     assert.equal(getOrganizationMutationRetryHandler('onboarding.create_organization'), undefined);

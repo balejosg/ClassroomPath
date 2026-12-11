@@ -1,6 +1,10 @@
 import type { MutationOperationRecord } from '../cross-system-mutations.js';
 
-export type OrganizationMutationWorkflowFamily = 'local-first' | 'upstream-first' | 'delete';
+export type OrganizationMutationWorkflowFamily =
+  | 'local-first'
+  | 'upstream-first'
+  | 'upstream-only'
+  | 'delete';
 
 export type OrganizationMutationOperationType =
   | 'onboarding.create_organization'
@@ -11,7 +15,9 @@ export type OrganizationMutationOperationType =
   | 'groups.create_group'
   | 'groups.delete_group'
   | 'classrooms.create_classroom'
-  | 'classrooms.delete_classroom';
+  | 'classrooms.delete_classroom'
+  | 'classrooms.decommission_classroom_machines'
+  | 'classrooms.forget_classroom_machines';
 
 export type OrganizationRole = 'admin' | 'teacher';
 
@@ -84,6 +90,18 @@ export type OrganizationBusinessMutation =
   | {
       classroomId: string;
       kind: 'classroomDelete';
+      organizationId: string;
+      userId: string;
+    }
+  | {
+      classroomId: string;
+      kind: 'classroomMachinesDecommission';
+      organizationId: string;
+      userId: string;
+    }
+  | {
+      classroomId: string;
+      kind: 'classroomMachinesForget';
       organizationId: string;
       userId: string;
     };

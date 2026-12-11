@@ -77,6 +77,18 @@ void describe('organization-mutation-catalog', () => {
       userId: 'admin_1',
       classroomId: 'classroom_1',
     },
+    {
+      kind: 'classroomMachinesDecommission',
+      organizationId: 'org_1',
+      userId: 'admin_1',
+      classroomId: 'classroom_1',
+    },
+    {
+      kind: 'classroomMachinesForget',
+      organizationId: 'org_1',
+      userId: 'admin_1',
+      classroomId: 'classroom_1',
+    },
   ];
 
   void test('catalogues every supported operation type once', () => {

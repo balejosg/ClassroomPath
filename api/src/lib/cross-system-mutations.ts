@@ -9,6 +9,7 @@ export type CrossSystemMutationStatus = 'in_progress' | 'completed' | 'failed';
 export type CrossSystemMutationStep =
   | 'pending'
   | 'upstream_created'
+  | 'upstream_committed'
   | 'local_linked'
   | 'local_committed'
   | 'synced_upstream'

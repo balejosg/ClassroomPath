@@ -12,6 +12,10 @@ import {
   createClassroomForTenant,
   deleteClassroomForTenant,
 } from '../../services/classrooms/classroom-write.service.js';
+import {
+  forgetClassroomMachinesForTenant,
+  requestClassroomMachinesDecommissionForTenant,
+} from '../../services/classrooms/classroom-machine-removal.service.js';
 import type {
   GroupRuleRecord,
   OrganizationMutationOperationType,
@@ -133,6 +137,24 @@ export const organizationMutationRetryAdapters = {
     });
     return { success: true };
   },
+  'classrooms.decommission_classroom_machines': async ({ operation, organizationId, actedBy }) =>
+    requestClassroomMachinesDecommissionForTenant({
+      ctx: {
+        organizationId,
+        userRole: 'admin',
+        user: { sub: actedBy },
+      },
+      classroomId: readString(operation.metadata.classroomId),
+    }),
+  'classrooms.forget_classroom_machines': async ({ operation, organizationId, actedBy }) =>
+    forgetClassroomMachinesForTenant({
+      ctx: {
+        organizationId,
+        userRole: 'admin',
+        user: { sub: actedBy },
+      },
+      classroomId: readString(operation.metadata.classroomId),
+    }),
 } as const satisfies Partial<
   Record<OrganizationMutationOperationType, OrganizationMutationRetryHandler>
 >;

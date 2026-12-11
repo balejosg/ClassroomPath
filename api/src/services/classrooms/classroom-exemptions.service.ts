@@ -162,5 +162,12 @@ async function wasCreatedByAdmin(
 }
 
 export async function deleteClassroomRecord(classroomId: string): Promise<void> {
-  await deleteClassroomById(classroomId);
+  const result = await deleteClassroomById(classroomId);
+
+  if (result.status === 'has_machines') {
+    throw new TRPCError({
+      code: 'CONFLICT',
+      message: `Classroom has ${String(result.machineCount)} machines; remove them before deleting it`,
+    });
+  }
 }

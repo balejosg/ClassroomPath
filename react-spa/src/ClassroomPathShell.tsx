@@ -174,6 +174,7 @@ function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellPr
                 path="/classrooms"
                 element={
                   <Classrooms
+                    canDeleteClassroom={userRole === 'admin' || userRole === 'teacher'}
                     initialSelectedClassroomId={pendingSelectedClassroomId}
                     onInitialSelectedClassroomIdConsumed={handlePendingSelectedClassroomIdConsumed}
                     renderWindowsInstallAction={

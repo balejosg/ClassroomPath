@@ -16,6 +16,7 @@ Every mutation belongs to exactly one family, declared in
 | ---------------- | -------------------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `local-first`    | `runLocalFirstMutationWorkflow`        | `pending -> local_committed -> synced_upstream -> completed` | ClassroomPath tenancy state must exist before the upstream OpenPath entity is updated (user roles, org creation, user approval/deletion) |
 | `upstream-first` | `runUpstreamFirstProvisioningWorkflow` | `pending -> upstream_created -> local_linked -> completed`   | The upstream OpenPath entity must be created first so its ID can be stored in ClassroomPath (group creation, classroom creation)         |
+| `upstream-only`  | `runUpstreamOnlyMutationWorkflow`      | `pending -> upstream_committed -> completed`                 | The mutation only touches upstream OpenPath state and has no local ClassroomPath step (bulk classroom machine decommission/forget)       |
 | `delete`         | `runDeleteMutationWorkflow`            | `local_committed -> completed`                               | Remove tenant link first, then clean up upstream state                                                                                   |
 
 Engine source: `api/src/lib/cross-system-workflow-engine.ts`

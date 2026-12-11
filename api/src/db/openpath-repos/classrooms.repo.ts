@@ -9,9 +9,12 @@ import { notifyOpenPathClassroomChanged, notifyOpenPathMachinesRefresh } from '.
 // - createClassroom / updateClassroomFields are BARE: creates belong to the
 //   ledger createUpstream step; the field-update notify is input-conditioned
 //   and owned by classroom-update.service.
-// - deleteClassroomById / deleteMachineFromClassroom now notify the classroom
-//   after the delete, closing the F13(d) no-notify gap (agents were left
-//   applying policy for a deleted classroom).
+// - deleteClassroomById is conditional (it refuses while machines exist) and
+//   notifies the classroom after the delete, closing the F13(d) no-notify gap
+//   (agents were left applying policy for a deleted classroom).
+//   deleteMachineFromClassroom notifies for the same reason.
+// - requestClassroomMachinesDecommission / forgetClassroomMachines are the bulk
+//   siblings of the per-machine operations, with one notify per batch.
 // - requestMachineDecommission / cancelMachineDecommission pair write+notify
 //   (machine-refresh for the machine's hostname) because the decommission does
 //   not change policy and only a hostname-targeted event wakes the agent.
@@ -23,6 +26,11 @@ import { notifyOpenPathClassroomChanged, notifyOpenPathMachinesRefresh } from '.
 export type ClassroomRow = typeof classrooms.$inferSelect;
 export type NewClassroom = typeof classrooms.$inferInsert;
 export type MachineRow = typeof machines.$inferSelect;
+
+export type DeleteClassroomByIdResult =
+  | { status: 'deleted' }
+  | { status: 'not_found' }
+  | { status: 'has_machines'; machineCount: number };
 
 export async function createClassroom(values: NewClassroom): Promise<ClassroomRow> {
   const [created] = await openpathDb.insert(classrooms).values(values).returning();
@@ -93,9 +101,56 @@ export async function setActiveGroupAndNotify(
   return updated;
 }
 
-export async function deleteClassroomById(classroomId: string): Promise<void> {
-  await openpathDb.delete(classrooms).where(eq(classrooms.id, classroomId));
-  await notifyOpenPathClassroomChanged(classroomId);
+export async function countClassroomMachines(classroomId: string): Promise<number> {
+  const [row] = await openpathDb
+    .select({ count: sql<number>`COUNT(*)::int` })
+    .from(machines)
+    .where(eq(machines.classroomId, classroomId));
+  return row?.count ?? 0;
+}
+
+/**
+ * Deletes a classroom only when it has no machines.
+ *
+ * The row lock on the classroom serializes against machine registration: the
+ * machines.classroom_id foreign key takes a KEY SHARE lock on the parent row,
+ * which conflicts with FOR UPDATE. A concurrent enrollment either commits
+ * before the count (and the delete reports has_machines) or waits until this
+ * transaction commits (and then fails the foreign key check because the
+ * classroom is gone). A separate pre-check without the lock would leave a
+ * window for a machine to be cascade-deleted.
+ */
+export async function deleteClassroomById(classroomId: string): Promise<DeleteClassroomByIdResult> {
+  const result = await openpathDb.transaction(async (tx) => {
+    const [locked] = await tx
+      .select({ id: classrooms.id })
+      .from(classrooms)
+      .where(eq(classrooms.id, classroomId))
+      .for('update');
+
+    if (!locked) {
+      return { status: 'not_found' } as const;
+    }
+
+    const [machineRow] = await tx
+      .select({ count: sql<number>`COUNT(*)::int` })
+      .from(machines)
+      .where(eq(machines.classroomId, classroomId));
+    const machineCount = machineRow?.count ?? 0;
+
+    if (machineCount > 0) {
+      return { status: 'has_machines', machineCount } as const;
+    }
+
+    await tx.delete(classrooms).where(eq(classrooms.id, classroomId));
+    return { status: 'deleted' } as const;
+  });
+
+  if (result.status === 'deleted') {
+    await notifyOpenPathClassroomChanged(classroomId);
+  }
+
+  return result;
 }
 
 export async function deleteMachineFromClassroom(
@@ -106,6 +161,52 @@ export async function deleteMachineFromClassroom(
     .delete(machines)
     .where(and(eq(machines.id, machineId), eq(machines.classroomId, classroomId)));
   await notifyOpenPathClassroomChanged(classroomId);
+}
+
+/**
+ * Marks every machine of the classroom that has no decommission yet. Idempotent
+ * per machine: pending, started and finally failed rows keep their original
+ * state and are counted as skipped. One machine-refresh event covers all rows.
+ */
+export async function requestClassroomMachinesDecommission(
+  classroomId: string,
+  userId: string
+): Promise<{ requested: number; skipped: number }> {
+  const updated = await openpathDb
+    .update(machines)
+    .set({
+      decommissionCommandId: sql`gen_random_uuid()::text`,
+      decommissionRequestedAt: new Date(),
+      decommissionRequestedBy: userId,
+    })
+    .where(and(eq(machines.classroomId, classroomId), isNull(machines.decommissionCommandId)))
+    .returning({ hostname: machines.hostname });
+
+  const [row] = await openpathDb
+    .select({ count: sql<number>`COUNT(*)::int` })
+    .from(machines)
+    .where(eq(machines.classroomId, classroomId));
+
+  if (updated.length > 0) {
+    await notifyOpenPathMachinesRefresh(updated.map((machine) => machine.hostname));
+  }
+
+  return {
+    requested: updated.length,
+    skipped: Math.max(0, (row?.count ?? 0) - updated.length),
+  };
+}
+
+/** Removes every machine row of the classroom without uninstalling the agent. */
+export async function forgetClassroomMachines(classroomId: string): Promise<{ removed: number }> {
+  const removed = await openpathDb
+    .delete(machines)
+    .where(eq(machines.classroomId, classroomId))
+    .returning({ hostname: machines.hostname });
+
+  // Mirrors deleteMachineFromClassroom: the classroom event is unconditional.
+  await notifyOpenPathClassroomChanged(classroomId);
+  return { removed: removed.length };
 }
 
 const CLEARED_DECOMMISSION_COLUMNS = {

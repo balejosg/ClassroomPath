@@ -58,16 +58,19 @@ vi.mock('../openpath/public-shell', () => ({
     </div>
   ),
   Classrooms: ({
+    canDeleteClassroom,
     initialSelectedClassroomId,
     onInitialSelectedClassroomIdConsumed,
     renderWindowsInstallAction,
   }: {
+    canDeleteClassroom?: boolean;
     initialSelectedClassroomId?: string | null;
     onInitialSelectedClassroomIdConsumed?: () => void;
     renderWindowsInstallAction?: (classroomId: string) => React.ReactNode;
   }) => (
     <div>
       <div>Classrooms View</div>
+      <div>Can delete classrooms: {String(canDeleteClassroom)}</div>
       <div>Initial classroom: {initialSelectedClassroomId ?? 'none'}</div>
       {renderWindowsInstallAction?.('classroom-selected')}
       <button onClick={() => onInitialSelectedClassroomIdConsumed?.()}>
@@ -253,6 +256,21 @@ describe('ClassroomPathShell', () => {
     expect(screen.getByRole('heading', { name: 'Access Requests' })).toBeInTheDocument();
     expect(screen.getByText('Domain Requests View')).toBeInTheDocument();
     expect(window.location.pathname).toBe('/domain-requests');
+  });
+
+  it('lets teachers and admins open the classroom delete dialog, not other roles', () => {
+    window.history.pushState({}, '', '/classrooms');
+
+    const teacherRender = renderShell({ userRole: 'teacher' });
+    expect(screen.getByText('Can delete classrooms: true')).toBeInTheDocument();
+    teacherRender.unmount();
+
+    const adminRender = renderShell({ userRole: 'admin' });
+    expect(screen.getByText('Can delete classrooms: true')).toBeInTheDocument();
+    adminRender.unmount();
+
+    renderShell({ userRole: 'member' });
+    expect(screen.getByText('Can delete classrooms: false')).toBeInTheDocument();
   });
 
   it('opens the mobile menu overlay and closes it when the overlay is clicked', () => {

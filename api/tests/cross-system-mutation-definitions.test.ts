@@ -76,6 +76,14 @@ void describe('cross-system-mutation-definitions', () => {
     );
     assert.equal(getOrganizationMutationWorkflowFamily('groups.create_group'), 'upstream-first');
     assert.equal(getOrganizationMutationWorkflowFamily('classrooms.delete_classroom'), 'delete');
+    assert.equal(
+      getOrganizationMutationWorkflowFamily('classrooms.decommission_classroom_machines'),
+      'upstream-only'
+    );
+    assert.equal(
+      getOrganizationMutationWorkflowFamily('classrooms.forget_classroom_machines'),
+      'upstream-only'
+    );
     assert.equal(getOrganizationMutationWorkflowFamily('unsupported.operation'), undefined);
   });
 });

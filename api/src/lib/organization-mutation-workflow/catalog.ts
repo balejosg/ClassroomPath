@@ -161,6 +161,34 @@ export const organizationMutationCatalog = {
       };
     },
   },
+  'classrooms.decommission_classroom_machines': {
+    family: 'upstream-only',
+    buildFacts: (mutation) => {
+      const typed = requireMutationKind(mutation, 'classroomMachinesDecommission');
+      return {
+        family: 'upstream-only',
+        operationType: 'classrooms.decommission_classroom_machines',
+        idempotencyKey: `${typed.organizationId}:${typed.classroomId}`,
+        organizationId: typed.organizationId,
+        userId: typed.userId,
+        metadata: { classroomId: typed.classroomId },
+      };
+    },
+  },
+  'classrooms.forget_classroom_machines': {
+    family: 'upstream-only',
+    buildFacts: (mutation) => {
+      const typed = requireMutationKind(mutation, 'classroomMachinesForget');
+      return {
+        family: 'upstream-only',
+        operationType: 'classrooms.forget_classroom_machines',
+        idempotencyKey: `${typed.organizationId}:${typed.classroomId}`,
+        organizationId: typed.organizationId,
+        userId: typed.userId,
+        metadata: { classroomId: typed.classroomId },
+      };
+    },
+  },
 } as const satisfies Record<OrganizationMutationOperationType, OrganizationMutationCatalogEntry>;
 
 const organizationMutationKinds = {
@@ -173,6 +201,8 @@ const organizationMutationKinds = {
   groupDelete: 'groups.delete_group',
   classroomCreate: 'classrooms.create_classroom',
   classroomDelete: 'classrooms.delete_classroom',
+  classroomMachinesDecommission: 'classrooms.decommission_classroom_machines',
+  classroomMachinesForget: 'classrooms.forget_classroom_machines',
 } as const satisfies Record<
   OrganizationBusinessMutation['kind'],
   OrganizationMutationOperationType

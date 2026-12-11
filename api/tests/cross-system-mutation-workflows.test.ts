@@ -14,6 +14,14 @@ void describe('cross-system-mutation-workflows', () => {
       typeof organizationMutationRetryHandlers['classrooms.delete_classroom'],
       'function'
     );
+    assert.equal(
+      typeof organizationMutationRetryHandlers['classrooms.decommission_classroom_machines'],
+      'function'
+    );
+    assert.equal(
+      typeof organizationMutationRetryHandlers['classrooms.forget_classroom_machines'],
+      'function'
+    );
   });
 
   void test('returns undefined for unsupported retry operations', () => {

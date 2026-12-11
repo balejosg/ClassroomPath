@@ -12,6 +12,7 @@ import {
   runLocalFirstMutationWorkflow,
   runMutationWorkflow,
   runUpstreamFirstProvisioningWorkflow,
+  runUpstreamOnlyMutationWorkflow,
 } from '../src/lib/cross-system-workflow-engine.js';
 import { resetDb, withTestDbLock } from './test-db.js';
 
@@ -211,6 +212,49 @@ void describe('cross-system-workflow-engine', () => {
       assert.equal(localLinks, 1);
       assert.equal(completions, 1);
       assert.deepEqual(workflow.result, { classroomId: 'classroom_resume' });
+
+      const completed = await getMutationOperationById(operation.id);
+      assert.equal(completed?.status, 'completed');
+      assert.equal(completed?.currentStep, 'completed');
+    });
+  });
+
+  void test('upstream-only family always re-applies the upstream mutation', async () => {
+    await withTestDbLock(async () => {
+      await resetDb();
+
+      const operation = await getOrCreateMutationOperation({
+        operationType: 'workflow.upstream_only',
+        idempotencyKey: 'upstream-only-rerun',
+        metadata: { family: 'upstream-only' },
+      });
+
+      await setMutationOperationProgress(operation.id, {
+        step: 'completed',
+        status: 'completed',
+        completed: true,
+        result: { requested: 2 },
+      });
+
+      const stored = await getMutationOperationById(operation.id);
+      assert.ok(stored);
+
+      let upstreamCommits = 0;
+      const workflow = await runUpstreamOnlyMutationWorkflow({
+        operation: stored,
+        // Bulk removals must pick up machines that appeared after a previous run.
+        initialResult: null,
+        initialState: {},
+        metadata: stored.metadata,
+        commitUpstream: async () => {
+          upstreamCommits += 1;
+          return { result: { requested: 1 } };
+        },
+        complete: async ({ result }) => (result ? { result } : undefined),
+      });
+
+      assert.equal(upstreamCommits, 1);
+      assert.deepEqual(workflow.result, { requested: 1 });
 
       const completed = await getMutationOperationById(operation.id);
       assert.equal(completed?.status, 'completed');

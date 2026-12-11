@@ -1,7 +1,9 @@
+import { TRPCError } from '@trpc/server';
 import { eq } from 'drizzle-orm';
 
 import { db } from '../../db/index.js';
 import * as schema from '../../db/schema.js';
+import { countClassroomMachines } from '../../db/openpath-repos/classrooms.repo.js';
 import { getOrCreateOrganizationMutationOperation } from '../../lib/organization-mutation-workflow/operations.js';
 import { getMutationResult } from '../../lib/cross-system-mutations.js';
 import { getOrgClassroomLinkOrThrow } from '../../lib/tenant-access.js';
@@ -13,6 +15,20 @@ export async function deleteClassroomForTenant(params: {
   ctx: ClassroomWriteContext;
   classroomId: string;
 }): Promise<void> {
+  await getOrgClassroomLinkOrThrow(params.ctx.organizationId!, params.classroomId);
+
+  // Check before creating the ledger operation: a machine-bearing classroom must
+  // not leave a half-written classroomDelete operation or a removed org link.
+  // deleteClassroomRecord repeats the check atomically to close the race with a
+  // machine enrolling after this point.
+  const machineCount = await countClassroomMachines(params.classroomId);
+  if (machineCount > 0) {
+    throw new TRPCError({
+      code: 'CONFLICT',
+      message: `Classroom has ${String(machineCount)} machines; remove them before deleting it`,
+    });
+  }
+
   const operation = await getOrCreateOrganizationMutationOperation({
     kind: 'classroomDelete',
     organizationId: params.ctx.organizationId!,

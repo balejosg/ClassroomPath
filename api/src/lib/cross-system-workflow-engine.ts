@@ -105,6 +105,15 @@ export interface UpstreamFirstProvisioningWorkflowParams<
   linkLocal: MutationWorkflowStepRunner<TResult, TState, TMetadata>;
 }
 
+export interface UpstreamOnlyMutationWorkflowParams<
+  TResult extends Record<string, unknown>,
+  TState,
+  TMetadata extends Record<string, unknown>,
+> extends MutationWorkflowFamilyParams<TResult, TState, TMetadata> {
+  commitUpstream: MutationWorkflowStepRunner<TResult, TState, TMetadata>;
+  complete: MutationWorkflowStepRunner<TResult, TState, TMetadata>;
+}
+
 export interface DeleteMutationWorkflowParams<
   TResult extends Record<string, unknown>,
   TState,
@@ -281,6 +290,40 @@ export async function runUpstreamFirstProvisioningWorkflow<
           Boolean(result) &&
           !hasReachedStep(params.operation.currentStep, 'local_linked', stepOrder),
         run: params.linkLocal,
+      },
+      {
+        step: 'completed',
+        completed: true,
+        shouldRun: ({ result }) => Boolean(result),
+        run: params.complete,
+      },
+    ],
+  });
+}
+
+/**
+ * For mutations that only touch upstream OpenPath state and have no local
+ * ClassroomPath step. The upstream step always re-runs when the caller passes a
+ * null initialResult, so repeated bulk intents pick up new rows (for example,
+ * machines enrolled after a previous decommission request).
+ */
+export async function runUpstreamOnlyMutationWorkflow<
+  TResult extends Record<string, unknown>,
+  TState,
+  TMetadata extends Record<string, unknown>,
+>(
+  params: UpstreamOnlyMutationWorkflowParams<TResult, TState, TMetadata>
+): Promise<{ metadata: TMetadata; result: TResult | null; state: TState }> {
+  return runMutationWorkflow({
+    operation: params.operation,
+    initialResult: params.initialResult,
+    initialState: params.initialState,
+    metadata: params.metadata,
+    steps: [
+      {
+        step: 'upstream_committed',
+        shouldRun: ({ result }) => !result,
+        run: params.commitUpstream,
       },
       {
         step: 'completed',

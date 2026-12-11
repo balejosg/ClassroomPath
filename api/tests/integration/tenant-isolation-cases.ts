@@ -102,6 +102,14 @@ export const CROSS_TENANT_CASES: Record<string, CrossTenantCase> = {
     groupId: a.groupId,
     value: 'evil.test',
   })),
+  'groups.setRuleEnabled': reject('NOT_FOUND', (a) => ({
+    id: a.ruleId,
+    groupId: a.groupId,
+    enabled: false,
+  })),
+  // bulkSetRulesEnabled is teacherOrAdmin and filters by getAccessibleTenantGroupIds:
+  // tenant A's rule is not in tenant B's accessible set -> FORBIDDEN, not NOT_FOUND.
+  'groups.bulkSetRulesEnabled': reject('FORBIDDEN', (a) => ({ ids: [a.ruleId], enabled: false })),
   // bulkDeleteRules is teacherOrAdmin and filters by getAccessibleTenantGroupIds:
   // tenant A's rule is not in tenant B's accessible set -> FORBIDDEN, not NOT_FOUND.
   'groups.bulkDeleteRules': reject('FORBIDDEN', (a) => ({ ids: [a.ruleId] })),
@@ -154,6 +162,12 @@ export const CROSS_TENANT_CASES: Record<string, CrossTenantCase> = {
   })),
   'classrooms.forgetMachine': reject('NOT_FOUND', (a) => ({
     machineId: a.machineId,
+    classroomId: a.classroomId,
+  })),
+  'classrooms.requestClassroomMachinesDecommission': reject('NOT_FOUND', (a) => ({
+    classroomId: a.classroomId,
+  })),
+  'classrooms.forgetClassroomMachines': reject('NOT_FOUND', (a) => ({
     classroomId: a.classroomId,
   })),
   'classrooms.create': scoped(

@@ -3,9 +3,13 @@ import { TRPCError } from '@trpc/server';
 import {
   cancelMachineDecommission,
   deleteMachineFromClassroom,
+  forgetClassroomMachines,
   getMachineClassroomLink,
+  requestClassroomMachinesDecommission,
   requestMachineDecommission,
 } from '../../db/openpath-repos/classrooms.repo.js';
+import { runUpstreamOnlyMutationWorkflow } from '../../lib/cross-system-workflow-engine.js';
+import { getOrCreateOrganizationMutationOperation } from '../../lib/organization-mutation-workflow/operations.js';
 import { assertOrgClassroomAccess } from '../../lib/tenant-access.js';
 import type { ClassroomWriteContext } from './classroom-write-shared.js';
 
@@ -58,6 +62,79 @@ export async function cancelMachineDecommissionForTenant(params: {
       message: 'Decommission is not pending and cannot be cancelled',
     });
   }
+}
+
+/**
+ * Bulk decommission, one ledger operation per organization+classroom. The
+ * upstream step is re-applied on every call (machine-level idempotency) so a
+ * later enrollment is picked up without duplicating pending commands.
+ */
+export async function requestClassroomMachinesDecommissionForTenant(params: {
+  ctx: ClassroomWriteContext;
+  classroomId: string;
+}): Promise<{ requested: number; skipped: number }> {
+  await assertOrgClassroomAccess(params.ctx.organizationId!, params.classroomId);
+
+  const operation = await getOrCreateOrganizationMutationOperation({
+    kind: 'classroomMachinesDecommission',
+    organizationId: params.ctx.organizationId!,
+    userId: params.ctx.user.sub,
+    classroomId: params.classroomId,
+  });
+
+  const workflow = await runUpstreamOnlyMutationWorkflow<
+    { requested: number; skipped: number },
+    Record<string, never>,
+    Record<string, unknown>
+  >({
+    operation,
+    initialResult: null,
+    initialState: {},
+    metadata: operation.metadata,
+    commitUpstream: async () => {
+      const result = await requestClassroomMachinesDecommission(
+        params.classroomId,
+        params.ctx.user.sub
+      );
+      return { result };
+    },
+    complete: async ({ result }) => (result ? { result } : undefined),
+  });
+
+  return workflow.result ?? { requested: 0, skipped: 0 };
+}
+
+/** Bulk forget, one ledger operation per organization+classroom. */
+export async function forgetClassroomMachinesForTenant(params: {
+  ctx: ClassroomWriteContext;
+  classroomId: string;
+}): Promise<{ removed: number }> {
+  await assertOrgClassroomAccess(params.ctx.organizationId!, params.classroomId);
+
+  const operation = await getOrCreateOrganizationMutationOperation({
+    kind: 'classroomMachinesForget',
+    organizationId: params.ctx.organizationId!,
+    userId: params.ctx.user.sub,
+    classroomId: params.classroomId,
+  });
+
+  const workflow = await runUpstreamOnlyMutationWorkflow<
+    { removed: number },
+    Record<string, never>,
+    Record<string, unknown>
+  >({
+    operation,
+    initialResult: null,
+    initialState: {},
+    metadata: operation.metadata,
+    commitUpstream: async () => {
+      const result = await forgetClassroomMachines(params.classroomId);
+      return { result };
+    },
+    complete: async ({ result }) => (result ? { result } : undefined),
+  });
+
+  return workflow.result ?? { removed: 0 };
 }
 
 /** Removes the machine row without uninstalling the agent (the pre-existing delete). */
