@@ -993,7 +993,10 @@ describe('Production client update canary workflow contracts', () => {
       );
       assert.equal(resetDnsStep?.uses, './.github/actions/restore-windows-runner-dns');
       assert.equal(artifactDnsStep?.uses, './.github/actions/restore-windows-runner-dns');
-      assert.equal(artifactDnsStep?.if, 'always()');
+      assert.equal(
+        artifactDnsStep?.if,
+        "always() && steps.acquire-runner-lock.outcome == 'success'"
+      );
       assert.equal(artifactDnsStep?.['continue-on-error'], true);
       assert.ok(
         guardStepIndex >= 0 && resetStepIndex >= 0 && guardStepIndex < resetStepIndex,
@@ -1409,7 +1412,12 @@ describe('Production client update canary workflow contracts', () => {
         ensureStepIndex < restoreDnsStepIndex && restoreDnsStepIndex < uploadStepIndex,
         `${platform} canary should restore runner DNS after functional evidence and before artifact upload`
       );
-      assert.equal(restoreDnsStep?.if, 'always()');
+      assert.equal(
+        restoreDnsStep?.if,
+        platform === 'Windows'
+          ? "always() && steps.acquire-runner-lock.outcome == 'success'"
+          : 'always()'
+      );
       assert.equal(restoreDnsStep?.['continue-on-error'], true);
       if (platform === 'Windows') {
         assert.equal(restoreDnsStep?.uses, './.github/actions/restore-windows-runner-dns');
@@ -2154,7 +2162,7 @@ describe('Production client update canary workflow contracts', () => {
       'AJAX evidence summary should run after the canary and before artifact upload'
     );
     const restoreDnsStep = restoreDnsStepIndex >= 0 ? steps[restoreDnsStepIndex] : undefined;
-    assert.equal(restoreDnsStep?.if, 'always()');
+    assert.equal(restoreDnsStep?.if, "always() && steps.acquire-runner-lock.outcome == 'success'");
     assert.equal(restoreDnsStep?.['continue-on-error'], true);
     assert.equal(restoreDnsStep?.uses, './.github/actions/restore-windows-runner-dns');
     const uploadStep = uploadStepIndex >= 0 ? steps[uploadStepIndex] : undefined;
@@ -2344,4 +2352,58 @@ test('windows bootstrap canary classifies failure_class infra vs product', () =>
   );
   assert.match(text, /failure_class=product/);
   assert.match(text, /echo "failure_class=\$failure_class" >> "\$GITHUB_OUTPUT"/);
+});
+
+test('every ClassroomPath workflow job using windows-runner-reset.ps1 holds the shared Windows runner lock', () => {
+  const workflows = [
+    {
+      file: '.github/workflows/windows-production-bootstrap-canary.yml',
+      jobId: 'windows-production-bootstrap-canary',
+    },
+    {
+      file: '.github/workflows/production-client-update-canary.yml',
+      jobId: 'windows-client-self-update-canary',
+    },
+  ];
+
+  for (const { file, jobId } of workflows) {
+    const workflow = readProjectWorkflow(file);
+    const steps = (workflow.jobs?.[jobId]?.steps ?? []) as Array<Record<string, unknown>>;
+    const indexOf = (name: string) => steps.findIndex((step) => step.name === name);
+
+    const acquireIndex = indexOf('Acquire shared Windows runner lock');
+    const preflightIndex = indexOf('Remove leftover OpenPath client before dependency install');
+    const restoreDnsIndex = indexOf('Restore Windows runner DNS before artifact upload');
+    const releaseIndex = indexOf('Release shared Windows runner lock');
+
+    assert.ok(
+      acquireIndex >= 0 && preflightIndex > acquireIndex,
+      `${file}:${jobId} must acquire the shared Windows runner lock before resetting the runner`
+    );
+    const acquireStep = steps[acquireIndex];
+    assert.equal(acquireStep?.id, 'acquire-runner-lock');
+    assert.match(
+      String(acquireStep?.run ?? ''),
+      /scripts\/acquire-shared-windows-runner-lock\.ps1/
+    );
+
+    assert.ok(restoreDnsIndex >= 0, `${file}:${jobId} must restore DNS before artifact upload`);
+    const restoreDnsStep = steps[restoreDnsIndex];
+    assert.equal(
+      restoreDnsStep?.if,
+      "always() && steps.acquire-runner-lock.outcome == 'success'",
+      `${file}:${jobId} must not restore runner DNS unless it acquired the shared runner lock`
+    );
+
+    assert.ok(
+      releaseIndex > restoreDnsIndex,
+      `${file}:${jobId} must release the shared Windows runner lock after restoring runner DNS`
+    );
+    const releaseStep = steps[releaseIndex];
+    assert.equal(releaseStep?.if, 'always()');
+    assert.match(
+      String(releaseStep?.run ?? ''),
+      /scripts\/release-shared-windows-runner-lock\.ps1/
+    );
+  }
 });

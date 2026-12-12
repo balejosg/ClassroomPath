@@ -136,6 +136,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Acquire shared Windows runner lock
+        id: acquire-runner-lock
         shell: pwsh
         run: |
           pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/acquire-shared-windows-runner-lock.ps1
@@ -684,7 +685,7 @@ jobs:
           exit $LASTEXITCODE
 
       - name: Restore Windows runner DNS before artifact upload
-        if: always()
+        if: always() && steps.acquire-runner-lock.outcome == 'success'
         continue-on-error: true
         uses: ./.github/actions/restore-windows-runner-dns
 
