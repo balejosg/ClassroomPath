@@ -2,7 +2,7 @@ import { getWeeklySchedulesForTeacher } from '../../db/openpath-repos/schedules.
 import { getOrgClassroomIds } from '../org-classroom-membership.service.js';
 import { loadScheduleMetadataMaps } from './schedule-metadata.service.js';
 import { presentWeeklySchedule } from './schedule-presenter.js';
-import type { ScheduleReadContext } from './schedule-read.service.js';
+import type { ScheduleReadContext } from './schedule-read.types.js';
 import type { DbSchedule } from './schedule-write-shared.service.js';
 
 export async function getTeacherSchedulesForTenant(params: { ctx: ScheduleReadContext }) {

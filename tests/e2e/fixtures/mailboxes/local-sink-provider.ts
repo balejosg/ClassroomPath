@@ -8,7 +8,7 @@ import type {
   MailboxFixtureResult,
   MailboxProvider,
   WaitForMessageOptions,
-} from '../mailbox-provider.js';
+} from '../mailbox-provider.types.js';
 import {
   createE2EWorkerRuntime,
   prefixWorkerScopedLocalPart,

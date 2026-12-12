@@ -1,13 +1,11 @@
 import type {
-  MailTmAddress,
-  MailTmAttachment,
   MailTmMessage,
   MailTmMessageSummary,
   MailboxFixture,
   MailboxFixtureResult,
   MailboxProvider,
   WaitForMessageOptions,
-} from '../mailbox-provider.js';
+} from '../mailbox-provider.types.js';
 import {
   extractLinksFromMessage,
   extractOtpFromMessage,

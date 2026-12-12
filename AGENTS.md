@@ -84,7 +84,6 @@ Release and deploy (operational work: see Public Repository Posture):
 - `release:promote`: **canonical inspect entry point; dry-run by default**. With `--execute` it runs the full promotion sequence (evidence validation, staging deploy, health check, tag push, canary); `npm run release:promote -- --auto-tag --execute` is the orchestrated sequence.
 - `promote:current-staging`: reads live staging state, verifies the staging-candidate SHA, then **creates and pushes the next patch production tag to origin**. Maintainers needing an explicit tag: `bash scripts/tag-production-release.sh <tag>`.
 - `deploy:staging`: **deploys to the staging host over SSH**; requires `STAGING_HOST`, `STAGING_USER` and `STAGING_SSH_KEY` in `.env.local` or the environment, and prompts for confirmation. `deploy:staging:assume-yes` suppresses every prompt.
-- `promote:production`, `promote:production:full`, `release:production`: **deprecated no-op shims** that print the canonical pair and exit 2 without acting. Do not use them.
 
 ## Architecture Boundary
 

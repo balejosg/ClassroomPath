@@ -356,18 +356,9 @@ describe('Deployment foundation contracts', () => {
       packageJson.scripts?.['verify:production-promotion-dry'],
       'node scripts/production-promotion-dry-validate.mjs'
     );
-    assert.equal(
-      packageJson.scripts?.['release:production'],
-      'node scripts/deprecated-promotion-alias.mjs release:production'
-    );
-    assert.equal(
-      packageJson.scripts?.['promote:production'],
-      'node scripts/deprecated-promotion-alias.mjs promote:production'
-    );
-    assert.equal(
-      packageJson.scripts?.['promote:production:full'],
-      'node scripts/deprecated-promotion-alias.mjs promote:production:full'
-    );
+    assert.strictEqual(packageJson.scripts?.['release:production'], undefined);
+    assert.strictEqual(packageJson.scripts?.['promote:production'], undefined);
+    assert.strictEqual(packageJson.scripts?.['promote:production:full'], undefined);
     assert.equal(
       packageJson.scripts?.['promote:current-staging'],
       'bash scripts/promote-current-staging-candidate.sh'
@@ -459,37 +450,30 @@ describe('Deployment foundation contracts', () => {
     assert.ok(!runbook.includes('git tag v1.2.4'));
   });
 
-  test('deprecated promotion aliases print the canonical pair and exit 2 without acting', () => {
-    const deprecatedAliases = [
-      'promote:production',
-      'promote:production:full',
-      'release:production',
-    ];
-
-    for (const alias of deprecatedAliases) {
-      const result = spawnSync(
-        process.execPath,
-        ['scripts/deprecated-promotion-alias.mjs', alias],
-        { cwd: projectRoot, encoding: 'utf-8' }
-      );
-
-      assert.equal(result.status, 2, `${alias} shim must exit 2 (deprecated, performs no action)`);
-      assert.match(result.stderr, /DEPRECATED/);
-      assert.match(result.stderr, /npm run release:promote/);
-      assert.match(result.stderr, /npm run promote:current-staging/);
-      assert.doesNotMatch(result.stderr, /git (tag|push)/);
-    }
-  });
-
-  test('npm forwards the deprecation shim exit code unchanged', () => {
-    // Also pins the npm exit-code passthrough that the nightly workflow's
+  test('npm forwards script exit codes unchanged', () => {
+    // Pins the npm exit-code passthrough that the nightly workflow's
     // `$status -eq 10` branch (nightly-staging-candidate.yml) relies on.
-    const result = spawnSync('npm', ['run', 'promote:production'], {
-      cwd: projectRoot,
-      encoding: 'utf-8',
-    });
+    const tempDir = mkdtempSync(resolve(tmpdir(), 'classroompath-npm-exit-'));
+    try {
+      writeFileSync(
+        resolve(tempDir, 'package.json'),
+        JSON.stringify({
+          name: 'npm-exit-passthrough-test',
+          private: true,
+          scripts: {
+            'exit-ten': 'node -e "process.exit(10)"',
+          },
+        })
+      );
+      const result = spawnSync('npm', ['run', 'exit-ten'], {
+        cwd: tempDir,
+        encoding: 'utf-8',
+      });
 
-    assert.equal(result.status, 2, 'npm run must forward the shim exit code unchanged');
+      assert.equal(result.status, 10, 'npm run must forward the script exit code unchanged');
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
   });
 
   test('verification runners keep coverage and Docker cleanup policy centralized', () => {

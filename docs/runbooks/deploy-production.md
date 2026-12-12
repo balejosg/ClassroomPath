@@ -107,8 +107,8 @@ update flow.
 highest completed rung must be `production evidence` or `target-platform symptom cleared` before
 reporting production resolution.
 
-The retired aliases `promote:production`, `promote:production:full`, and `release:production` are
-no-op deprecation shims: they print this canonical pair and exit 2 without tagging or deploying.
+The retired aliases `promote:production`, `promote:production:full`, and `release:production` have
+been removed from `package.json`; use `release:promote` or `promote:current-staging` instead.
 
 The release-candidate staging path and production path share the same runtime executor for the
 mutation boundary, migration, switch, health, readiness, live identity, state activation, terminal

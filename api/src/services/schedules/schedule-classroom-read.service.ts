@@ -11,7 +11,7 @@ import {
   presentOneOffScheduleWithPermissions,
   presentWeeklyScheduleWithPermissions,
 } from './schedule-permission-presenter.js';
-import type { ScheduleReadContext } from './schedule-read.service.js';
+import type { ScheduleReadContext } from './schedule-read.types.js';
 import type { DbSchedule } from './schedule-write-shared.service.js';
 
 async function loadClassroomOrThrow(classroomId: string) {

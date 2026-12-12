@@ -1,4 +1,4 @@
-import type { MailTmMessage } from '../mailbox-provider.js';
+import type { MailTmMessage } from '../mailbox-provider.types.js';
 
 export function matchesLink(link: string, urlIncludes?: string, urlPattern?: RegExp): boolean {
   if (urlIncludes && !link.includes(urlIncludes)) {
