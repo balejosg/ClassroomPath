@@ -3,55 +3,60 @@ updates:
   - package-ecosystem: 'github-actions'
     directory: '/'
     schedule:
-      interval: 'weekly'
-      day: 'monday'
-    open-pull-requests-limit: 5
+      interval: 'monthly'
+    open-pull-requests-limit: 2
     labels:
       - 'dependencies'
       - 'github-actions'
+    groups:
+      github-actions-minor-patch:
+        patterns:
+          - '*'
+        update-types:
+          - 'minor'
+          - 'patch'
+    ignore:
+      - dependency-name: '*'
+        update-types:
+          - 'version-update:semver-major'
 
+  # Monorepo npm workspaces (root, api, react-spa, contracts, presenters, testkit, trpc-contract)
   - package-ecosystem: 'npm'
     directory: '/'
     schedule:
-      interval: 'weekly'
-      day: 'monday'
-    open-pull-requests-limit: 5
+      interval: 'monthly'
+    open-pull-requests-limit: 2
     labels:
       - 'dependencies'
       - 'npm'
-      - 'root'
-    versioning-strategy: increase
-
-  - package-ecosystem: 'npm'
-    directory: '/api'
-    schedule:
-      interval: 'weekly'
-      day: 'monday'
-    open-pull-requests-limit: 5
-    labels:
-      - 'dependencies'
-      - 'npm'
-      - 'api'
-    versioning-strategy: increase
-
-  - package-ecosystem: 'npm'
-    directory: '/react-spa'
-    schedule:
-      interval: 'weekly'
-      day: 'monday'
-    open-pull-requests-limit: 5
-    labels:
-      - 'dependencies'
-      - 'npm'
-      - 'react-spa'
-    versioning-strategy: increase
+    groups:
+      npm-minor-patch:
+        patterns:
+          - '*'
+        update-types:
+          - 'minor'
+          - 'patch'
+    ignore:
+      - dependency-name: '*'
+        update-types:
+          - 'version-update:semver-major'
 
   - package-ecosystem: 'docker'
     directory: '/docker'
     schedule:
-      interval: 'weekly'
-      day: 'monday'
-    open-pull-requests-limit: 5
+      interval: 'monthly'
+    open-pull-requests-limit: 2
     labels:
       - 'dependencies'
       - 'docker'
+    groups:
+      docker-minor-patch:
+        patterns:
+          - '*'
+        update-types:
+          - 'minor'
+          - 'patch'
+    ignore:
+      - dependency-name: '*'
+        update-types:
+          - 'version-update:semver-major'
