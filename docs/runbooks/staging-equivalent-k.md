@@ -26,7 +26,7 @@ host boundary, not by a test-only Compose override.
 
 ## Repository entrypoint and safety fence
 
-The implementation is [`scripts/staging-equivalent-harness.sh`](../../scripts/staging-equivalent-harness.sh).
+The CLI entrypoint is [`scripts/staging-equivalent-harness.sh`](../../scripts/staging-equivalent-harness.sh), which delegates its implementation to the cohesive modules under `scripts/lib/staging-equivalent/`.
 It has two classes of commands:
 
 - Read-only/local-evidence commands: `validate-environment`, `validate-host-path`,

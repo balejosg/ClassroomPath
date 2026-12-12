@@ -6,6 +6,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -17,6 +18,33 @@ import test from 'node:test';
 
 const projectRoot = resolve(import.meta.dirname, '..');
 const harnessPath = resolve(projectRoot, 'scripts/staging-equivalent-harness.sh');
+const harnessModulesDir = resolve(projectRoot, 'scripts/lib/staging-equivalent');
+const harnessModuleFiles = [
+  'core.sh',
+  'environment.sh',
+  'release-bundle.sh',
+  'attestation.sh',
+  'evidence.sh',
+  'recovery-authority.sh',
+  'rollback.sh',
+  'forward-policy.sh',
+  'fault-watchdog.sh',
+  'provision.sh',
+  'legs.sh',
+] as const;
+
+type HarnessModuleFile = (typeof harnessModuleFiles)[number];
+
+function readHarnessModule(name: HarnessModuleFile): string {
+  return readFileSync(resolve(harnessModulesDir, name), 'utf8');
+}
+
+function readAllHarnessSources(): string {
+  return [
+    readFileSync(harnessPath, 'utf8'),
+    ...harnessModuleFiles.map((name) => readHarnessModule(name)),
+  ].join('\n');
+}
 
 const candidateSha = 'c'.repeat(40);
 const recoverySha = 'a'.repeat(40);
@@ -789,7 +817,7 @@ test('K runtime allowlist matches production deploy inputs and keeps K email pol
     'STRIPE_PILOT_PRICE',
     'CP_EMAIL_PREFLIGHT_ALLOW_DAILY_QUOTA',
   ];
-  const harnessSource = readFileSync(harnessPath, 'utf8');
+  const harnessSource = readHarnessModule('core.sh');
   const allowlistBlock = harnessSource.match(
     /K_FORWARD_RUNTIME_ENV_NAMES=\((?<allowlist>[\s\S]*?)\n\)/u
   )?.groups?.allowlist;
@@ -1014,27 +1042,22 @@ test('K forward skips email preflight without changing production or staging pol
 });
 
 test('leg host evidence records the observed npm field from host admission', () => {
-  const source = readFileSync(
-    resolve(projectRoot, 'scripts/staging-equivalent-harness.sh'),
-    'utf8'
-  );
-  const npmEvidence = source.match(
+  const legsSource = readHarnessModule('legs.sh');
+  const allSources = readAllHarnessSources();
+  const npmEvidence = legsSource.match(
     /k_record "\$records" host npm_observed "\$\{K_[A-Z_]+:-unknown\}"/gu
   );
   assert.equal(npmEvidence?.length, 2);
-  assert.doesNotMatch(source, /host npm_observed "\$\{K_NPM_OBSERVED:-unknown\}"/u);
-  assert.match(source, /host npm_observed "\$\{K_HOST_NPM_OBSERVED:-unknown\}"/u);
+  assert.doesNotMatch(allSources, /host npm_observed "\$\{K_NPM_OBSERVED:-unknown\}"/u);
+  assert.match(legsSource, /host npm_observed "\$\{K_HOST_NPM_OBSERVED:-unknown\}"/u);
 });
 
 test('runtime snapshot resolves image digests from the inspected image object', () => {
-  const source = readFileSync(
-    resolve(projectRoot, 'scripts/staging-equivalent-harness.sh'),
-    'utf8'
-  );
-  const snapshotService = source.slice(
-    source.indexOf('k_snapshot_service()'),
-    source.indexOf('\nk_snapshot_volume()', source.indexOf('k_snapshot_service()'))
-  );
+  const source = readHarnessModule('attestation.sh');
+  const start = source.indexOf('k_snapshot_service()');
+  const end = source.indexOf('\nk_snapshot_volume()', start);
+  assert.ok(start >= 0 && end > start);
+  const snapshotService = source.slice(start, end);
 
   assert.match(snapshotService, /image_id="\$\(docker inspect -f '\{\{\.Image\}\}' "\$id"\)"/u);
   assert.match(snapshotService, /docker image inspect -f '\{\{range \.RepoDigests\}\}/u);
@@ -2119,12 +2142,9 @@ test('fault target evidence is bound to the current transaction and watchdog inv
 });
 
 test('provisioning orders migrations before application runtime and records owned resources for retry cleanup', () => {
-  const source = readFileSync(
-    resolve(projectRoot, 'scripts/staging-equivalent-harness.sh'),
-    'utf8'
-  );
-  const provisionStart = source.indexOf('k_provision_p()');
-  const provisionEnd = source.indexOf('\nk_execute_fault_leg()', provisionStart);
+  const source = readHarnessModule('provision.sh');
+  const provisionStart = source.indexOf('k_provision_p() (');
+  const provisionEnd = source.indexOf('\n)', provisionStart);
   assert.ok(provisionStart >= 0 && provisionEnd > provisionStart);
   const provisionSource = source.slice(provisionStart, provisionEnd);
   const migrationIndex = provisionSource.indexOf('run-migrations-docker.sh');
@@ -2472,25 +2492,22 @@ test('provisioning cleanup is ownership-bound and retryable after a partial comp
 });
 
 test('manual rollback fence consumes durable R without history or candidate helpers', () => {
-  const source = readFileSync(
-    resolve(projectRoot, 'scripts/staging-equivalent-harness.sh'),
-    'utf8'
-  );
-  assert.match(source, /k_validate_manual_rollback_fence/u);
-  assert.match(source, /K_MANUAL_ROLLBACK/u);
-  assert.match(source, /K_RECOVERY_PERSISTED_FILE/u);
-  assert.match(source, /history_file=""/u);
+  const allSources = readAllHarnessSources();
+  const entrypointSource = readFileSync(harnessPath, 'utf8');
+  assert.match(allSources, /k_validate_manual_rollback_fence/u);
+  assert.match(allSources, /K_MANUAL_ROLLBACK/u);
+  assert.match(allSources, /K_RECOVERY_PERSISTED_FILE/u);
+  assert.match(allSources, /history_file=""/u);
+  const rollbackBranchIndex = entrypointSource.indexOf('rollback)');
+  assert.ok(rollbackBranchIndex >= 0);
   assert.doesNotMatch(
-    source.slice(source.indexOf('rollback)')),
+    entrypointSource.slice(rollbackBranchIndex),
     /k_validate_transaction_history[^\n]*K_TRANSACTION/u
   );
 });
 
 test('all post-boundary exits advertise independent safety and evidence outcomes', () => {
-  const source = readFileSync(
-    resolve(projectRoot, 'scripts/staging-equivalent-harness.sh'),
-    'utf8'
-  );
+  const source = readAllHarnessSources();
   assert.match(source, /SAFETY_OUTCOME/u);
   assert.match(source, /EVIDENCE_OUTCOME/u);
   assert.match(source, /RECOVERY_ATTEMPTED/u);
@@ -2532,7 +2549,7 @@ test('transaction validator preserves current until commit and rollback is candi
       /transition contract passed/u
     );
 
-    const harness = readFileSync(harnessPath, 'utf8');
+    const harness = readAllHarnessSources();
     assert.match(harness, /bash -s < "\$K_RECOVERY_WRAPPER_FILE"/u);
     assert.match(harness, /cmp -- "\$K_RECOVERY_TRANSMITTED_FILE"/u);
     assert.match(harness, /PRODUCTION_CONTAINER_PLATFORM=/u);
@@ -2747,10 +2764,7 @@ test('diagnostic artifacts are bounded and sanitized before provenance is accept
 });
 
 test('harness documents the real production topology and explicit no-K default', () => {
-  const source = readFileSync(
-    resolve(projectRoot, 'scripts/staging-equivalent-harness.sh'),
-    'utf8'
-  );
+  const source = readAllHarnessSources();
   assert.match(source, /classroompath-production/u);
   assert.match(source, /K_ENVIRONMENT=staging-equivalent/u);
   assert.match(source, /--confirm-staging-equivalent/u);
@@ -2761,4 +2775,54 @@ test('harness documents the real production topology and explicit no-K default',
   assert.doesNotMatch(source, /gh variable/u);
   assert.doesNotMatch(source, /production-recovery-authority\.yml/u);
   assert.doesNotMatch(source, /git clean -[fd]/u);
+});
+
+test('modular layout stays complete, ordered, syntax-valid, and side-effect-free on source', () => {
+  const actualModules = readdirSync(harnessModulesDir).sort();
+  const expectedModules = [...harnessModuleFiles].sort();
+  assert.deepEqual(actualModules, expectedModules);
+
+  const entrypointSource = readFileSync(harnessPath, 'utf8');
+  let lastIndex = -1;
+  for (const moduleFile of harnessModuleFiles) {
+    const directive = `# shellcheck source=lib/staging-equivalent/${moduleFile}`;
+    const idx = entrypointSource.indexOf(directive);
+    assert.ok(idx > lastIndex, `entrypoint must source ${moduleFile} in DAG order`);
+    lastIndex = idx;
+
+    const moduleSource = readHarnessModule(moduleFile);
+    assert.doesNotMatch(moduleSource, /^\s*set\s+-(?:e|euo\s+pipefail)\b/mu);
+  }
+
+  const allFiles = [
+    harnessPath,
+    ...harnessModuleFiles.map((name) => resolve(harnessModulesDir, name)),
+  ];
+  for (const file of allFiles) {
+    runShell(['-n', file]);
+  }
+});
+
+test('sourcing the entrypoint exposes all 158 k_* functions without mutating caller shell flags', () => {
+  const output = runShell([
+    '-c',
+    [
+      'before="$-"',
+      `source "${harnessPath}"`,
+      'after="$-"',
+      'K_HARNESS_DIR="/tmp/override-check"',
+      'printf "BEFORE=%s\\nAFTER=%s\\nDIR=%s\\n" "$before" "$after" "$K_HARNESS_DIR"',
+      "declare -F | awk '{print $3}' | grep '^k_' | sort",
+    ].join('\n'),
+  ]);
+  const lines = output.trim().split('\n');
+  const beforeLine = lines.find((line) => line.startsWith('BEFORE='));
+  const afterLine = lines.find((line) => line.startsWith('AFTER='));
+  const dirLine = lines.find((line) => line.startsWith('DIR='));
+  assert.ok(beforeLine && afterLine);
+  assert.equal(afterLine.slice('AFTER='.length), beforeLine.slice('BEFORE='.length));
+  assert.equal(dirLine, 'DIR=/tmp/override-check');
+
+  const funcs = lines.filter((line) => line.startsWith('k_'));
+  assert.equal(funcs.length, 158);
 });
