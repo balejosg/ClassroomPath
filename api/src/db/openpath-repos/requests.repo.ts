@@ -67,6 +67,12 @@ export async function getRecentRequestsForGroup(
       | 'reason'
       | 'status'
       | 'requesterEmail'
+      | 'source'
+      | 'machineHostname'
+      | 'originHost'
+      | 'originPage'
+      | 'clientVersion'
+      | 'errorType'
       | 'createdAt'
       | 'updatedAt'
       | 'resolvedAt'
@@ -82,6 +88,12 @@ export async function getRecentRequestsForGroup(
       reason: requests.reason,
       status: requests.status,
       requesterEmail: requests.requesterEmail,
+      source: requests.source,
+      machineHostname: requests.machineHostname,
+      originHost: requests.originHost,
+      originPage: requests.originPage,
+      clientVersion: requests.clientVersion,
+      errorType: requests.errorType,
       createdAt: requests.createdAt,
       updatedAt: requests.updatedAt,
       resolvedAt: requests.resolvedAt,

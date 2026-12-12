@@ -5,10 +5,16 @@ import { fileURLToPath } from 'node:url';
 
 import {
   discoverMirroredTables,
+  extractColumnSpecs,
   extractTableColumns,
+  extractTableColumnSpecs,
+  findColumnDrifts,
+  findExtraMirrorColumns,
   findMissingColumns,
+  findUnallowlistedColumnDrifts,
   findUnallowlistedMissingColumns,
   type SchemaMirrorAllowlist,
+  type SchemaMirrorDriftAllowlist,
 } from './helpers/schema-mirror-diff.js';
 
 // Pure source-text contract test: no DB connection, no drizzle runtime.
@@ -140,15 +146,6 @@ const ALLOWLISTED_MISSING_COLUMNS: SchemaMirrorAllowlist = {
         'CP never reads or writes roles.updated_at. Role rows are mutated via targeted UPDATEs ' +
         '(group membership changes, revoke) that do not track a last-modified timestamp on the CP side.',
     },
-    {
-      column: 'expires_at',
-      reason:
-        'KNOWN GAP, not fixed by this guard: OpenPath supports temporary/expiring role grants (see ' +
-        'upstream/openpath/api/src/services/user-service-shared.ts:35), but CP role-authorization code ' +
-        '(api/src/lib/tenant-access.ts, api/src/lib/openpath-roles.ts) never checks expiry, so an ' +
-        'OpenPath-expired role would still be treated as active by CP. Allowlisted pending a follow-up ' +
-        'task to mirror this column and enforce expiry in tenant-access.ts.',
-    },
   ],
   whitelist_groups: [
     {
@@ -165,40 +162,80 @@ const ALLOWLISTED_MISSING_COLUMNS: SchemaMirrorAllowlist = {
         'Ownership within a CP organization is derived from cp_organization_groups plus role membership.',
     },
   ],
-  requests: [
-    {
-      column: 'source',
-      reason:
-        'KNOWN GAP, not fixed by this guard: OpenPath own student-facing access-request route ' +
-        '(upstream/openpath/api/src/routes/public-requests.ts:70-88) writes source/machine_hostname/' +
-        'origin_host/origin_page/client_version/error_type as diagnostic context on every request. CP ' +
-        'teacher-facing request list (api/src/services/request-read.service.ts, listTenantRequests) ' +
-        'selects against CP own Drizzle requests table object, which only returns declared columns, so ' +
-        'this diagnostic context is silently dropped before a teacher ever sees it. Allowlisted pending a ' +
-        'follow-up task to mirror these 6 columns and surface them in the request-approval UI.',
-    },
-    {
-      column: 'machine_hostname',
-      reason: 'Same follow-up as requests.source above -- part of the same diagnostic-context gap.',
-    },
-    {
-      column: 'origin_host',
-      reason: 'Same follow-up as requests.source above -- part of the same diagnostic-context gap.',
-    },
-    {
-      column: 'origin_page',
-      reason: 'Same follow-up as requests.source above -- part of the same diagnostic-context gap.',
-    },
-    {
-      column: 'client_version',
-      reason: 'Same follow-up as requests.source above -- part of the same diagnostic-context gap.',
-    },
-    {
-      column: 'error_type',
-      reason: 'Same follow-up as requests.source above -- part of the same diagnostic-context gap.',
-    },
-  ],
 };
+
+const ALLOWLISTED_COLUMN_DRIFTS: SchemaMirrorDriftAllowlist = {};
+
+void describe('extractColumnSpecs & drift comparator (self-check)', () => {
+  void it('parses comments with commas/apostrophes, .$type<{...}>(), .references(...), and ignores modifier order', () => {
+    const upstreamBlock = `{
+      // agent's primary identifier, with comma
+      id: varchar('id', { length: 50 }).primaryKey(),
+      /* block comment with 'apostrophe', and, commas */
+      hostname: varchar('hostname', { length: 255 }).notNull().unique(),
+      configPosture: jsonb('config_posture').$type<{ a: string; b: number; }>(),
+      groupId: varchar('group_id', { length: 50 }).notNull().references(() => groups.id, { onDelete: 'cascade' }),
+      tags: text('tags').array().default(sql\`'{}'::text[]\`).notNull(),
+      createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+    }`;
+    const mirrorBlock = `{
+      id: varchar('id', { length: 50 }).primaryKey(),
+      hostname: varchar('hostname', { length: 255 }).unique().notNull(),
+      configPosture: jsonb('config_posture').$type<Record<string, unknown>>(),
+      groupId: varchar('group_id', { length: 50 }).notNull(),
+      tags: text('tags').notNull().default(sql\`'{}'::text[]\`).array(),
+      createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+    }`;
+
+    const upstreamSpecs = extractColumnSpecs(upstreamBlock);
+    const mirrorSpecs = extractColumnSpecs(mirrorBlock);
+
+    assert.strictEqual(upstreamSpecs.length, 6);
+    assert.deepStrictEqual(findColumnDrifts(upstreamSpecs, mirrorSpecs), []);
+  });
+
+  void it('detects drifts in length, notNull, builder, isArray, withTimezone, and defaultExpr', () => {
+    const upstreamSpecs = extractColumnSpecs(`{
+      a: varchar('a', { length: 50 }).notNull(),
+      b: text('b').array(),
+      c: timestamp('c', { withTimezone: true }).defaultNow(),
+    }`);
+    const mirrorSpecs = extractColumnSpecs(`{
+      a: varchar('a', { length: 100 }),
+      b: varchar('b', { length: 255 }),
+      c: timestamp('c', { withTimezone: false }).default('now'),
+    }`);
+
+    const drifts = findColumnDrifts(upstreamSpecs, mirrorSpecs);
+    const fields = drifts.map((d) => `${d.column}.${d.field}`).sort();
+    assert.deepStrictEqual(fields, [
+      'a.length',
+      'a.notNull',
+      'b.builder',
+      'b.isArray',
+      'b.length',
+      'c.defaultExpr',
+      'c.withTimezone',
+    ]);
+  });
+
+  void it('detects extra mirror columns not present in upstream', () => {
+    assert.deepStrictEqual(findExtraMirrorColumns(['a', 'b'], ['a', 'b', 'extra_col']), [
+      'extra_col',
+    ]);
+  });
+
+  void it('throws on a stale drift allowlist entry', () => {
+    const specs = extractColumnSpecs(`{ id: varchar('id', { length: 50 }).primaryKey() }`);
+    assert.throws(
+      () =>
+        findUnallowlistedColumnDrifts(specs, specs, 'fake_table', {
+          fake_table: [{ column: 'id', field: 'length', reason: 'stale test entry' }],
+        }),
+      /Stale drift allowlist entry/
+    );
+  });
+});
 
 void describe('openpath schema mirror contract (all mirrored tables)', () => {
   const mirroredTables = discoverMirroredTables(CP_MIRROR_PATH);
@@ -207,6 +244,8 @@ void describe('openpath schema mirror contract (all mirrored tables)', () => {
     void describe(`table: ${sqlName} (mirror export '${exportName}')`, () => {
       const upstreamColumns = extractTableColumns(OPENPATH_SCHEMA_PATH, sqlName);
       const mirrorColumns = extractTableColumns(CP_MIRROR_PATH, sqlName);
+      const upstreamSpecs = extractTableColumnSpecs(OPENPATH_SCHEMA_PATH, sqlName);
+      const mirrorSpecs = extractTableColumnSpecs(CP_MIRROR_PATH, sqlName);
 
       void it('parses a non-empty column set from both schema files', () => {
         assert.ok(
@@ -238,6 +277,33 @@ void describe('openpath schema mirror contract (all mirrored tables)', () => {
             `or (b) if ClassroomPath genuinely never needs the column, add an entry with a reason to ` +
             `ALLOWLISTED_MISSING_COLUMNS['${sqlName}'] in ` +
             `api/tests/openpath-schema-mirror.contract.test.ts.`
+        );
+      });
+
+      void it('has zero extra columns in the mirror that do not exist in upstream', () => {
+        const extra = findExtraMirrorColumns(upstreamColumns, mirrorColumns);
+
+        assert.deepStrictEqual(
+          extra,
+          [],
+          `ClassroomPath's OpenPath mirror (api/src/db/openpath.ts, export '${exportName}') ` +
+            `declares extra column(s) not present in upstream '${sqlName}': ${extra.join(', ')}.`
+        );
+      });
+
+      void it('has zero unallowlisted ColumnSpec drifts from upstream', () => {
+        const drifts = findUnallowlistedColumnDrifts(
+          upstreamSpecs,
+          mirrorSpecs,
+          sqlName,
+          ALLOWLISTED_COLUMN_DRIFTS
+        );
+
+        assert.deepStrictEqual(
+          drifts,
+          [],
+          `ClassroomPath's OpenPath mirror (api/src/db/openpath.ts, export '${exportName}') ` +
+            `has column drift(s) vs upstream '${sqlName}': ${JSON.stringify(drifts)}`
         );
       });
     });

@@ -93,7 +93,7 @@ function expectedHostState(
   expectedHosts: string[],
   rows: {
     rules: { value: string; type: string }[];
-    requests: { domain: string; status: string; createdAt: Date | string | null }[];
+    requests: { domain: string; status: string | null; createdAt: Date | string | null }[];
   }
 ) {
   return Object.fromEntries(

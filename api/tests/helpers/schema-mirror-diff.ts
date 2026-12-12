@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 
+import { stripComments } from './strip-comments.js';
+
 // Shared text-parsing helpers for OpenPath <-> ClassroomPath Drizzle schema-mirror
 // contract tests (see api/tests/openpath-schema-mirror.contract.test.ts).
 //
@@ -235,4 +237,294 @@ export function findUnallowlistedMissingColumns(
   }
 
   return missing.filter((column) => !allowlistedColumns.has(column));
+}
+
+export interface ColumnSpec {
+  sqlName: string;
+  propertyName: string;
+  builder: string;
+  length: number | null;
+  withTimezone: boolean | null;
+  isArray: boolean;
+  notNull: boolean;
+  defaultExpr: string | null;
+}
+
+export type ColumnSpecField =
+  | 'propertyName'
+  | 'builder'
+  | 'length'
+  | 'withTimezone'
+  | 'isArray'
+  | 'notNull'
+  | 'defaultExpr';
+
+export interface ColumnDrift {
+  column: string;
+  field: ColumnSpecField;
+  upstream: string | number | boolean | null;
+  mirror: string | number | boolean | null;
+}
+
+export interface AllowlistedColumnDrift {
+  column: string;
+  field: ColumnSpecField;
+  reason: string;
+}
+
+export type SchemaMirrorDriftAllowlist = Record<string, AllowlistedColumnDrift[]>;
+
+const COLUMN_BUILDER_SET = new Set(COLUMN_BUILDER_NAMES);
+
+function skipAngleBrackets(text: string, openIndex: number): number {
+  let depth = 0;
+  let i = openIndex;
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch === "'" || ch === '"' || ch === '`') {
+      const quote = ch;
+      i++;
+      while (i < text.length && text[i] !== quote) {
+        if (text[i] === '\\') i++;
+        i++;
+      }
+      i++;
+      continue;
+    }
+    if (ch === '=' && text[i + 1] === '>') {
+      i += 2;
+      continue;
+    }
+    if (ch === '<') {
+      depth++;
+    } else if (ch === '>') {
+      depth--;
+      if (depth === 0) return i;
+    }
+    i++;
+  }
+  throw new Error(`No matching '>' found for '<' at index ${openIndex}`);
+}
+
+function splitTopLevelEntries(innerBlock: string): string[] {
+  const entries: string[] = [];
+  let start = 0;
+  let parenDepth = 0;
+  let braceDepth = 0;
+  let bracketDepth = 0;
+  let i = 0;
+
+  while (i < innerBlock.length) {
+    const ch = innerBlock[i];
+
+    if (ch === "'" || ch === '"' || ch === '`') {
+      const quote = ch;
+      i++;
+      while (i < innerBlock.length && innerBlock[i] !== quote) {
+        if (innerBlock[i] === '\\') i++;
+        i++;
+      }
+      i++;
+      continue;
+    }
+
+    if (ch === '<' && innerBlock.slice(Math.max(0, i - 5), i) === '$type') {
+      i = skipAngleBrackets(innerBlock, i) + 1;
+      continue;
+    }
+
+    if (ch === '(') parenDepth++;
+    else if (ch === ')') parenDepth--;
+    else if (ch === '{') braceDepth++;
+    else if (ch === '}') braceDepth--;
+    else if (ch === '[') bracketDepth++;
+    else if (ch === ']') bracketDepth--;
+    else if (ch === ',' && parenDepth === 0 && braceDepth === 0 && bracketDepth === 0) {
+      const entry = innerBlock.slice(start, i).trim();
+      if (entry) entries.push(entry);
+      start = i + 1;
+    }
+
+    i++;
+  }
+
+  const tail = innerBlock.slice(start).trim();
+  if (tail) entries.push(tail);
+  return entries;
+}
+
+function parseChainedMethods(chain: string): Array<{ name: string; argsText: string }> {
+  const methods: Array<{ name: string; argsText: string }> = [];
+  let i = 0;
+
+  while (i < chain.length) {
+    while (i < chain.length && /\s/.test(chain[i])) i++;
+    if (i >= chain.length) break;
+    if (chain[i] !== '.') {
+      i++;
+      continue;
+    }
+    i++; // skip '.'
+
+    while (i < chain.length && /\s/.test(chain[i])) i++;
+    const nameStart = i;
+    while (i < chain.length && /[a-zA-Z0-9_$]/.test(chain[i])) i++;
+    const name = chain.slice(nameStart, i);
+    if (!name) continue;
+
+    while (i < chain.length && /\s/.test(chain[i])) i++;
+    if (chain[i] === '<') {
+      i = skipAngleBrackets(chain, i) + 1;
+      while (i < chain.length && /\s/.test(chain[i])) i++;
+    }
+
+    if (chain[i] === '(') {
+      const closeParen = findMatchingBracket(chain, i);
+      const argsText = chain.slice(i + 1, closeParen);
+      methods.push({ name, argsText });
+      i = closeParen + 1;
+    }
+  }
+
+  return methods;
+}
+
+export function extractColumnSpecs(columnsBlock: string): ColumnSpec[] {
+  const cleaned = stripComments(columnsBlock).trim();
+  const inner = cleaned.startsWith('{') && cleaned.endsWith('}') ? cleaned.slice(1, -1) : cleaned;
+
+  const entries = splitTopLevelEntries(inner);
+  const specs: ColumnSpec[] = [];
+
+  for (const entry of entries) {
+    const headerMatch = /^([a-zA-Z_$][a-zA-Z0-9_$]*)\s*:\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/.exec(
+      entry
+    );
+    if (!headerMatch) continue;
+
+    const propertyName = headerMatch[1];
+    const builder = headerMatch[2];
+    if (!COLUMN_BUILDER_SET.has(builder)) continue;
+
+    const openParenIndex = entry.indexOf('(', headerMatch[0].length - 1);
+    const closeParenIndex = findMatchingBracket(entry, openParenIndex);
+    const builderArgs = entry.slice(openParenIndex + 1, closeParenIndex);
+
+    const sqlNameMatch = /^\s*['"]([a-zA-Z][a-zA-Z0-9_]*)['"]/.exec(builderArgs);
+    if (!sqlNameMatch) continue;
+    const sqlName = sqlNameMatch[1];
+
+    const lengthMatch = /\blength\s*:\s*(\d+)/.exec(builderArgs);
+    const length = lengthMatch ? Number(lengthMatch[1]) : null;
+
+    const tzMatch = /\bwithTimezone\s*:\s*(true|false)/.exec(builderArgs);
+    const withTimezone = tzMatch ? tzMatch[1] === 'true' : null;
+
+    const chain = entry.slice(closeParenIndex + 1);
+    const methods = parseChainedMethods(chain);
+
+    const isArray = methods.some((m) => m.name === 'array');
+    const notNull = methods.some((m) => m.name === 'notNull' || m.name === 'primaryKey');
+
+    let defaultExpr: string | null = null;
+    if (methods.some((m) => m.name === 'defaultNow')) {
+      defaultExpr = 'defaultNow()';
+    } else if (methods.some((m) => m.name === 'defaultRandom')) {
+      defaultExpr = 'defaultRandom()';
+    } else {
+      const defMethod = methods.find((m) => m.name === 'default');
+      if (defMethod) {
+        defaultExpr = `default(${defMethod.argsText.trim().replace(/\s+/g, ' ')})`;
+      }
+    }
+
+    specs.push({
+      sqlName,
+      propertyName,
+      builder,
+      length,
+      withTimezone,
+      isArray,
+      notNull,
+      defaultExpr,
+    });
+  }
+
+  return specs;
+}
+
+export function extractTableColumnSpecs(filePath: string, tableName: string): ColumnSpec[] {
+  const source = readFileSync(filePath, 'utf8');
+  const columnsBlock = extractPgTableColumnsBlock(source, tableName);
+  return extractColumnSpecs(columnsBlock);
+}
+
+export function findExtraMirrorColumns(sourceColumns: string[], mirrorColumns: string[]): string[] {
+  const sourceSet = new Set(sourceColumns);
+  return mirrorColumns.filter((column) => !sourceSet.has(column));
+}
+
+const COMPARED_FIELDS: readonly ColumnSpecField[] = [
+  'propertyName',
+  'builder',
+  'length',
+  'withTimezone',
+  'isArray',
+  'notNull',
+  'defaultExpr',
+];
+
+export function findColumnDrifts(
+  sourceSpecs: ColumnSpec[],
+  mirrorSpecs: ColumnSpec[]
+): ColumnDrift[] {
+  const mirrorBySqlName = new Map(mirrorSpecs.map((spec) => [spec.sqlName, spec]));
+  const drifts: ColumnDrift[] = [];
+
+  for (const sourceSpec of sourceSpecs) {
+    const mirrorSpec = mirrorBySqlName.get(sourceSpec.sqlName);
+    if (!mirrorSpec) continue;
+
+    for (const field of COMPARED_FIELDS) {
+      if (sourceSpec[field] !== mirrorSpec[field]) {
+        drifts.push({
+          column: sourceSpec.sqlName,
+          field,
+          upstream: sourceSpec[field],
+          mirror: mirrorSpec[field],
+        });
+      }
+    }
+  }
+
+  return drifts;
+}
+
+export function findUnallowlistedColumnDrifts(
+  sourceSpecs: ColumnSpec[],
+  mirrorSpecs: ColumnSpec[],
+  sqlTableName: string,
+  allowlist: SchemaMirrorDriftAllowlist
+): ColumnDrift[] {
+  const drifts = findColumnDrifts(sourceSpecs, mirrorSpecs);
+  const allowlistedEntries = allowlist[sqlTableName] ?? [];
+  const driftKeys = new Set(drifts.map((drift) => `${drift.column}:${drift.field}`));
+
+  const staleEntries = allowlistedEntries.filter(
+    (entry) => !driftKeys.has(`${entry.column}:${entry.field}`)
+  );
+  if (staleEntries.length > 0) {
+    const staleList = staleEntries.map((entry) => `${entry.column}.${entry.field}`).join(', ');
+    throw new Error(
+      `Stale drift allowlist entry for table '${sqlTableName}': ${staleList} are listed in ` +
+        `ALLOWLISTED_COLUMN_DRIFTS but no longer drift from upstream. Remove the stale ` +
+        `entr${staleEntries.length === 1 ? 'y' : 'ies'} from ALLOWLISTED_COLUMN_DRIFTS in ` +
+        `api/tests/openpath-schema-mirror.contract.test.ts.`
+    );
+  }
+
+  const allowlistedKeys = new Set(
+    allowlistedEntries.map((entry) => `${entry.column}:${entry.field}`)
+  );
+  return drifts.filter((drift) => !allowlistedKeys.has(`${drift.column}:${drift.field}`));
 }

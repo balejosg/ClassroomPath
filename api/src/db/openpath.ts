@@ -72,6 +72,7 @@ export const roles = pgTable('roles', {
   role: varchar('role', { length: 20 }).notNull(),
   groupIds: text('group_ids').array(),
   createdBy: varchar('created_by', { length: 50 }),
+  expiresAt: timestamp('expires_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
 });
 
@@ -91,8 +92,8 @@ export const classrooms = pgTable('classrooms', {
   id: varchar('id', { length: 50 }).primaryKey(),
   name: varchar('name', { length: 100 }).notNull().unique(),
   displayName: varchar('display_name', { length: 255 }).notNull(),
-  defaultGroupId: varchar('default_group_id', { length: 100 }),
-  activeGroupId: varchar('active_group_id', { length: 100 }),
+  defaultGroupId: varchar('default_group_id', { length: 50 }),
+  activeGroupId: varchar('active_group_id', { length: 50 }),
   activeUnrestricted: boolean('active_unrestricted').default(false).notNull(),
   captivePortalDomains: text('captive_portal_domains')
     .array()
@@ -197,7 +198,7 @@ export const schedules = pgTable('schedules', {
   id: uuid('id').primaryKey().defaultRandom(),
   classroomId: varchar('classroom_id', { length: 50 }).notNull(),
   teacherId: varchar('teacher_id', { length: 50 }).notNull(),
-  groupId: varchar('group_id', { length: 100 }).notNull(),
+  groupId: varchar('group_id', { length: 50 }).notNull(),
   dayOfWeek: integer('day_of_week'),
   startTime: time('start_time'),
   endTime: time('end_time'),
@@ -252,9 +253,17 @@ export const requests = pgTable('requests', {
   id: varchar('id', { length: 50 }).primaryKey(),
   domain: varchar('domain', { length: 255 }).notNull(),
   reason: text('reason'),
-  status: varchar('status', { length: 20 }).default('pending').notNull(),
-  requesterEmail: varchar('requester_email', { length: 255 }).notNull(),
-  groupId: varchar('group_id', { length: 50 }).references(() => whitelistGroups.id),
+  status: varchar('status', { length: 20 }).default('pending'),
+  requesterEmail: varchar('requester_email', { length: 255 }),
+  groupId: varchar('group_id', { length: 50 })
+    .notNull()
+    .references(() => whitelistGroups.id),
+  source: varchar('source', { length: 50 }).default('unknown'),
+  machineHostname: varchar('machine_hostname', { length: 255 }),
+  originHost: varchar('origin_host', { length: 255 }),
+  originPage: text('origin_page'),
+  clientVersion: varchar('client_version', { length: 50 }),
+  errorType: varchar('error_type', { length: 100 }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
   resolvedAt: timestamp('resolved_at', { withTimezone: true }),

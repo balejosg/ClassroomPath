@@ -7,7 +7,7 @@ import { getRulesByGroupId } from '../db/openpath-repos/whitelist-rules.repo.js'
 import { normalizeRequestHost, type RequestBlockCause } from '../openpath/domain.js';
 import type { TenantProcedureContext } from '../trpc/tenant-procedure-helpers.js';
 import { findMatchingRules } from './request-approve.service.js';
-import { getAccessibleRequestGroupIds, serializeRequestDates } from './request-shared.service.js';
+import { getAccessibleRequestGroupIds, presentTenantRequest } from './request-shared.service.js';
 
 interface GroupRules {
   blocked: string[];
@@ -44,7 +44,7 @@ function computeBlockCause(host: string, rules: GroupRules): RequestBlockCause {
 }
 
 async function attachBlockCauses<
-  T extends { groupId: string | null; domain: string; status: string },
+  T extends { groupId: string | null; domain: string; status: string | null },
 >(rows: T[]): Promise<Array<T & { blockCause?: RequestBlockCause }>> {
   const rulesByGroup = new Map<string, GroupRules>();
   const enriched: Array<T & { blockCause?: RequestBlockCause }> = [];
@@ -106,7 +106,7 @@ export async function getTenantRequestStats(ctx: TenantProcedureContext) {
 
   return {
     total: allRequests.length,
-    pending: allRequests.filter((request) => request.status === 'pending').length,
+    pending: allRequests.filter((request) => (request.status ?? 'pending') === 'pending').length,
     approved: allRequests.filter((request) => request.status === 'approved').length,
     rejected: allRequests.filter((request) => request.status === 'rejected').length,
   };
@@ -122,5 +122,5 @@ export async function listTenantRequests(
 
   const results = await listRequestsByGroupIds({ groupIds, status });
 
-  return attachBlockCauses(results.map((request) => serializeRequestDates(request)));
+  return attachBlockCauses(results.map((request) => presentTenantRequest(request)));
 }

@@ -1,6 +1,7 @@
 import { TRPCError } from '@trpc/server';
 import type { RequestHandler, Response } from 'express';
 
+import { hasExpiredRoleForUser } from '../db/openpath-repos/roles.repo.js';
 import { getSingleMembershipOrThrow } from './tenant-memberships.js';
 import { approveTenantRequest } from '../services/request-approve.service.js';
 import { assertOrganizationEntitled } from '../services/billing.service.js';
@@ -63,6 +64,10 @@ export const notificationApproveDomainRequestHandler: RequestHandler = async (re
     if (!membership) {
       sendNotificationActionError(res, 403, 'FORBIDDEN', 'No organization membership found');
       return;
+    }
+
+    if (await hasExpiredRoleForUser(context.user.sub)) {
+      throw new TRPCError({ code: 'FORBIDDEN', message: 'Role has expired' });
     }
 
     await assertOrganizationEntitled(membership.organizationId);

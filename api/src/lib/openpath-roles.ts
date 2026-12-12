@@ -2,9 +2,10 @@ import { nanoid } from 'nanoid';
 
 import {
   deleteRolesByUserId,
-  getRoleByUserId,
   getRolesByUserId,
+  getStoredRoleByUserId,
   insertRole,
+  isRoleActive,
   updateRoleByUserIdReturning,
 } from '../db/openpath-repos/roles.repo.js';
 import { findUserIdById } from '../db/openpath-repos/users.repo.js';
@@ -63,13 +64,14 @@ export async function synchronizeOpenPathRole(params: {
     return null;
   }
 
-  const existingRole = await getRoleByUserId(params.userId);
+  const existingRole = await getStoredRoleByUserId(params.userId);
+  const existingActiveRole = existingRole && isRoleActive(existingRole) ? existingRole : undefined;
 
   const mirroredRole = toMirroredOpenPathRole(membership.role);
   const nextGroupIds =
     params.groupIds !== undefined
       ? normalizeGroupIds(params.groupIds)
-      : normalizeGroupIds(existingRole?.groupIds);
+      : normalizeGroupIds(existingActiveRole?.groupIds);
 
   if (existingRole === undefined) {
     const createdBy = await resolveRoleCreatorId({
@@ -94,6 +96,7 @@ export async function synchronizeOpenPathRole(params: {
   const updated = await updateRoleByUserIdReturning(params.userId, {
     role: mirroredRole,
     groupIds: nextGroupIds,
+    expiresAt: null,
   });
 
   return {

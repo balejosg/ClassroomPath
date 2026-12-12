@@ -4,6 +4,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import * as schema from '../db/schema.js';
 import { openpathDb, openpathSchema } from '../db/openpath.js';
+import { getRolesByUserId } from '../db/openpath-repos/roles.repo.js';
 
 export function isOrgAdmin(ctx: { userRole?: string }): boolean {
   return ctx.userRole === 'admin';
@@ -97,11 +98,8 @@ export async function getOrgClassroomLinkOrThrow(
   return row;
 }
 
-export async function getTeacherGroupIdentifiers(userId: string): Promise<Set<string>> {
-  const rows = await openpathDb
-    .select({ role: openpathSchema.roles.role, groupIds: openpathSchema.roles.groupIds })
-    .from(openpathSchema.roles)
-    .where(eq(openpathSchema.roles.userId, userId));
+export async function getTeacherGroupIdentifiers(userId: string, now?: Date): Promise<Set<string>> {
+  const rows = await getRolesByUserId(userId, now);
 
   const identifiers = new Set<string>();
   for (const r of rows) {

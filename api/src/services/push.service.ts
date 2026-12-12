@@ -55,7 +55,7 @@ export interface TenantRequestNotification {
   id: string;
   domain: string;
   reason: string | null;
-  requesterEmail: string;
+  requesterEmail: string | null;
   groupId: string | null;
 }
 

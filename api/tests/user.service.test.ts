@@ -317,4 +317,45 @@ describe('user.service', { concurrency: 1 }, () => {
     assert.strictEqual(remainingMembership, undefined);
     assert.strictEqual(remainingRoles.length, 0);
   });
+
+  it('omits expired OpenPath roles from listOrganizationUsers, getOrganizationUserById, and getOrganizationUserRole', async () => {
+    const adminUserId = nextId('user');
+    const teacherUserId = nextId('user');
+    await seedUser({
+      userId: adminUserId,
+      email: `${adminUserId}@test.local`,
+      name: 'Org Admin',
+    });
+    await seedUser({
+      userId: teacherUserId,
+      email: `${teacherUserId}@test.local`,
+      name: 'Expired Teacher',
+    });
+    const organizationId = await seedOrganization('Expired Role Org', adminUserId);
+    await seedMembership({ organizationId, userId: adminUserId, role: 'admin' });
+    await seedMembership({ organizationId, userId: teacherUserId, role: 'teacher' });
+
+    const expiredRoleId = nextId('role');
+    roleIds.add(expiredRoleId);
+    await openpathDb.insert(roles).values({
+      id: expiredRoleId,
+      userId: teacherUserId,
+      role: 'teacher',
+      groupIds: ['grp_expired'],
+      createdBy: adminUserId,
+      expiresAt: new Date(Date.now() - 60_000),
+    });
+
+    const listed = await listOrganizationUsers(organizationId);
+    const listedTeacher = listed.find((u) => u.id === teacherUserId);
+    assert.ok(listedTeacher);
+    assert.deepStrictEqual(listedTeacher.roles, []);
+
+    const fetched = await getOrganizationUserById({ organizationId, userId: teacherUserId });
+    assert.ok(fetched);
+    assert.deepStrictEqual(fetched.roles, []);
+
+    const lookedUpRole = await getOrganizationUserRole({ organizationId, userId: teacherUserId });
+    assert.strictEqual(lookedUpRole, null);
+  });
 });

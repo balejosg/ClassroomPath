@@ -6,6 +6,7 @@ import { openpathDb, requests, whitelistGroups } from '../src/db/openpath.js';
 import {
   deleteRequestById,
   findPendingRequestIdByDomain,
+  getRecentRequestsForGroup,
   insertRequest,
   resolveRequest,
 } from '../src/db/openpath-repos/requests.repo.js';
@@ -86,6 +87,45 @@ describe('requests.repo', () => {
     } finally {
       await capture.stop();
     }
+  });
+
+  it('persists and returns the 6 diagnostic columns and nullable requesterEmail in getRecentRequestsForGroup', async () => {
+    const id = `req_${RUN_ID}_diag`;
+    createdRequestIds.add(id);
+
+    const created = await insertRequest({
+      id,
+      domain: `diag-${RUN_ID}.example`,
+      reason: 'Blocked in lab',
+      requesterEmail: null,
+      groupId: GROUP_ID,
+      status: 'pending',
+      source: 'firefox-extension',
+      machineHostname: 'lab-pc-07',
+      originHost: 'app.example.edu',
+      originPage: 'https://app.example.edu/lesson/1',
+      clientVersion: '2.4.0',
+      errorType: 'dns_blocked',
+    });
+
+    assert.equal(created?.requesterEmail, null);
+    assert.equal(created?.source, 'firefox-extension');
+    assert.equal(created?.machineHostname, 'lab-pc-07');
+    assert.equal(created?.originHost, 'app.example.edu');
+    assert.equal(created?.originPage, 'https://app.example.edu/lesson/1');
+    assert.equal(created?.clientVersion, '2.4.0');
+    assert.equal(created?.errorType, 'dns_blocked');
+
+    const recent = await getRecentRequestsForGroup(GROUP_ID, 20);
+    const match = recent.find((row) => row.id === id);
+    assert.ok(match);
+    assert.equal(match.requesterEmail, null);
+    assert.equal(match.source, 'firefox-extension');
+    assert.equal(match.machineHostname, 'lab-pc-07');
+    assert.equal(match.originHost, 'app.example.edu');
+    assert.equal(match.originPage, 'https://app.example.edu/lesson/1');
+    assert.equal(match.clientVersion, '2.4.0');
+    assert.equal(match.errorType, 'dns_blocked');
   });
 
   it('deleteRequestById removes the row', async () => {

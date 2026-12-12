@@ -712,4 +712,149 @@ describe('ClassroomPath requests integration (/cp/trpc)', async () => {
       rejected: 1,
     });
   });
+
+  test('requests.list returns the 6 diagnostic columns and nullable requesterEmail over /cp/trpc', async () => {
+    await resetDb();
+
+    const userId = 'req-diag-admin-1';
+    const email = uniqueEmail('req-diag-admin-1');
+    const orgId = 'org-req-diag-1';
+    const groupId = 'group-req-diag-1';
+
+    await ensureOpenPathUser({ userId, email, name: 'Diag Admin' });
+    const token = signToken({
+      jwtSecret: TEST_JWT_SECRET,
+      userId,
+      email,
+      name: 'Diag Admin',
+      roles: [{ role: 'admin', groupIds: [] }],
+    });
+    await buildScenario().seedOrganizationForToken({
+      token,
+      organizationName: `Org ${orgId}`,
+      organizationId: orgId,
+    });
+    await seedGroupForOrg({ orgId, groupId });
+
+    await openpathDb.insert(openpathSchema.requests).values({
+      id: 'req-diag-row-1',
+      domain: 'diag-roundtrip.example',
+      reason: 'Lab resource',
+      requesterEmail: null,
+      groupId,
+      status: 'pending',
+      source: 'firefox-extension',
+      machineHostname: 'aula-03-pc1',
+      originHost: 'lms.example.edu',
+      originPage: 'https://lms.example.edu/course/42',
+      clientVersion: '2.6.0',
+      errorType: 'dns_blocked',
+    });
+
+    const resp = await trpcQuery(
+      integration.baseUrl,
+      'requests.list',
+      { status: 'pending' },
+      bearerAuth(token)
+    );
+    assertStatus(resp, 200);
+
+    const parsed = (await parseTRPC(resp)) as {
+      data?: Array<Record<string, unknown>>;
+    };
+    const row = parsed.data?.find((item) => item.id === 'req-diag-row-1');
+    assert.ok(row);
+    assert.strictEqual(row.requesterEmail, null);
+    assert.strictEqual(row.source, 'firefox-extension');
+    assert.strictEqual(row.machineHostname, 'aula-03-pc1');
+    assert.strictEqual(row.originHost, 'lms.example.edu');
+    assert.strictEqual(row.originPage, 'https://lms.example.edu/course/42');
+    assert.strictEqual(row.clientVersion, '2.6.0');
+    assert.strictEqual(row.errorType, 'dns_blocked');
+  });
+
+  test('rejects teacher and admin with expired OpenPath role (403 FORBIDDEN) despite active cp_memberships', async () => {
+    await resetDb();
+
+    const adminId = 'req-exp-admin-1';
+    const teacherId = 'req-exp-teacher-1';
+    const orgId = 'org-req-exp-1';
+    const groupId = 'group-req-exp-1';
+
+    await ensureOpenPathUser({
+      userId: adminId,
+      email: uniqueEmail('req-exp-admin-1'),
+      name: 'Expired Admin',
+    });
+    await ensureOpenPathUser({
+      userId: teacherId,
+      email: uniqueEmail('req-exp-teacher-1'),
+      name: 'Expired Teacher',
+    });
+
+    const adminToken = signToken({
+      jwtSecret: TEST_JWT_SECRET,
+      userId: adminId,
+      email: uniqueEmail('req-exp-admin-1'),
+      name: 'Expired Admin',
+      roles: [{ role: 'admin', groupIds: [] }],
+    });
+    const teacherToken = signToken({
+      jwtSecret: TEST_JWT_SECRET,
+      userId: teacherId,
+      email: uniqueEmail('req-exp-teacher-1'),
+      name: 'Expired Teacher',
+      roles: [{ role: 'teacher', groupIds: [groupId] }],
+    });
+
+    await buildScenario().seedOrganizationForToken({
+      token: adminToken,
+      organizationName: `Org ${orgId}`,
+      organizationId: orgId,
+    });
+    await db.insert(cpSchema.cpMemberships).values({
+      id: 'mem-exp-teacher-1',
+      organizationId: orgId,
+      userId: teacherId,
+      role: 'teacher',
+      invitedBy: adminId,
+    });
+    await seedGroupForOrg({ orgId, groupId });
+
+    const expiredAt = new Date(Date.now() - 60_000);
+    await openpathDb.insert(openpathSchema.roles).values([
+      {
+        id: 'role-exp-admin-1',
+        userId: adminId,
+        role: 'admin',
+        groupIds: [],
+        createdBy: adminId,
+        expiresAt: expiredAt,
+      },
+      {
+        id: 'role-exp-teacher-1',
+        userId: teacherId,
+        role: 'teacher',
+        groupIds: [groupId],
+        createdBy: adminId,
+        expiresAt: expiredAt,
+      },
+    ]);
+
+    const adminResp = await trpcQuery(
+      integration.baseUrl,
+      'requests.stats',
+      undefined,
+      bearerAuth(adminToken)
+    );
+    assertStatus(adminResp, 403);
+
+    const teacherResp = await trpcQuery(
+      integration.baseUrl,
+      'requests.stats',
+      undefined,
+      bearerAuth(teacherToken)
+    );
+    assertStatus(teacherResp, 403);
+  });
 });

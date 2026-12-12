@@ -21,6 +21,12 @@ export const requestsRouter = router({
         groupId: z.string().optional(),
         reason: z.string().optional(),
         requesterEmail: z.string().email().optional(),
+        source: z.enum(['manual', 'firefox-extension', 'web']).optional(),
+        machineHostname: z.string().max(255).optional(),
+        originHost: z.string().max(255).optional(),
+        originPage: z.string().max(2048).optional(),
+        clientVersion: z.string().max(50).optional(),
+        errorType: z.string().max(100).optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -38,6 +44,12 @@ export const requestsRouter = router({
           groupId: input.groupId,
           reason: input.reason,
           requesterEmail: input.requesterEmail,
+          source: input.source,
+          machineHostname: input.machineHostname,
+          originHost: input.originHost,
+          originPage: input.originPage,
+          clientVersion: input.clientVersion,
+          errorType: input.errorType,
         },
       });
     }),

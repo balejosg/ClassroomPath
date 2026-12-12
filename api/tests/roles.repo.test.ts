@@ -5,7 +5,12 @@ import { inArray } from 'drizzle-orm';
 import { openpathDb, openpathSchema } from '../src/db/openpath.js';
 import {
   addGroupToTeacherRole,
+  getRoleByUserId,
   getRolesByUserId,
+  getRolesByUserIds,
+  hasExpiredRoleForUser,
+  insertRole,
+  isRoleActive,
   removeGroupFromTeacherRole,
 } from '../src/db/openpath-repos/roles.repo.js';
 import { findUserIdById, getUserById } from '../src/db/openpath-repos/users.repo.js';
@@ -48,6 +53,84 @@ describe('roles.repo + users.repo', () => {
     await removeGroupFromTeacherRole({ userId, groupId: 'g1' });
     const afterRemove = await getRolesByUserId(userId);
     assert.deepEqual(afterRemove[0].groupIds, ['g2']);
+  });
+
+  it('enforces expiresAt boundary (null, future, === now, past) across reads, hasExpiredRoleForUser, and addGroupToTeacherRole', async () => {
+    const now = new Date('2026-06-01T12:00:00.000Z');
+    const past = new Date('2026-06-01T11:59:59.000Z');
+    const future = new Date('2026-06-01T12:00:01.000Z');
+
+    assert.equal(isRoleActive({ expiresAt: null }, now), true);
+    assert.equal(isRoleActive({ expiresAt: future }, now), true);
+    assert.equal(isRoleActive({ expiresAt: now }, now), false);
+    assert.equal(isRoleActive({ expiresAt: past }, now), false);
+
+    const nullUser = await seedUser('exp_null');
+    const futureUser = await seedUser('exp_future');
+    const exactUser = await seedUser('exp_exact');
+    const pastUser = await seedUser('exp_past');
+    const noRoleUser = await seedUser('exp_none');
+
+    await insertRole({
+      id: `r_null_${RUN_ID}`,
+      userId: nullUser,
+      role: 'teacher',
+      groupIds: ['g1'],
+      createdBy: nullUser,
+      expiresAt: null,
+    });
+    await insertRole({
+      id: `r_fut_${RUN_ID}`,
+      userId: futureUser,
+      role: 'teacher',
+      groupIds: ['g2'],
+      createdBy: futureUser,
+      expiresAt: future,
+    });
+    await insertRole({
+      id: `r_eq_${RUN_ID}`,
+      userId: exactUser,
+      role: 'teacher',
+      groupIds: ['g3'],
+      createdBy: exactUser,
+      expiresAt: now,
+    });
+    await insertRole({
+      id: `r_past_${RUN_ID}`,
+      userId: pastUser,
+      role: 'teacher',
+      groupIds: ['g4'],
+      createdBy: pastUser,
+      expiresAt: past,
+    });
+
+    assert.equal((await getRolesByUserId(nullUser, now)).length, 1);
+    assert.equal((await getRolesByUserId(futureUser, now)).length, 1);
+    assert.equal((await getRolesByUserId(exactUser, now)).length, 0);
+    assert.equal((await getRolesByUserId(pastUser, now)).length, 0);
+
+    assert.ok(await getRoleByUserId(nullUser, now));
+    assert.ok(await getRoleByUserId(futureUser, now));
+    assert.equal(await getRoleByUserId(exactUser, now), undefined);
+    assert.equal(await getRoleByUserId(pastUser, now), undefined);
+
+    const batch = await getRolesByUserIds([nullUser, futureUser, exactUser, pastUser], now);
+    assert.deepEqual(batch.map((r) => r.userId).sort(), [nullUser, futureUser].sort());
+
+    assert.equal(await hasExpiredRoleForUser(nullUser, now), false);
+    assert.equal(await hasExpiredRoleForUser(futureUser, now), false);
+    assert.equal(await hasExpiredRoleForUser(exactUser, now), true);
+    assert.equal(await hasExpiredRoleForUser(pastUser, now), true);
+    assert.equal(await hasExpiredRoleForUser(noRoleUser, now), false);
+
+    await assert.rejects(
+      () => addGroupToTeacherRole({ userId: pastUser, groupId: 'g9', createdBy: pastUser, now }),
+      /Cannot add group to expired role/
+    );
+    await assert.rejects(
+      () => addGroupToTeacherRole({ userId: exactUser, groupId: 'g9', createdBy: exactUser, now }),
+      /Cannot add group to expired role/
+    );
   });
 
   it('users.repo reads project the same columns as the old lib helpers', async () => {

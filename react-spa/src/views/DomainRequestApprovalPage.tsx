@@ -73,6 +73,14 @@ export function DomainRequestApprovalPage() {
   }
 
   const isApproving = approveMutation.status === 'pending';
+  const sourceLabel =
+    request.source && request.source !== 'unknown'
+      ? request.clientVersion
+        ? `${request.source} (${request.clientVersion})`
+        : request.source
+      : request.clientVersion
+        ? request.clientVersion
+        : null;
 
   return (
     <section className="mx-auto max-w-xl rounded-lg border border-sky-200 bg-white p-6 text-slate-900 shadow-sm">
@@ -85,6 +93,36 @@ export function DomainRequestApprovalPage() {
           <>
             <p className="mt-4 text-sm text-slate-500">{t('domainApproval.group.label')}</p>
             <p className="mt-1 font-medium">{groupName}</p>
+          </>
+        ) : null}
+        {request.machineHostname ? (
+          <>
+            <p className="mt-4 text-sm text-slate-500">{t('domainApproval.machine.label')}</p>
+            <p className="mt-1 break-all font-medium">{request.machineHostname}</p>
+          </>
+        ) : null}
+        {request.originHost ? (
+          <>
+            <p className="mt-4 text-sm text-slate-500">{t('domainApproval.origin.label')}</p>
+            <p className="mt-1 break-all font-medium">{request.originHost}</p>
+          </>
+        ) : null}
+        {request.reason ? (
+          <>
+            <p className="mt-4 text-sm text-slate-500">{t('domainApproval.reason.label')}</p>
+            <p className="mt-1 break-words font-medium">{request.reason}</p>
+          </>
+        ) : null}
+        {sourceLabel ? (
+          <>
+            <p className="mt-4 text-sm text-slate-500">{t('domainApproval.source.label')}</p>
+            <p className="mt-1 break-all font-medium">{sourceLabel}</p>
+          </>
+        ) : null}
+        {request.errorType ? (
+          <>
+            <p className="mt-4 text-sm text-slate-500">{t('domainApproval.errorType.label')}</p>
+            <p className="mt-1 break-all font-medium">{request.errorType}</p>
           </>
         ) : null}
       </div>

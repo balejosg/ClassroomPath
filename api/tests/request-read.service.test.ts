@@ -232,4 +232,37 @@ describe('request-read.service', () => {
         .where(eq(whitelistRules.id, ruleId));
     }
   });
+
+  it('presents the 6 diagnostic columns and nullable requesterEmail in listTenantRequests', async () => {
+    const diagId = `req_read_diag_${RUN_ID}`;
+    await openpathDb.insert(requests).values({
+      id: diagId,
+      domain: `diag-read-${RUN_ID}.example.com`,
+      reason: 'Need docs',
+      requesterEmail: null,
+      groupId: VISIBLE_GROUP_ID,
+      status: 'pending',
+      source: 'firefox-extension',
+      machineHostname: 'aula-12-pc3',
+      originHost: 'docs.example.com',
+      originPage: 'https://docs.example.com/start',
+      clientVersion: '3.1.0',
+      errorType: 'blocked_host',
+    });
+
+    try {
+      const pending = await listTenantRequests(teacherContext(), 'pending');
+      const diag = pending.find((row) => row.id === diagId);
+      assert.ok(diag);
+      assert.strictEqual(diag.requesterEmail, null);
+      assert.strictEqual(diag.source, 'firefox-extension');
+      assert.strictEqual(diag.machineHostname, 'aula-12-pc3');
+      assert.strictEqual(diag.originHost, 'docs.example.com');
+      assert.strictEqual(diag.originPage, 'https://docs.example.com/start');
+      assert.strictEqual(diag.clientVersion, '3.1.0');
+      assert.strictEqual(diag.errorType, 'blocked_host');
+    } finally {
+      await openpathDb.delete(requests).where(eq(requests.id, diagId));
+    }
+  });
 });

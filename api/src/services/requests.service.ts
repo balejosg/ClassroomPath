@@ -1,6 +1,7 @@
 export {
   assertPendingRequest,
   assertRequestHasGroupId,
+  presentTenantRequest,
   serializeRequestDates,
 } from './request-shared.service.js';
 export {

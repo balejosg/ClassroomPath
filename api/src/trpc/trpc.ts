@@ -1,5 +1,6 @@
 import { initTRPC, TRPCError } from '@trpc/server';
 import type { Context } from './context.js';
+import { hasExpiredRoleForUser } from '../db/openpath-repos/roles.repo.js';
 import { getSingleMembershipOrThrow } from '../lib/tenant-memberships.js';
 import { getRequestId } from '../lib/request-id.js';
 import { logger } from '../lib/logger.js';
@@ -51,6 +52,9 @@ export const adminProcedure = protectedProcedure.use(async ({ ctx, next }) => {
   if (!roles.includes('admin')) {
     throw new TRPCError({ code: 'FORBIDDEN', message: 'Admin access required' });
   }
+  if (await hasExpiredRoleForUser(ctx.user.sub)) {
+    throw new TRPCError({ code: 'FORBIDDEN', message: 'Role has expired' });
+  }
   return next({ ctx });
 });
 
@@ -64,6 +68,10 @@ export const tenantProcedure = protectedProcedure
         code: 'FORBIDDEN',
         message: 'No organization membership found',
       });
+    }
+
+    if (await hasExpiredRoleForUser(ctx.user.sub)) {
+      throw new TRPCError({ code: 'FORBIDDEN', message: 'Role has expired' });
     }
 
     await assertOrganizationEntitled(membership.organizationId);

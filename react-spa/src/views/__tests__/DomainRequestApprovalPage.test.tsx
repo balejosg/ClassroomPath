@@ -100,4 +100,41 @@ describe('DomainRequestApprovalPage', () => {
       '/domain-requests'
     );
   });
+
+  it('renders available diagnostic metadata as plain text and omits missing fields', () => {
+    requestsMocks.list.mockReturnValue({
+      data: [
+        {
+          id: 'req_123',
+          domain: 'science.example',
+          reason: 'Needed for lab',
+          requesterEmail: null,
+          groupId: 'grp-1',
+          status: 'pending',
+          source: 'firefox-extension',
+          machineHostname: 'lab-pc-09',
+          originHost: 'portal.science.example',
+          originPage: 'javascript:alert(1)',
+          clientVersion: '2.4.0',
+          errorType: 'dns_blocked',
+          createdAt: '2026-01-02T03:04:05.000Z',
+          updatedAt: '2026-01-02T03:04:05.000Z',
+          resolvedAt: null,
+          resolvedBy: null,
+        },
+      ],
+      status: 'success',
+      isLoading: false,
+      isError: false,
+    });
+
+    renderApprovalPage();
+
+    expect(screen.getByText('lab-pc-09')).toBeInTheDocument();
+    expect(screen.getByText('portal.science.example')).toBeInTheDocument();
+    expect(screen.getByText('Needed for lab')).toBeInTheDocument();
+    expect(screen.getByText('firefox-extension (2.4.0)')).toBeInTheDocument();
+    expect(screen.getByText('dns_blocked')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /javascript:/i })).not.toBeInTheDocument();
+  });
 });

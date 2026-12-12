@@ -510,4 +510,32 @@ describe('request-write.service', () => {
       .limit(1);
     assert.strictEqual(deletedRequest.length, 0);
   });
+
+  it('persists and returns diagnostic metadata in createTenantRequest', async () => {
+    const created = await createTenantRequest({
+      ctx: adminContext(),
+      input: {
+        domain: `diag-write-${RUN_ID}.example.com`,
+        groupId: GROUP_ID,
+        reason: 'Blocked in class',
+        source: 'firefox-extension',
+        machineHostname: 'lab-01-pc2',
+        originHost: 'portal.example.com',
+        originPage: 'https://portal.example.com/activity',
+        clientVersion: '2.5.1',
+        errorType: 'dns_nxdomain',
+      },
+    });
+
+    try {
+      assert.strictEqual(created.source, 'firefox-extension');
+      assert.strictEqual(created.machineHostname, 'lab-01-pc2');
+      assert.strictEqual(created.originHost, 'portal.example.com');
+      assert.strictEqual(created.originPage, 'https://portal.example.com/activity');
+      assert.strictEqual(created.clientVersion, '2.5.1');
+      assert.strictEqual(created.errorType, 'dns_nxdomain');
+    } finally {
+      await openpathDb.delete(requests).where(eq(requests.id, created.id));
+    }
+  });
 });

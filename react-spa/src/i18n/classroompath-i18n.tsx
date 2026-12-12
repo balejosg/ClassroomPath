@@ -115,6 +115,11 @@ const classroomPathI18nEn = {
   'domainApproval.pending.title': 'Approve domain',
   'domainApproval.domain.label': 'Domain',
   'domainApproval.group.label': 'Group',
+  'domainApproval.machine.label': 'Machine',
+  'domainApproval.origin.label': 'Origin',
+  'domainApproval.reason.label': 'Reason',
+  'domainApproval.source.label': 'Source',
+  'domainApproval.errorType.label': 'Error type',
   'domainApproval.approve.pending': 'Approving...',
   'domainApproval.approve.action': 'Approve domain',
   // --- Section: validation (form validation messages) ---
@@ -823,6 +828,11 @@ const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'domainApproval.pending.title': 'Aprobar dominio',
   'domainApproval.domain.label': 'Dominio',
   'domainApproval.group.label': 'Grupo',
+  'domainApproval.machine.label': 'Equipo',
+  'domainApproval.origin.label': 'Origen',
+  'domainApproval.reason.label': 'Motivo',
+  'domainApproval.source.label': 'Fuente',
+  'domainApproval.errorType.label': 'Tipo de error',
   'domainApproval.approve.pending': 'Aprobando...',
   'domainApproval.approve.action': 'Aprobar dominio',
   // --- Section (es): validation (form validation messages) ---

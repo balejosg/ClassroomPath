@@ -8,7 +8,7 @@ import type { TenantProcedureContext } from '../trpc/tenant-procedure-helpers.js
 import {
   assertCanManageGroup,
   assertGroupBelongsToTenant,
-  serializeRequestDates,
+  presentTenantRequest,
 } from './request-shared.service.js';
 import { notifyTenantTeachersOfNewRequest } from './push.service.js';
 
@@ -19,6 +19,12 @@ export async function createTenantRequest(params: {
     groupId: string;
     reason?: string;
     requesterEmail?: string;
+    source?: 'manual' | 'firefox-extension' | 'web';
+    machineHostname?: string;
+    originHost?: string;
+    originPage?: string;
+    clientVersion?: string;
+    errorType?: string;
   };
 }) {
   await assertGroupBelongsToTenant(params.ctx, params.input.groupId);
@@ -42,6 +48,12 @@ export async function createTenantRequest(params: {
       params.input.requesterEmail ?? params.ctx.user.email ?? 'anonymous@tenant.local',
     groupId: params.input.groupId,
     status: 'pending',
+    source: params.input.source ?? 'manual',
+    machineHostname: params.input.machineHostname ?? null,
+    originHost: params.input.originHost ?? null,
+    originPage: params.input.originPage ?? null,
+    clientVersion: params.input.clientVersion ?? null,
+    errorType: params.input.errorType ?? null,
   });
 
   if (!created) {
@@ -59,5 +71,5 @@ export async function createTenantRequest(params: {
     });
   });
 
-  return serializeRequestDates(created);
+  return presentTenantRequest(created);
 }

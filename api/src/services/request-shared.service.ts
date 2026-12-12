@@ -71,7 +71,7 @@ export function assertRequestHasGroupId(request: { groupId: string | null }): st
   return request.groupId;
 }
 
-export function assertPendingRequest(request: { status: string }): void {
+export function assertPendingRequest(request: { status: string | null }): void {
   if (request.status !== 'pending') {
     throw new TRPCError({ code: 'BAD_REQUEST', message: 'Request is not pending' });
   }
@@ -84,5 +84,21 @@ export function serializeRequestDates<T extends { createdAt: Date | null; update
     ...request,
     createdAt: request.createdAt?.toISOString() ?? null,
     updatedAt: request.updatedAt?.toISOString() ?? null,
+  };
+}
+
+export function presentTenantRequest(request: TenantRequestRow) {
+  return {
+    ...request,
+    status: (request.status ?? 'pending') as 'pending' | 'approved' | 'rejected',
+    source: request.source ?? 'unknown',
+    machineHostname: request.machineHostname ?? null,
+    originHost: request.originHost ?? null,
+    originPage: request.originPage ?? null,
+    clientVersion: request.clientVersion ?? null,
+    errorType: request.errorType ?? null,
+    createdAt: request.createdAt?.toISOString() ?? null,
+    updatedAt: request.updatedAt?.toISOString() ?? null,
+    resolvedAt: request.resolvedAt?.toISOString() ?? null,
   };
 }

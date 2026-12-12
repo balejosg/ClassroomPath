@@ -4,7 +4,7 @@ import { eq, inArray } from 'drizzle-orm';
 
 import { db, schema } from '../src/db/index.js';
 import { openpathDb, openpathSchema } from '../src/db/openpath.js';
-import { synchronizeOpenPathRole } from '../src/lib/openpath-roles.js';
+import { getUserRoles, synchronizeOpenPathRole } from '../src/lib/openpath-roles.js';
 import { withTestDbLock } from './test-utils.js';
 
 const RUN_ID = Math.random().toString(36).slice(2, 10);
@@ -97,6 +97,64 @@ describe('openpath role synchronization', () => {
 
       assert.equal(role?.role, 'admin');
       assert.equal(role?.createdBy, userId);
+    });
+  });
+
+  it('getUserRoles excludes expired roles and synchronizeOpenPathRole clears expiresAt without inheriting stale groupIds', async () => {
+    await withTestDbLock(async () => {
+      const userId = nextId('user');
+      const organizationId = nextId('org');
+      const membershipId = nextId('mem');
+      organizationIds.add(organizationId);
+      membershipIds.add(membershipId);
+
+      await seedOpenPathUser({
+        userId,
+        email: `${userId}@example.com`,
+        name: 'Expired Role Sync User',
+      });
+
+      await db.insert(schema.cpOrganizations).values({
+        id: organizationId,
+        name: 'Expired Role Sync School',
+        createdBy: userId,
+      });
+
+      await db.insert(schema.cpMemberships).values({
+        id: membershipId,
+        userId,
+        organizationId,
+        role: 'teacher',
+        invitedBy: null,
+      });
+
+      await openpathDb.insert(openpathSchema.roles).values({
+        id: nextId('role'),
+        userId,
+        role: 'teacher',
+        groupIds: ['stale-group-1'],
+        createdBy: userId,
+        expiresAt: new Date(Date.now() - 60_000),
+      });
+
+      assert.deepEqual(await getUserRoles(userId), []);
+
+      const synced = await synchronizeOpenPathRole({
+        userId,
+        actedBy: userId,
+      });
+
+      assert.deepEqual(synced, { role: 'teacher', groupIds: [] });
+
+      const [stored] = await openpathDb
+        .select()
+        .from(openpathSchema.roles)
+        .where(eq(openpathSchema.roles.userId, userId))
+        .limit(1);
+
+      assert.equal(stored?.expiresAt, null);
+      assert.deepEqual(stored?.groupIds, []);
+      assert.deepEqual(await getUserRoles(userId), [{ role: 'teacher', groupIds: [] }]);
     });
   });
 });

@@ -364,4 +364,60 @@ describe('tenant-access', { concurrency: 1 }, () => {
     await db.delete(schema.cpMemberships).where(eq(schema.cpMemberships.userId, USER_ID));
     await db.delete(schema.cpOrganizations).where(eq(schema.cpOrganizations.id, SECOND_ORG_ID));
   });
+
+  it('blocks expired teacher roles and allows future or null expiresAt', async () => {
+    try {
+      await openpathDb
+        .update(openpathSchema.roles)
+        .set({ expiresAt: new Date(Date.now() - 60_000) })
+        .where(eq(openpathSchema.roles.userId, USER_ID));
+
+      assert.strictEqual((await getTeacherGroupIdentifiers(USER_ID)).size, 0);
+      assert.strictEqual(await teacherCanUseGroup({ userId: USER_ID, groupId: GROUP_ID }), false);
+      await assert.rejects(
+        () =>
+          assertCanUseGroup(
+            { organizationId: ORG_ID, userRole: 'teacher', user: { sub: USER_ID } },
+            GROUP_ID
+          ),
+        (err: unknown) => {
+          assertTrpcError(err, 'FORBIDDEN');
+          return true;
+        }
+      );
+      assert.deepStrictEqual(
+        await getAccessibleTenantGroupIds({
+          organizationId: ORG_ID,
+          userRole: 'teacher',
+          userId: USER_ID,
+        }),
+        []
+      );
+
+      await openpathDb
+        .update(openpathSchema.roles)
+        .set({ expiresAt: new Date(Date.now() + 60_000) })
+        .where(eq(openpathSchema.roles.userId, USER_ID));
+
+      assert.strictEqual((await getTeacherGroupIdentifiers(USER_ID)).has(GROUP_ID), true);
+      assert.strictEqual(await teacherCanUseGroup({ userId: USER_ID, groupId: GROUP_ID }), true);
+      await assertCanUseGroup(
+        { organizationId: ORG_ID, userRole: 'teacher', user: { sub: USER_ID } },
+        GROUP_ID
+      );
+      assert.deepStrictEqual(
+        await getAccessibleTenantGroupIds({
+          organizationId: ORG_ID,
+          userRole: 'teacher',
+          userId: USER_ID,
+        }),
+        [GROUP_ID]
+      );
+    } finally {
+      await openpathDb
+        .update(openpathSchema.roles)
+        .set({ expiresAt: null })
+        .where(eq(openpathSchema.roles.userId, USER_ID));
+    }
+  });
 });

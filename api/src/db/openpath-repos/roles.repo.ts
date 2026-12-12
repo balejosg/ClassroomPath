@@ -1,4 +1,4 @@
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNotNull, isNull, lte, or } from 'drizzle-orm';
 import { nanoid } from 'nanoid';
 
 import { openpathDb, roles } from '../openpath.js';
@@ -11,23 +11,66 @@ import { openpathDb, roles } from '../openpath.js';
 
 export type RoleRow = typeof roles.$inferSelect;
 
-export async function getRolesByUserId(userId: string): Promise<RoleRow[]> {
-  return openpathDb.select().from(roles).where(eq(roles.userId, userId));
+export function isRoleActive(role: Pick<RoleRow, 'expiresAt'>, now: Date = new Date()): boolean {
+  return role.expiresAt === null || role.expiresAt.getTime() > now.getTime();
 }
 
-export async function getRoleByUserId(userId: string): Promise<RoleRow | undefined> {
+function activeRoleCondition(now: Date) {
+  return or(isNull(roles.expiresAt), gt(roles.expiresAt, now));
+}
+
+export async function getRolesByUserId(userId: string, now: Date = new Date()): Promise<RoleRow[]> {
+  return openpathDb
+    .select()
+    .from(roles)
+    .where(and(eq(roles.userId, userId), activeRoleCondition(now)));
+}
+
+export async function getRoleByUserId(
+  userId: string,
+  now: Date = new Date()
+): Promise<RoleRow | undefined> {
+  const existing = await openpathDb
+    .select()
+    .from(roles)
+    .where(and(eq(roles.userId, userId), activeRoleCondition(now)))
+    .limit(1);
+  return existing[0];
+}
+
+/**
+ * Unfiltered read of the stored role row for a user, regardless of `expiresAt`.
+ * Reserved exclusively for synchronization / upsert flows that must avoid
+ * violating `roles_user_id_key` when an expired row already exists.
+ */
+export async function getStoredRoleByUserId(userId: string): Promise<RoleRow | undefined> {
   const existing = await openpathDb.select().from(roles).where(eq(roles.userId, userId)).limit(1);
   return existing[0];
 }
 
-export async function getRolesByUserIds(userIds: readonly string[]): Promise<RoleRow[]> {
+export async function getRolesByUserIds(
+  userIds: readonly string[],
+  now: Date = new Date()
+): Promise<RoleRow[]> {
   if (userIds.length === 0) {
     return [];
   }
   return openpathDb
     .select()
     .from(roles)
-    .where(inArray(roles.userId, [...userIds]));
+    .where(and(inArray(roles.userId, [...userIds]), activeRoleCondition(now)));
+}
+
+export async function hasExpiredRoleForUser(
+  userId: string,
+  now: Date = new Date()
+): Promise<boolean> {
+  const expired = await openpathDb
+    .select({ id: roles.id })
+    .from(roles)
+    .where(and(eq(roles.userId, userId), isNotNull(roles.expiresAt), lte(roles.expiresAt, now)))
+    .limit(1);
+  return expired.length > 0;
 }
 
 export async function deleteRolesByUserId(userId: string): Promise<void> {
@@ -40,13 +83,14 @@ export async function insertRole(values: {
   role: string;
   groupIds: string[];
   createdBy: string;
+  expiresAt?: Date | null;
 }): Promise<void> {
   await openpathDb.insert(roles).values(values);
 }
 
 export async function updateRoleByUserIdReturning(
   userId: string,
-  set: { role: string; groupIds: string[] }
+  set: { role: string; groupIds: string[]; expiresAt?: Date | null }
 ): Promise<RoleRow> {
   const [updated] = await openpathDb
     .update(roles)
@@ -60,11 +104,18 @@ export async function addGroupToTeacherRole(params: {
   userId: string;
   groupId: string;
   createdBy: string;
+  now?: Date;
 }): Promise<void> {
+  const now = params.now ?? new Date();
   const existingRoles = await openpathDb
     .select()
     .from(roles)
     .where(eq(roles.userId, params.userId));
+
+  if (existingRoles.some((row) => !isRoleActive(row, now))) {
+    throw new Error('Cannot add group to expired role');
+  }
+
   const teacherRole = existingRoles.find((role) => role.role === 'teacher');
 
   if (!teacherRole) {
