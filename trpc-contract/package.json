@@ -14,10 +14,10 @@
   },
   "dependencies": {
     "@classroompath/api": "1.0.0",
-    "@trpc/server": "^11.8.1"
+    "@trpc/server": "^11.17.0"
   },
   "devDependencies": {
-    "@types/node": "^22.10.2",
-    "typescript": "^5.7.0"
+    "@types/node": "^22.15.29",
+    "typescript": "^5.9.3"
   }
 }
