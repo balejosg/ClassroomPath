@@ -47,6 +47,7 @@ address) when public DNS or TLS is not yet warm.
 - `OPENPATH_API_URL`: upstream OpenPath API target, defaults to `http://api:3000`
 - `OPENPATH_ACCESS_TOKEN_COOKIE_NAME`: optional cookie-auth bridge for selected upstream REST routes
 - `CP_JSON_LIMIT`: optional JSON body size limit for gateway requests
+- `CP_DB_POOL_MAX`: optional positive integer overriding the ClassroomPath gateway PostgreSQL pool max size, defaults to `20`
 
 ### Org Access And Billing Policy
 

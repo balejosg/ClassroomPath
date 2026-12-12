@@ -12,7 +12,7 @@ import {
   CLASSROOMPATH_TEST_RESET_TABLES,
   OPENPATH_TEST_RESET_TABLES,
 } from '../src/db/test-table-inventory.js';
-import { db, schema } from '../src/db/index.js';
+import { closeConnection, db, schema } from '../src/db/index.js';
 import { openpathDb, openpathSchema } from '../src/db/openpath.js';
 import { listSeededE2EUsers, SEEDED_E2E_ORGANIZATION } from '@classroompath/testkit/test-actors';
 
@@ -149,9 +149,13 @@ function getSeededAdminId(): string {
   );
 }
 
-await seed();
-if (process.env.E2E_TRUNCATE_ONLY === '1') {
-  console.log('Truncate-only completed successfully');
-} else {
-  console.log('Seeded E2E data successfully');
+try {
+  await seed();
+  if (process.env.E2E_TRUNCATE_ONLY === '1') {
+    console.log('Truncate-only completed successfully');
+  } else {
+    console.log('Seeded E2E data successfully');
+  }
+} finally {
+  await closeConnection();
 }

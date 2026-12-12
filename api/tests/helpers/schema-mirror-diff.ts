@@ -6,8 +6,8 @@ import { stripComments } from './strip-comments.js';
 // contract tests (see api/tests/openpath-schema-mirror.contract.test.ts).
 //
 // Deliberately text-based, not a runtime import of both schema modules: importing
-// api/src/db/openpath.ts executes `new Pool(...)` and `drizzle(pool)` as import-time
-// side effects (api/src/db/openpath.ts:23-34), opening a real Postgres connection
+// api/src/db/openpath.ts imports ./pool.js (the shared Postgres pool) and executes
+// `drizzle(pool)` as import-time side effects, opening a real Postgres connection
 // pool just to read table metadata. Parsing both schema files as text avoids that
 // side effect entirely -- no database, no env vars, no drizzle-orm runtime
 // compatibility needed between the two independently-versioned schema modules.

@@ -16,22 +16,8 @@ import {
   time,
   primaryKey,
 } from 'drizzle-orm/pg-core';
-import pg from 'pg';
-import { config } from '../config.js';
 import { logger } from '../lib/logger.js';
-
-const { Pool } = pg;
-
-const pool = new Pool({
-  connectionString: config.databaseUrl,
-});
-
-pool.on('error', (err) => {
-  logger.error('Unexpected error on OpenPath DB idle client', {
-    message: err.message,
-    stack: err.stack,
-  });
-});
+import { closePool, pool } from './pool.js';
 
 export const openpathDb = drizzle(pool);
 
@@ -62,8 +48,8 @@ export async function notifyOpenPathEvent(event: OpenPathDbEventPayload): Promis
   }
 }
 
-export async function closeOpenPathConnection() {
-  await pool.end();
+export async function closeOpenPathConnection(): Promise<void> {
+  await closePool();
 }
 
 export const roles = pgTable('roles', {

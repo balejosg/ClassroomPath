@@ -15,7 +15,7 @@ import {
   type MockEmailDelivery,
 } from '@classroompath/testkit';
 import { closeConnection, db, schema } from '../../src/db/index.js';
-import { closeOpenPathConnection, openpathDb, openpathSchema } from '../../src/db/openpath.js';
+import { openpathDb, openpathSchema } from '../../src/db/openpath.js';
 import { resolveCurrentGroup } from '@openpath/shared';
 import {
   assertStatus,
@@ -1192,7 +1192,6 @@ export async function stopIntegrationServer(server: Server | undefined): Promise
   }
 
   await closeConnection();
-  await closeOpenPathConnection();
 
   try {
     const undici = (await import('undici')) as {
