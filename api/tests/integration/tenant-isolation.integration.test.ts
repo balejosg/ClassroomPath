@@ -25,6 +25,7 @@ const integration = useIntegrationServer({ resetBeforeStart: true });
 
 interface TenantBActor {
   token: string;
+  groupId: string;
 }
 
 const PROC_TYPE = new Map(enumerateProcedures(appRouter).map((p) => [p.path, p.type]));
@@ -209,7 +210,7 @@ async function seedTenantB(baseUrl: string): Promise<TenantBActor> {
     defaultGroupId: groupB.id,
   });
 
-  return { token: actor.token };
+  return { token: actor.token, groupId: groupB.id };
 }
 
 interface DispatchResult {
@@ -493,5 +494,44 @@ void describe('cross-tenant isolation: harness self-check', { concurrency: 1 }, 
       /expected a cross-tenant rejection/,
       'the reject assertion should fail loudly for a non-rejecting procedure'
     );
+  });
+});
+
+void describe('cross-tenant isolation: request dedupe scoping', { concurrency: 1 }, () => {
+  before(async () => {
+    await resetDb();
+    const seeded = await seedTenantA(integration.baseUrl);
+    A = seeded.resources;
+    B = await seedTenantB(integration.baseUrl);
+    tenantABaseline = await captureTenantASnapshot(A);
+  });
+
+  void test('tenant B can create a pending request for a domain pending in tenant A without cross-tenant conflict', async () => {
+    const createResult = await dispatchCase(
+      integration.baseUrl,
+      'requests.create',
+      { domain: 'a-request.test', groupId: B.groupId, reason: 'tenant B own request' },
+      B.token
+    );
+    assert.strictEqual(
+      createResult.status,
+      200,
+      `expected 200, got ${createResult.status} (${createResult.error ?? ''})`
+    );
+    const createdData = createResult.data as { id?: string; groupId?: string };
+    assert.ok(createdData?.id);
+    assert.notStrictEqual(createdData.id, A.requestId);
+    assert.strictEqual(createdData.groupId, B.groupId);
+
+    const dupResult = await dispatchCase(
+      integration.baseUrl,
+      'requests.create',
+      { domain: 'a-request.test', groupId: B.groupId, reason: 'duplicate in tenant B' },
+      B.token
+    );
+    assert.strictEqual(dupResult.status, 409);
+    assert.strictEqual(dupResult.code, 'CONFLICT');
+
+    await assertTenantAUnchanged(A, tenantABaseline);
   });
 });

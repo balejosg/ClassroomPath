@@ -857,4 +857,89 @@ describe('ClassroomPath requests integration (/cp/trpc)', async () => {
     );
     assertStatus(teacherResp, 403);
   });
+
+  test('pending request deduplication is isolated across organizations and across groups', async () => {
+    await resetDb();
+
+    const scenario = buildScenario();
+    const { actor: adminA } = await scenario.createOrgAdmin({
+      userId: 'req-dedupe-admin-a',
+      organizationName: 'Dedupe Org A',
+    });
+    const { actor: adminB } = await scenario.createOrgAdmin({
+      userId: 'req-dedupe-admin-b',
+      organizationName: 'Dedupe Org B',
+    });
+
+    const groupA = await scenario.createGroup({
+      token: adminA.token,
+      name: 'dedupe-group-a',
+      displayName: 'Dedupe Group A',
+    });
+    const groupB1 = await scenario.createGroup({
+      token: adminB.token,
+      name: 'dedupe-group-b1',
+      displayName: 'Dedupe Group B1',
+    });
+    const groupB2 = await scenario.createGroup({
+      token: adminB.token,
+      name: 'dedupe-group-b2',
+      displayName: 'Dedupe Group B2',
+    });
+
+    const createAResp = await trpcMutate(
+      integration.baseUrl,
+      'requests.create',
+      { domain: 'shared-pending.example', groupId: groupA.id, reason: 'org A' },
+      bearerAuth(adminA.token)
+    );
+    assertStatus(createAResp, 200);
+    const createdA = ((await parseTRPC(createAResp)) as { data: { id: string } }).data;
+
+    // Org B can request the same domain (including protocol/uppercase variant) in its own group.
+    const createB1Resp = await trpcMutate(
+      integration.baseUrl,
+      'requests.create',
+      {
+        domain: 'HTTPS://SHARED-PENDING.EXAMPLE/path',
+        groupId: groupB1.id,
+        reason: 'org B group 1',
+      },
+      bearerAuth(adminB.token)
+    );
+    assertStatus(createB1Resp, 200);
+    const createdB1 = ((await parseTRPC(createB1Resp)) as { data: { id: string; domain: string } })
+      .data;
+    assert.notStrictEqual(createdB1.id, createdA.id);
+    assert.strictEqual(createdB1.domain, 'shared-pending.example');
+
+    // A second group in Org B can also have a pending request for the same domain.
+    const createB2Resp = await trpcMutate(
+      integration.baseUrl,
+      'requests.create',
+      { domain: 'shared-pending.example', groupId: groupB2.id, reason: 'org B group 2' },
+      bearerAuth(adminB.token)
+    );
+    assertStatus(createB2Resp, 200);
+
+    // Repeating in the same group of Org B returns 409 CONFLICT.
+    const dupB1Resp = await trpcMutate(
+      integration.baseUrl,
+      'requests.create',
+      { domain: 'shared-pending.example', groupId: groupB1.id, reason: 'duplicate in B1' },
+      bearerAuth(adminB.token)
+    );
+    assertStatus(dupB1Resp, 409);
+    assert.strictEqual((await parseTRPC(dupB1Resp)).code, 'CONFLICT');
+
+    // Org A's pending request row remains untouched.
+    const [rowA] = await openpathDb
+      .select()
+      .from(openpathSchema.requests)
+      .where(eq(openpathSchema.requests.id, createdA.id))
+      .limit(1);
+    assert.strictEqual(rowA?.status, 'pending');
+    assert.strictEqual(rowA?.groupId, groupA.id);
+    assert.strictEqual(rowA?.domain, 'shared-pending.example');
+  });
 });

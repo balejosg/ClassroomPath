@@ -8,11 +8,13 @@ import {
   createOrReuseRuleAndPublish,
   deleteRuleAndPublish,
   deleteRulesByIdsAndPublishGroups,
+  getRulesByGroupId,
   getRulesByIds,
   insertRuleIfAbsentAndPublish,
   setRuleEnabledAndPublish,
   setRulesEnabledByIdsAndPublishGroups,
   updateRuleAndPublish,
+  WhitelistRuleRepoError,
 } from '../src/db/openpath-repos/whitelist-rules.repo.js';
 import { startOpenPathNotifyCapture } from './helpers/openpath-notify.js';
 
@@ -278,6 +280,229 @@ describe('whitelist-rules.repo', () => {
 
       const events = await capture.waitForCount(2);
       assert.deepEqual(events.map((event) => event.groupId).sort(), [groupA, groupB].sort());
+    } finally {
+      await capture.stop();
+    }
+  });
+
+  it('createOrReuseRuleAndPublish cleans values, preserves path trailing slashes, and rejects invalid values', async () => {
+    const groupId = await seedGroup('create-clean-validate');
+    const capture = await startOpenPathNotifyCapture();
+    try {
+      const created = await createOrReuseRuleAndPublish({
+        groupId,
+        type: 'whitelist',
+        value: '  HTTPS://Clean-Repo.COM/  ',
+      });
+      assert.equal(created.created, true);
+      assert.equal(created.row?.value, 'clean-repo.com');
+
+      const reused = await createOrReuseRuleAndPublish({
+        groupId,
+        type: 'whitelist',
+        value: 'HTTPS://CLEAN-REPO.COM/',
+      });
+      assert.equal(reused.created, false);
+      assert.equal(reused.row?.id, created.row?.id);
+
+      const allowedPath = await createOrReuseRuleAndPublish({
+        groupId,
+        type: 'allowed_path',
+        value: '  https://YouTube.COM/Course/  ',
+      });
+      assert.equal(allowedPath.created, true);
+      assert.equal(allowedPath.row?.value, 'youtube.com/course/');
+
+      const blockedPath = await createOrReuseRuleAndPublish({
+        groupId,
+        type: 'blocked_path',
+        value: '  https://Example.COM/Ads/  ',
+      });
+      assert.equal(blockedPath.created, true);
+      assert.equal(blockedPath.row?.value, 'example.com/ads/');
+
+      await assert.rejects(
+        () =>
+          createOrReuseRuleAndPublish({
+            groupId,
+            type: 'whitelist',
+            value: 'not a domain',
+          }),
+        (err: unknown) => err instanceof WhitelistRuleRepoError && err.code === 'BAD_REQUEST'
+      );
+
+      const stored = await getRulesByGroupId(groupId);
+      assert.equal(stored.length, 3);
+
+      const events = await capture.waitForCount(3);
+      assert.equal(events.length, 3);
+    } finally {
+      await capture.stop();
+    }
+  });
+
+  it('bulkCreateRulesAndPublish handles empty input, cleans/dedupes, and rejects whole batch on invalid item', async () => {
+    const groupId = await seedGroup('bulk-clean-validate');
+    const capture = await startOpenPathNotifyCapture();
+    try {
+      const emptyCount = await bulkCreateRulesAndPublish({
+        groupId,
+        type: 'whitelist',
+        values: [],
+      });
+      assert.equal(emptyCount, 0);
+
+      await assert.rejects(
+        () =>
+          bulkCreateRulesAndPublish({
+            groupId,
+            type: 'whitelist',
+            values: ['valid-before-bad.com', 'not a domain'],
+          }),
+        (err: unknown) => err instanceof WhitelistRuleRepoError && err.code === 'BAD_REQUEST'
+      );
+      assert.equal((await getRulesByGroupId(groupId)).length, 0);
+
+      const inserted = await bulkCreateRulesAndPublish({
+        groupId,
+        type: 'whitelist',
+        values: ['HTTPS://BULK-NORM.COM/', 'bulk-norm.com'],
+      });
+      assert.equal(inserted, 1);
+
+      const stored = await getRulesByGroupId(groupId);
+      assert.deepEqual(
+        stored.map((r) => r.value),
+        ['bulk-norm.com']
+      );
+
+      const events = await capture.waitForCount(1);
+      assert.deepEqual(events, [{ type: 'group', groupId }]);
+    } finally {
+      await capture.stop();
+    }
+  });
+
+  it('updateRuleAndPublish cleans values, skips publish on normalized no-op, and throws typed domain errors', async () => {
+    const groupId = await seedGroup('update-clean-validate');
+    const otherGroupId = await seedGroup('update-other-group');
+
+    const { row: domainRule } = await createOrReuseRuleAndPublish({
+      groupId,
+      type: 'whitelist',
+      value: 'example.com',
+    });
+    const { row: secondDomainRule } = await createOrReuseRuleAndPublish({
+      groupId,
+      type: 'whitelist',
+      value: 'existing.com',
+    });
+    const { row: allowedPathRule } = await createOrReuseRuleAndPublish({
+      groupId,
+      type: 'allowed_path',
+      value: 'youtube.com/old/',
+    });
+    assert.ok(domainRule && secondDomainRule && allowedPathRule);
+
+    const capture = await startOpenPathNotifyCapture();
+    try {
+      const normalizedNoop = await updateRuleAndPublish({
+        id: domainRule.id,
+        groupId,
+        value: 'HTTPS://EXAMPLE.COM/',
+      });
+      assert.equal(normalizedNoop.valueChanged, false);
+      assert.equal(normalizedNoop.row.value, 'example.com');
+
+      const commentOnly = await updateRuleAndPublish({
+        id: domainRule.id,
+        groupId,
+        comment: 'still valid',
+      });
+      assert.equal(commentOnly.valueChanged, false);
+
+      for (const invalidValue of ['not a domain', '   ', 'https://']) {
+        await assert.rejects(
+          () =>
+            updateRuleAndPublish({
+              id: domainRule.id,
+              groupId,
+              value: invalidValue,
+            }),
+          (err: unknown) => err instanceof WhitelistRuleRepoError && err.code === 'BAD_REQUEST'
+        );
+      }
+
+      await assert.rejects(
+        () =>
+          updateRuleAndPublish({
+            id: allowedPathRule.id,
+            groupId,
+            value: '*/watch',
+          }),
+        (err: unknown) => err instanceof WhitelistRuleRepoError && err.code === 'BAD_REQUEST'
+      );
+
+      await assert.rejects(
+        () =>
+          updateRuleAndPublish({
+            id: domainRule.id,
+            groupId,
+            value: 'HTTPS://EXISTING.COM/',
+          }),
+        (err: unknown) =>
+          err instanceof WhitelistRuleRepoError &&
+          err.code === 'CONFLICT' &&
+          err.message === 'A rule with this value already exists'
+      );
+
+      await assert.rejects(
+        () =>
+          updateRuleAndPublish({
+            id: 'missing-rule-id',
+            groupId,
+            value: 'fresh.com',
+          }),
+        (err: unknown) =>
+          err instanceof WhitelistRuleRepoError &&
+          err.code === 'NOT_FOUND' &&
+          err.message === 'Rule not found'
+      );
+
+      await assert.rejects(
+        () =>
+          updateRuleAndPublish({
+            id: domainRule.id,
+            groupId: otherGroupId,
+            value: 'fresh.com',
+          }),
+        (err: unknown) =>
+          err instanceof WhitelistRuleRepoError &&
+          err.code === 'NOT_FOUND' &&
+          err.message === 'Rule not found'
+      );
+
+      const cleanedDomain = await updateRuleAndPublish({
+        id: domainRule.id,
+        groupId,
+        value: '  HTTPS://UPDATED.COM/  ',
+      });
+      assert.equal(cleanedDomain.valueChanged, true);
+      assert.equal(cleanedDomain.row.value, 'updated.com');
+
+      const cleanedAllowedPath = await updateRuleAndPublish({
+        id: allowedPathRule.id,
+        groupId,
+        value: '  https://YouTube.COM/Course/  ',
+      });
+      assert.equal(cleanedAllowedPath.valueChanged, true);
+      assert.equal(cleanedAllowedPath.row.value, 'youtube.com/course/');
+
+      const events = await capture.waitForCount(2);
+      assert.deepEqual(events, [
+        { type: 'group', groupId },
+        { type: 'group', groupId },
+      ]);
     } finally {
       await capture.stop();
     }

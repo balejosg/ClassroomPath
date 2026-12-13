@@ -15,9 +15,10 @@ export type NewMachineExemption = typeof machineExemptions.$inferInsert;
 export async function createScheduleExemptionAndNotify(
   values: NewMachineExemption & { scheduleId: string }
 ): Promise<MachineExemptionRow | undefined> {
+  const nextGroupId = values.groupId ?? null;
   const inserted = await openpathDb
     .insert(machineExemptions)
-    .values(values)
+    .values({ ...values, groupId: nextGroupId })
     .onConflictDoNothing({
       target: [
         machineExemptions.machineId,
@@ -28,7 +29,7 @@ export async function createScheduleExemptionAndNotify(
     })
     .returning();
 
-  const row =
+  let row =
     inserted[0] ??
     (
       await openpathDb
@@ -38,7 +39,8 @@ export async function createScheduleExemptionAndNotify(
           and(
             eq(machineExemptions.machineId, values.machineId),
             eq(machineExemptions.scheduleId, values.scheduleId),
-            eq(machineExemptions.expiresAt, values.expiresAt)
+            eq(machineExemptions.expiresAt, values.expiresAt),
+            eq(machineExemptions.source, 'schedule')
           )
         )
         .limit(1)
@@ -46,6 +48,15 @@ export async function createScheduleExemptionAndNotify(
 
   if (!row) {
     return undefined;
+  }
+
+  if (row.groupId !== nextGroupId) {
+    const updated = await openpathDb
+      .update(machineExemptions)
+      .set({ groupId: nextGroupId })
+      .where(eq(machineExemptions.id, row.id))
+      .returning();
+    row = updated[0] ?? row;
   }
 
   await notifyOpenPathClassroomChanged(values.classroomId);

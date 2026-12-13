@@ -18,6 +18,8 @@ const ORG_ID = `org_classroom_exemptions_${RUN_ID}`;
 const ADMIN_ID = `admin_classroom_exemptions_${RUN_ID}`;
 const TEACHER_ID = `teacher_classroom_exemptions_${RUN_ID}`;
 const GROUP_ID = `group_classroom_exemptions_${RUN_ID}`;
+const GROUP_ID_2 = `group_classroom_exemptions_2_${RUN_ID}`;
+const FOREIGN_GROUP_ID = `group_classroom_exemptions_foreign_${RUN_ID}`;
 
 const adminCtx = {
   organizationId: ORG_ID,
@@ -71,7 +73,7 @@ describe('classroom-exemptions.service', () => {
     await db.delete(schema.cpOrganizations).where(eq(schema.cpOrganizations.id, ORG_ID));
     await openpathDb
       .delete(openpathSchema.whitelistGroups)
-      .where(eq(openpathSchema.whitelistGroups.id, GROUP_ID));
+      .where(inArray(openpathSchema.whitelistGroups.id, [GROUP_ID, GROUP_ID_2, FOREIGN_GROUP_ID]));
     await openpathDb
       .delete(openpathSchema.roles)
       .where(eq(openpathSchema.roles.userId, TEACHER_ID));
@@ -112,19 +114,41 @@ describe('classroom-exemptions.service', () => {
       },
     ]);
 
-    await openpathDb.insert(openpathSchema.whitelistGroups).values({
-      id: GROUP_ID,
-      name: `classroom-exemptions-group-${RUN_ID}`,
-      displayName: 'Grupo Exenciones',
-      enabled: 1,
-    });
+    await openpathDb.insert(openpathSchema.whitelistGroups).values([
+      {
+        id: GROUP_ID,
+        name: `classroom-exemptions-group-${RUN_ID}`,
+        displayName: 'Grupo Exenciones',
+        enabled: 1,
+      },
+      {
+        id: GROUP_ID_2,
+        name: `classroom-exemptions-group-2-${RUN_ID}`,
+        displayName: 'Grupo Exenciones 2',
+        enabled: 1,
+      },
+      {
+        id: FOREIGN_GROUP_ID,
+        name: `classroom-exemptions-foreign-group-${RUN_ID}`,
+        displayName: 'Grupo Ajeno',
+        enabled: 1,
+      },
+    ]);
 
-    await db.insert(schema.cpOrganizationGroups).values({
-      id: `org_group_classroom_exemptions_${RUN_ID}`,
-      organizationId: ORG_ID,
-      groupId: GROUP_ID,
-      publicName: `classroom-exemptions-group-${RUN_ID}`,
-    });
+    await db.insert(schema.cpOrganizationGroups).values([
+      {
+        id: `org_group_classroom_exemptions_${RUN_ID}`,
+        organizationId: ORG_ID,
+        groupId: GROUP_ID,
+        publicName: `classroom-exemptions-group-${RUN_ID}`,
+      },
+      {
+        id: `org_group_classroom_exemptions_2_${RUN_ID}`,
+        organizationId: ORG_ID,
+        groupId: GROUP_ID_2,
+        publicName: `classroom-exemptions-group-2-${RUN_ID}`,
+      },
+    ]);
 
     // Teacher must be explicitly assigned GROUP_ID via their OpenPath role
     // (roles.groupIds) for assertCanUseGroup/teacherCanUseGroup to allow them
@@ -133,7 +157,7 @@ describe('classroom-exemptions.service', () => {
       id: `role_classroom_exemptions_${RUN_ID}`,
       userId: TEACHER_ID,
       role: 'teacher',
-      groupIds: [GROUP_ID],
+      groupIds: [GROUP_ID, GROUP_ID_2],
       createdBy: ADMIN_ID,
     });
   });
@@ -147,7 +171,9 @@ describe('classroom-exemptions.service', () => {
       await db.delete(schema.cpOrganizations).where(eq(schema.cpOrganizations.id, ORG_ID));
       await openpathDb
         .delete(openpathSchema.whitelistGroups)
-        .where(eq(openpathSchema.whitelistGroups.id, GROUP_ID));
+        .where(
+          inArray(openpathSchema.whitelistGroups.id, [GROUP_ID, GROUP_ID_2, FOREIGN_GROUP_ID])
+        );
       await openpathDb
         .delete(openpathSchema.roles)
         .where(eq(openpathSchema.roles.userId, TEACHER_ID));
@@ -399,5 +425,104 @@ describe('classroom-exemptions.service', () => {
       .from(openpathSchema.machineExemptions)
       .where(eq(openpathSchema.machineExemptions.id, created.id));
     assert.strictEqual(remaining.length, 0);
+  });
+
+  it('updates groupId when re-applying a schedule exemption and rejects unauthorized groupId without mutating', async () => {
+    const classroom = await createClassroomForTenant({
+      ctx: adminCtx,
+      input: {
+        name: 'classroom-exemptions-reapply',
+        displayName: 'Classroom Exemptions Reapply',
+        defaultGroupId: GROUP_ID,
+      },
+    });
+
+    const machineId = `machine_reapply_exemptions_${RUN_ID}`;
+    await openpathDb.insert(openpathSchema.machines).values({
+      id: machineId,
+      hostname: `machine-reapply-exemptions-${RUN_ID}.test`,
+      classroomId: classroom.id,
+      version: '1.0.0',
+    });
+
+    const scheduleId = '00000000-0000-4000-8000-000000000033';
+    const now = new Date();
+    await openpathDb.insert(openpathSchema.schedules).values({
+      id: scheduleId,
+      classroomId: classroom.id,
+      teacherId: ADMIN_ID,
+      groupId: GROUP_ID,
+      startAt: new Date(now.getTime() - 60 * 60 * 1000),
+      endAt: new Date(now.getTime() + 60 * 60 * 1000),
+      recurrence: 'one_off',
+    });
+
+    const first = await createClassroomExemptionForTenant({
+      ctx: teacherCtx,
+      input: {
+        machineId,
+        classroomId: classroom.id,
+        scheduleId,
+        groupId: GROUP_ID,
+      },
+    });
+    assert.strictEqual(first.groupId, GROUP_ID);
+
+    // Re-apply with GROUP_ID_2 -> same id, updated groupId.
+    const second = await createClassroomExemptionForTenant({
+      ctx: teacherCtx,
+      input: {
+        machineId,
+        classroomId: classroom.id,
+        scheduleId,
+        groupId: GROUP_ID_2,
+      },
+    });
+    assert.strictEqual(second.id, first.id);
+    assert.strictEqual(second.groupId, GROUP_ID_2);
+
+    const listedAfterGroup2 = await listActiveClassroomExemptions({ classroomId: classroom.id });
+    assert.strictEqual(listedAfterGroup2.exemptions.length, 1);
+    assert.strictEqual(listedAfterGroup2.exemptions[0]?.id, first.id);
+    assert.strictEqual(listedAfterGroup2.exemptions[0]?.groupId, GROUP_ID_2);
+
+    // Re-apply with foreign/unauthorized groupId -> rejected and row unchanged.
+    await assert.rejects(
+      () =>
+        createClassroomExemptionForTenant({
+          ctx: teacherCtx,
+          input: {
+            machineId,
+            classroomId: classroom.id,
+            scheduleId,
+            groupId: FOREIGN_GROUP_ID,
+          },
+        }),
+      (err: unknown) =>
+        err instanceof Error &&
+        'code' in err &&
+        ((err as { code: unknown }).code === 'FORBIDDEN' ||
+          (err as { code: unknown }).code === 'NOT_FOUND')
+    );
+
+    const listedAfterForeign = await listActiveClassroomExemptions({ classroomId: classroom.id });
+    assert.strictEqual(listedAfterForeign.exemptions[0]?.groupId, GROUP_ID_2);
+
+    // Re-apply with null -> same id, cleared groupId.
+    const third = await createClassroomExemptionForTenant({
+      ctx: teacherCtx,
+      input: {
+        machineId,
+        classroomId: classroom.id,
+        scheduleId,
+        groupId: null,
+      },
+    });
+    assert.strictEqual(third.id, first.id);
+    assert.strictEqual(third.groupId, null);
+
+    const listedAfterNull = await listActiveClassroomExemptions({ classroomId: classroom.id });
+    assert.strictEqual(listedAfterNull.exemptions.length, 1);
+    assert.strictEqual(listedAfterNull.exemptions[0]?.groupId, null);
   });
 });

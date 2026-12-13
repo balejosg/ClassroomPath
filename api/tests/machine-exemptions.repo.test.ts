@@ -43,6 +43,7 @@ const FK_CREATED_BY = 'repo-test';
 const FK_CLASSROOM_ID = `croom_fk_seed_${RUN_ID}`;
 const FK_TEACHER_ID = `teacher_fk_seed_${RUN_ID}`;
 const FK_GROUP_ID = `group_fk_seed_${RUN_ID}`;
+const FK_GROUP_ID_2 = `group_fk_seed_2_${RUN_ID}`;
 
 before(async () => {
   await openpathDb.insert(classrooms).values({
@@ -63,12 +64,20 @@ before(async () => {
       name: 'Classrooms Repo FK Seed CreatedBy',
     })
     .onConflictDoNothing();
-  await openpathDb.insert(whitelistGroups).values({
-    id: FK_GROUP_ID,
-    name: `croom-fk-seed-group-${RUN_ID}`,
-    displayName: 'Classrooms Repo FK Seed Group',
-    enabled: 1,
-  });
+  await openpathDb.insert(whitelistGroups).values([
+    {
+      id: FK_GROUP_ID,
+      name: `croom-fk-seed-group-${RUN_ID}`,
+      displayName: 'Classrooms Repo FK Seed Group',
+      enabled: 1,
+    },
+    {
+      id: FK_GROUP_ID_2,
+      name: `croom-fk-seed-group-2-${RUN_ID}`,
+      displayName: 'Classrooms Repo FK Seed Group 2',
+      enabled: 1,
+    },
+  ]);
   await openpathDb
     .insert(schedules)
     .values({
@@ -97,7 +106,9 @@ after(async () => {
   await openpathDb.delete(classrooms).where(eq(classrooms.id, FK_CLASSROOM_ID));
   await openpathDb.delete(users).where(eq(users.id, FK_TEACHER_ID));
   await openpathDb.delete(users).where(eq(users.id, FK_CREATED_BY));
-  await openpathDb.delete(whitelistGroups).where(eq(whitelistGroups.id, FK_GROUP_ID));
+  await openpathDb
+    .delete(whitelistGroups)
+    .where(inArray(whitelistGroups.id, [FK_GROUP_ID, FK_GROUP_ID_2]));
 });
 
 describe('classrooms.repo + machine-exemptions.repo', () => {
@@ -223,5 +234,121 @@ describe('classrooms.repo + machine-exemptions.repo', () => {
     assert.equal(await updateCaptivePortalDomainsIfSupported(room.id, ['portal.example']), true);
     const [row] = await openpathDb.select().from(classrooms).where(eq(classrooms.id, room.id));
     assert.deepEqual(row.captivePortalDomains, ['portal.example']);
+  });
+
+  it('createScheduleExemptionAndNotify updates groupId on conflict across null, group, and undefined transitions', async () => {
+    const room = await createClassroom({
+      id: `croom_${RUN_ID}_5`,
+      name: `croom-repo-${RUN_ID}-5`,
+      displayName: 'Classrooms Repo 5',
+    });
+    classroomIds.add(room.id);
+    const machineId = `mach_${RUN_ID}_5`;
+    await openpathDb.insert(machines).values({
+      id: machineId,
+      hostname: `mach-repo-${RUN_ID}-5`,
+      classroomId: room.id,
+    });
+    machineIds.add(machineId);
+
+    const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000);
+    const capture = await startOpenPathNotifyCapture();
+    try {
+      const initial = await createScheduleExemptionAndNotify({
+        id: `exempt_${RUN_ID}_tr_1`,
+        machineId,
+        classroomId: room.id,
+        scheduleId: FK_SCHEDULE_ID,
+        groupId: null,
+        createdBy: FK_CREATED_BY,
+        expiresAt,
+      });
+      assert.ok(initial);
+      exemptionIds.add(initial.id);
+      assert.equal(initial.groupId, null);
+
+      // null -> FK_GROUP_ID
+      const toGroup1 = await createScheduleExemptionAndNotify({
+        id: `exempt_${RUN_ID}_tr_2`,
+        machineId,
+        classroomId: room.id,
+        scheduleId: FK_SCHEDULE_ID,
+        groupId: FK_GROUP_ID,
+        createdBy: FK_CREATED_BY,
+        expiresAt,
+      });
+      assert.equal(toGroup1?.id, initial.id);
+      assert.equal(toGroup1?.groupId, FK_GROUP_ID);
+
+      // FK_GROUP_ID -> FK_GROUP_ID_2
+      const toGroup2 = await createScheduleExemptionAndNotify({
+        id: `exempt_${RUN_ID}_tr_3`,
+        machineId,
+        classroomId: room.id,
+        scheduleId: FK_SCHEDULE_ID,
+        groupId: FK_GROUP_ID_2,
+        createdBy: FK_CREATED_BY,
+        expiresAt,
+      });
+      assert.equal(toGroup2?.id, initial.id);
+      assert.equal(toGroup2?.groupId, FK_GROUP_ID_2);
+
+      const [storedGroup2] = await openpathDb
+        .select()
+        .from(machineExemptions)
+        .where(eq(machineExemptions.id, initial.id));
+      assert.equal(storedGroup2?.groupId, FK_GROUP_ID_2);
+
+      // FK_GROUP_ID_2 -> undefined (normalizes to null without Drizzle error)
+      const toUndefined = await createScheduleExemptionAndNotify({
+        id: `exempt_${RUN_ID}_tr_4`,
+        machineId,
+        classroomId: room.id,
+        scheduleId: FK_SCHEDULE_ID,
+        createdBy: FK_CREATED_BY,
+        expiresAt,
+      });
+      assert.equal(toUndefined?.id, initial.id);
+      assert.equal(toUndefined?.groupId, null);
+
+      // null -> undefined (stays null without Drizzle error)
+      const nullToUndefined = await createScheduleExemptionAndNotify({
+        id: `exempt_${RUN_ID}_tr_5`,
+        machineId,
+        classroomId: room.id,
+        scheduleId: FK_SCHEDULE_ID,
+        createdBy: FK_CREATED_BY,
+        expiresAt,
+      });
+      assert.equal(nullToUndefined?.id, initial.id);
+      assert.equal(nullToUndefined?.groupId, null);
+
+      // FK_GROUP_ID -> explicit null
+      await createScheduleExemptionAndNotify({
+        id: `exempt_${RUN_ID}_tr_6`,
+        machineId,
+        classroomId: room.id,
+        scheduleId: FK_SCHEDULE_ID,
+        groupId: FK_GROUP_ID,
+        createdBy: FK_CREATED_BY,
+        expiresAt,
+      });
+      const toExplicitNull = await createScheduleExemptionAndNotify({
+        id: `exempt_${RUN_ID}_tr_7`,
+        machineId,
+        classroomId: room.id,
+        scheduleId: FK_SCHEDULE_ID,
+        groupId: null,
+        createdBy: FK_CREATED_BY,
+        expiresAt,
+      });
+      assert.equal(toExplicitNull?.id, initial.id);
+      assert.equal(toExplicitNull?.groupId, null);
+
+      const events = await capture.waitForCount(7);
+      assert.equal(events.length, 7);
+    } finally {
+      await capture.stop();
+    }
   });
 });

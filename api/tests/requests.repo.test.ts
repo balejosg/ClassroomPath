@@ -18,26 +18,37 @@ const RUN_ID = Math.random().toString(36).slice(2, 10);
 // group so inserts satisfy that constraint -- same pattern as
 // whitelist-rules.repo.test.ts.
 const GROUP_ID = `req_repo_group_${RUN_ID}`;
+const GROUP_ID_2 = `req_repo_group_2_${RUN_ID}`;
 const createdRequestIds = new Set<string>();
 
 before(async () => {
-  await openpathDb.insert(whitelistGroups).values({
-    id: GROUP_ID,
-    name: `requests-repo-${RUN_ID}`.slice(0, 100),
-    displayName: 'Requests Repo Test Group',
-    enabled: 1,
-  });
+  await openpathDb.insert(whitelistGroups).values([
+    {
+      id: GROUP_ID,
+      name: `requests-repo-${RUN_ID}`.slice(0, 100),
+      displayName: 'Requests Repo Test Group',
+      enabled: 1,
+    },
+    {
+      id: GROUP_ID_2,
+      name: `requests-repo-2-${RUN_ID}`.slice(0, 100),
+      displayName: 'Requests Repo Test Group 2',
+      enabled: 1,
+    },
+  ]);
 });
 
 after(async () => {
   if (createdRequestIds.size > 0) {
     await openpathDb.delete(requests).where(inArray(requests.id, [...createdRequestIds]));
   }
-  await openpathDb.delete(whitelistGroups).where(eq(whitelistGroups.id, GROUP_ID));
+  await openpathDb
+    .delete(whitelistGroups)
+    .where(inArray(whitelistGroups.id, [GROUP_ID, GROUP_ID_2]));
 });
 
 describe('requests.repo', () => {
-  it('insertRequest returns the created row; findPendingRequestIdByDomain is case-insensitive', async () => {
+  it('insertRequest returns the created row; findPendingRequestIdByDomain is case-insensitive and group-scoped', async () => {
     const id = `req_${RUN_ID}_1`;
     createdRequestIds.add(id);
 
@@ -51,8 +62,19 @@ describe('requests.repo', () => {
     });
     assert.equal(created?.id, id);
 
-    const found = await findPendingRequestIdByDomain(`PENDING-${RUN_ID}.EXAMPLE`);
+    const found = await findPendingRequestIdByDomain(`PENDING-${RUN_ID}.EXAMPLE`, GROUP_ID);
     assert.equal(found, id);
+
+    const otherGroup = await findPendingRequestIdByDomain(`PENDING-${RUN_ID}.EXAMPLE`, GROUP_ID_2);
+    assert.equal(otherGroup, undefined);
+
+    await resolveRequest(id, {
+      status: 'rejected',
+      resolvedBy: 'Repo Tester',
+      resolutionNote: 'Closed for dedupe check',
+    });
+    const afterResolved = await findPendingRequestIdByDomain(`PENDING-${RUN_ID}.EXAMPLE`, GROUP_ID);
+    assert.equal(afterResolved, undefined);
   });
 
   it('resolveRequest stamps the full resolution column set and emits NO openpath event', async () => {

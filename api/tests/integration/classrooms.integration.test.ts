@@ -1716,4 +1716,119 @@ describe('ClassroomPath classrooms integration (/cp/trpc)', async () => {
     const unknown = await setFavorite(teacher.token, 'classroom-does-not-exist', true);
     assert.strictEqual(unknown.status, 404);
   });
+
+  test('classrooms.createExemption updates groupId when re-applied in the same active schedule slot', async () => {
+    await resetDb();
+
+    const scenario = buildScenario();
+    const { actor: admin } = await scenario.createOrgAdmin({
+      userId: 'classrooms-exemption-reapply-admin',
+      organizationName: 'Exemption Reapply Org',
+    });
+
+    const groupA = await scenario.createGroup({
+      actor: admin,
+      name: 'exemption-group-a',
+      displayName: 'Exemption Group A',
+    });
+    const groupB = await scenario.createGroup({
+      actor: admin,
+      name: 'exemption-group-b',
+      displayName: 'Exemption Group B',
+    });
+    const classroom = await scenario.createClassroom({
+      actor: admin,
+      name: 'exemption-reapply-classroom',
+      displayName: 'Exemption Reapply Classroom',
+      defaultGroupId: groupA.id,
+    });
+
+    const machineId = 'machine-exemption-reapply-1';
+    await openpathDb.insert(openpathSchema.machines).values({
+      id: machineId,
+      hostname: 'exemption-reapply-pc1',
+      classroomId: classroom.id,
+    });
+
+    const inSlot = new Date(2026, 1, 3, 10, 30, 0, 0);
+    await withFrozenDate(inSlot, async () => {
+      const schedule = await scenario.createWeeklySchedule({
+        actor: admin,
+        classroomId: classroom.id,
+        groupId: groupA.id,
+        dayOfWeek: 2,
+        startTime: '10:00',
+        endTime: '11:00',
+      });
+
+      const firstResp = await trpcMutate(
+        integration.baseUrl,
+        'classrooms.createExemption',
+        {
+          machineId,
+          classroomId: classroom.id,
+          scheduleId: schedule.id,
+          groupId: groupA.id,
+        },
+        bearerAuth(admin.token)
+      );
+      assertStatus(firstResp, 200);
+      const first = (
+        (await parseTRPC(firstResp)) as { data: { id: string; groupId: string | null } }
+      ).data;
+      assert.strictEqual(first.groupId, groupA.id);
+
+      const secondResp = await trpcMutate(
+        integration.baseUrl,
+        'classrooms.createExemption',
+        {
+          machineId,
+          classroomId: classroom.id,
+          scheduleId: schedule.id,
+          groupId: groupB.id,
+        },
+        bearerAuth(admin.token)
+      );
+      assertStatus(secondResp, 200);
+      const second = (
+        (await parseTRPC(secondResp)) as { data: { id: string; groupId: string | null } }
+      ).data;
+      assert.strictEqual(second.id, first.id);
+      assert.strictEqual(second.groupId, groupB.id);
+
+      const listAfterGroupBResp = await trpcQuery(
+        integration.baseUrl,
+        'classrooms.listExemptions',
+        { classroomId: classroom.id },
+        bearerAuth(admin.token)
+      );
+      assertStatus(listAfterGroupBResp, 200);
+      const listAfterGroupB = (
+        (await parseTRPC(listAfterGroupBResp)) as {
+          data: { exemptions: Array<{ id: string; groupId: string | null }> };
+        }
+      ).data;
+      assert.strictEqual(listAfterGroupB.exemptions.length, 1);
+      assert.strictEqual(listAfterGroupB.exemptions[0]?.id, first.id);
+      assert.strictEqual(listAfterGroupB.exemptions[0]?.groupId, groupB.id);
+
+      const thirdResp = await trpcMutate(
+        integration.baseUrl,
+        'classrooms.createExemption',
+        {
+          machineId,
+          classroomId: classroom.id,
+          scheduleId: schedule.id,
+          groupId: null,
+        },
+        bearerAuth(admin.token)
+      );
+      assertStatus(thirdResp, 200);
+      const third = (
+        (await parseTRPC(thirdResp)) as { data: { id: string; groupId: string | null } }
+      ).data;
+      assert.strictEqual(third.id, first.id);
+      assert.strictEqual(third.groupId, null);
+    });
+  });
 });

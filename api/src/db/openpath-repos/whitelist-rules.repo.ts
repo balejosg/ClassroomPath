@@ -1,6 +1,11 @@
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { nanoid } from 'nanoid';
 
+import {
+  cleanRuleValueForType,
+  validateRuleValue,
+  type RuleType,
+} from '../../openpath/rules-validation.js';
 import { openpathDb, whitelistRules } from '../openpath.js';
 import { publishWhitelistGroupChanged, publishWhitelistGroupsChanged } from './publish.js';
 
@@ -14,19 +19,64 @@ import { publishWhitelistGroupChanged, publishWhitelistGroupsChanged } from './p
 export type WhitelistRuleRow = typeof whitelistRules.$inferSelect;
 export type WhitelistRuleSeed = Pick<WhitelistRuleRow, 'type' | 'value' | 'comment'>;
 
+export type WhitelistRuleRepoErrorCode = 'BAD_REQUEST' | 'NOT_FOUND' | 'CONFLICT';
+
+export class WhitelistRuleRepoError extends Error {
+  readonly code: WhitelistRuleRepoErrorCode;
+
+  constructor(code: WhitelistRuleRepoErrorCode, message: string) {
+    super(message);
+    this.name = 'WhitelistRuleRepoError';
+    this.code = code;
+  }
+}
+
+function normalizeAndValidateRuleValue(value: string, type: RuleType): string {
+  const cleaned = cleanRuleValueForType(value, type);
+  if (!cleaned) {
+    throw new WhitelistRuleRepoError('BAD_REQUEST', 'Value cannot be empty');
+  }
+
+  const validation = validateRuleValue(cleaned, type);
+  if (!validation.valid) {
+    throw new WhitelistRuleRepoError(
+      'BAD_REQUEST',
+      validation.error ?? 'Invalid rule value format'
+    );
+  }
+
+  return cleaned;
+}
+
+function isUniqueViolationError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) {
+    return false;
+  }
+  const pgError = error as { code?: unknown; cause?: unknown };
+  if (pgError.code === '23505') {
+    return true;
+  }
+  if (typeof pgError.cause === 'object' && pgError.cause !== null) {
+    return (pgError.cause as { code?: unknown }).code === '23505';
+  }
+  return false;
+}
+
 export async function createOrReuseRuleAndPublish(input: {
   groupId: string;
   type: WhitelistRuleRow['type'];
   value: string;
   comment?: string;
 }): Promise<{ row: WhitelistRuleRow | undefined; created: boolean }> {
+  const normalizedValue = normalizeAndValidateRuleValue(input.value, input.type as RuleType);
+
   const insertResult = await openpathDb
     .insert(whitelistRules)
     .values({
       id: nanoid(),
       groupId: input.groupId,
       type: input.type,
-      value: input.value,
+      value: normalizedValue,
       comment: input.comment,
     })
     .onConflictDoNothing({
@@ -46,7 +96,7 @@ export async function createOrReuseRuleAndPublish(input: {
       and(
         eq(whitelistRules.groupId, input.groupId),
         eq(whitelistRules.type, input.type),
-        eq(whitelistRules.value, input.value)
+        eq(whitelistRules.value, normalizedValue)
       )
     )
     .limit(1);
@@ -59,10 +109,19 @@ export async function bulkCreateRulesAndPublish(params: {
   type: WhitelistRuleRow['type'];
   values: string[];
 }): Promise<number> {
+  if (params.values.length === 0) {
+    return 0;
+  }
+
+  const cleanedValues = params.values.map((value) =>
+    normalizeAndValidateRuleValue(value, params.type as RuleType)
+  );
+  const uniqueValues = [...new Set(cleanedValues)];
+
   const insertedRules = await openpathDb
     .insert(whitelistRules)
     .values(
-      params.values.map((value) => ({
+      uniqueValues.map((value) => ({
         id: nanoid(),
         groupId: params.groupId,
         type: params.type,
@@ -93,14 +152,14 @@ export async function updateRuleAndPublish(params: {
     .where(eq(whitelistRules.id, params.id));
 
   if (!existing || existing.groupId !== params.groupId) {
-    throw new Error('Rule not found');
+    throw new WhitelistRuleRepoError('NOT_FOUND', 'Rule not found');
   }
 
   const updates: Partial<{ value: string; comment: string | null }> = {};
   let valueChanged = false;
 
   if (params.value !== undefined) {
-    const normalizedValue = params.value.toLowerCase().trim();
+    const normalizedValue = normalizeAndValidateRuleValue(params.value, existing.type as RuleType);
 
     const [duplicate] = await openpathDb
       .select()
@@ -114,7 +173,7 @@ export async function updateRuleAndPublish(params: {
       );
 
     if (duplicate && duplicate.id !== params.id) {
-      throw new Error('A rule with this value already exists');
+      throw new WhitelistRuleRepoError('CONFLICT', 'A rule with this value already exists');
     }
 
     if (normalizedValue !== existing.value) {
@@ -128,7 +187,14 @@ export async function updateRuleAndPublish(params: {
   }
 
   if (Object.keys(updates).length > 0) {
-    await openpathDb.update(whitelistRules).set(updates).where(eq(whitelistRules.id, params.id));
+    try {
+      await openpathDb.update(whitelistRules).set(updates).where(eq(whitelistRules.id, params.id));
+    } catch (error) {
+      if (isUniqueViolationError(error)) {
+        throw new WhitelistRuleRepoError('CONFLICT', 'A rule with this value already exists');
+      }
+      throw error;
+    }
   }
 
   const [updated] = await openpathDb
@@ -155,7 +221,7 @@ export async function setRuleEnabledAndPublish(params: {
     .limit(1);
 
   if (!existing || existing.groupId !== params.groupId) {
-    throw new Error('Rule not found');
+    throw new WhitelistRuleRepoError('NOT_FOUND', 'Rule not found');
   }
 
   const nextEnabled = params.enabled ? 1 : 0;
@@ -198,7 +264,7 @@ export async function deleteRuleAndPublish(params: {
     .limit(1);
 
   if (!existing || existing.groupId !== params.groupId) {
-    throw new Error('Rule not found');
+    throw new WhitelistRuleRepoError('NOT_FOUND', 'Rule not found');
   }
 
   const deleteResult = await openpathDb

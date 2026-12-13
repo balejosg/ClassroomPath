@@ -31,7 +31,17 @@ export async function createTenantRequest(params: {
   await assertCanManageGroup(params.ctx, params.input.groupId);
   const normalizedDomain = normalizeRequestHost(params.input.domain);
 
-  const pendingRequestId = await findPendingRequestIdByDomain(normalizedDomain);
+  if (!normalizedDomain) {
+    throw new TRPCError({
+      code: 'BAD_REQUEST',
+      message: 'Invalid domain',
+    });
+  }
+
+  const pendingRequestId = await findPendingRequestIdByDomain(
+    normalizedDomain,
+    params.input.groupId
+  );
 
   if (pendingRequestId !== undefined) {
     throw new TRPCError({

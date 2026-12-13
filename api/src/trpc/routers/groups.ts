@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { validateRuleValue } from '../../openpath/rules-validation.js';
 import { GroupVisibility as GroupVisibilitySchema } from '../../openpath/shared.js';
 
 import { router, teacherOrAdminProcedure, tenantMemberProcedure } from '../trpc.js';
@@ -48,18 +49,42 @@ const UpdateGroupSchema = z.object({
 
 const RuleTypeSchema = z.enum(['whitelist', 'blocked_subdomain', 'blocked_path', 'allowed_path']);
 
-const AddRuleSchema = z.object({
-  groupId: z.string(),
-  type: RuleTypeSchema,
-  value: z.string().min(1).max(500),
-  comment: z.string().optional(),
-});
+const AddRuleSchema = z
+  .object({
+    groupId: z.string(),
+    type: RuleTypeSchema,
+    value: z.string().min(1).max(500),
+    comment: z.string().optional(),
+  })
+  .superRefine((data, ctx) => {
+    const result = validateRuleValue(data.value, data.type);
+    if (!result.valid) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: result.error ?? 'Invalid rule value format',
+        path: ['value'],
+      });
+    }
+  });
 
-const BulkCreateRulesSchema = z.object({
-  groupId: z.string(),
-  type: RuleTypeSchema,
-  values: z.array(z.string().min(1).max(500)),
-});
+const BulkCreateRulesSchema = z
+  .object({
+    groupId: z.string(),
+    type: RuleTypeSchema,
+    values: z.array(z.string().min(1).max(500)),
+  })
+  .superRefine((data, ctx) => {
+    for (const [index, value] of data.values.entries()) {
+      const result = validateRuleValue(value, data.type);
+      if (!result.valid) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: result.error ?? 'Invalid rule value format',
+          path: ['values', index],
+        });
+      }
+    }
+  });
 
 const ListRulesPaginatedSchema = z.object({
   groupId: z.string(),

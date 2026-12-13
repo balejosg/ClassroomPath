@@ -1,5 +1,6 @@
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert';
+import { TRPCError } from '@trpc/server';
 import { inArray } from 'drizzle-orm';
 
 import { openpathDb, whitelistGroups, whitelistRules } from '../src/db/openpath.js';
@@ -12,6 +13,7 @@ import {
   listPaginatedGroupRules,
   updateGroupRule,
 } from '../src/services/group-rules.service.js';
+import { setGroupRuleEnabled } from '../src/services/group-rules-update.service.js';
 
 const RUN_ID = Math.random().toString(36).slice(2, 10);
 const createdGroupIds = new Set<string>();
@@ -242,7 +244,78 @@ describe('group-rules.service', () => {
           groupId,
           value: ' ALPHA.TEST ',
         }),
-      { message: 'A rule with this value already exists' }
+      (err: unknown) =>
+        err instanceof TRPCError &&
+        err.code === 'CONFLICT' &&
+        err.message === 'A rule with this value already exists'
+    );
+  });
+
+  it('propagates exact TRPCError codes for invalid values and missing rules across rule mutations', async () => {
+    const groupId = await seedGroup('TRPC Error Codes Group');
+    const otherGroupId = await seedGroup('TRPC Error Codes Other Group');
+    const ruleId = await seedRule({ groupId, type: 'whitelist', value: 'valid.test' });
+
+    await assert.rejects(
+      () =>
+        createOrReuseGroupRule({
+          groupId,
+          type: 'whitelist',
+          value: 'not a domain',
+        }),
+      (err: unknown) => err instanceof TRPCError && err.code === 'BAD_REQUEST'
+    );
+
+    await assert.rejects(
+      () =>
+        bulkCreateGroupRules({
+          groupId,
+          type: 'whitelist',
+          values: ['good.test', 'not a domain'],
+        }),
+      (err: unknown) => err instanceof TRPCError && err.code === 'BAD_REQUEST'
+    );
+
+    await assert.rejects(
+      () =>
+        updateGroupRule({
+          id: ruleId,
+          groupId,
+          value: 'not a domain',
+        }),
+      (err: unknown) => err instanceof TRPCError && err.code === 'BAD_REQUEST'
+    );
+
+    await assert.rejects(
+      () =>
+        updateGroupRule({
+          id: ruleId,
+          groupId: otherGroupId,
+          value: 'other.test',
+        }),
+      (err: unknown) =>
+        err instanceof TRPCError && err.code === 'NOT_FOUND' && err.message === 'Rule not found'
+    );
+
+    await assert.rejects(
+      () =>
+        setGroupRuleEnabled({
+          id: ruleId,
+          groupId: otherGroupId,
+          enabled: false,
+        }),
+      (err: unknown) =>
+        err instanceof TRPCError && err.code === 'NOT_FOUND' && err.message === 'Rule not found'
+    );
+
+    await assert.rejects(
+      () =>
+        deleteGroupRule({
+          id: ruleId,
+          groupId: otherGroupId,
+        }),
+      (err: unknown) =>
+        err instanceof TRPCError && err.code === 'NOT_FOUND' && err.message === 'Rule not found'
     );
   });
 });

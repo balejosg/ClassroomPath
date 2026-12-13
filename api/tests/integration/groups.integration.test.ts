@@ -395,4 +395,159 @@ describe('ClassroomPath groups integration (/cp/trpc)', async () => {
     const inactiveErr = await parseTRPC(cloneInactive);
     assert.strictEqual(inactiveErr.code, 'CONFLICT');
   });
+
+  test('rule create, add, bulkCreate, and update normalize URLs and return exact HTTP status codes', async () => {
+    await resetDb();
+
+    const scenario = buildScenario();
+    const { actor: admin } = await scenario.createOrgAdmin({
+      userId: 'groups-rules-admin',
+      organizationName: 'Groups Rules Org',
+    });
+
+    const groupA = await scenario.createGroup({
+      token: admin.token,
+      name: 'rules-group-a',
+      displayName: 'Rules Group A',
+    });
+    const groupB = await scenario.createGroup({
+      token: admin.token,
+      name: 'rules-group-b',
+      displayName: 'Rules Group B',
+    });
+
+    // createRule cleans URL and returns created: true, then duplicate returns 200 { created: false }.
+    const createdResp = await trpcMutate(
+      integration.baseUrl,
+      'groups.createRule',
+      { groupId: groupA.id, type: 'whitelist', value: '  HTTPS://Example.ORG/  ' },
+      bearerAuth(admin.token)
+    );
+    assertStatus(createdResp, 200);
+    const createdParsed = (await parseTRPC(createdResp)) as { data: any };
+    assert.strictEqual(createdParsed.data?.created, true);
+    assert.strictEqual(createdParsed.data?.value, 'example.org');
+    const ruleId = String(createdParsed.data.id);
+
+    const dupCreateResp = await trpcMutate(
+      integration.baseUrl,
+      'groups.createRule',
+      { groupId: groupA.id, type: 'whitelist', value: 'example.org' },
+      bearerAuth(admin.token)
+    );
+    assertStatus(dupCreateResp, 200);
+    const dupCreateParsed = (await parseTRPC(dupCreateResp)) as { data: any };
+    assert.strictEqual(dupCreateParsed.data?.created, false);
+    assert.strictEqual(dupCreateParsed.data?.id, ruleId);
+
+    // addRule preserves trailing slash for allowed_path.
+    const addPathResp = await trpcMutate(
+      integration.baseUrl,
+      'groups.addRule',
+      { groupId: groupA.id, type: 'allowed_path', value: '  https://YouTube.COM/Course/  ' },
+      bearerAuth(admin.token)
+    );
+    assertStatus(addPathResp, 200);
+    const addPathParsed = (await parseTRPC(addPathResp)) as { data: any };
+    assert.strictEqual(addPathParsed.data?.value, 'youtube.com/course/');
+
+    // updateRule cleans pasted URL (the reported wikipedia case).
+    const updateWikiResp = await trpcMutate(
+      integration.baseUrl,
+      'groups.updateRule',
+      { id: ruleId, groupId: groupA.id, value: 'https://www.wikipedia.org/' },
+      bearerAuth(admin.token)
+    );
+    assertStatus(updateWikiResp, 200);
+    const updateWikiParsed = (await parseTRPC(updateWikiResp)) as { data: any };
+    assert.strictEqual(updateWikiParsed.data?.value, 'www.wikipedia.org');
+
+    // bulkCreateRules cleans & deduplicates URLs.
+    const bulkCleanResp = await trpcMutate(
+      integration.baseUrl,
+      'groups.bulkCreateRules',
+      {
+        groupId: groupA.id,
+        type: 'whitelist',
+        values: ['https://khanacademy.org/', 'KHANACADEMY.ORG'],
+      },
+      bearerAuth(admin.token)
+    );
+    assertStatus(bulkCleanResp, 200);
+    const bulkCleanParsed = (await parseTRPC(bulkCleanResp)) as { data: any };
+    assert.strictEqual(bulkCleanParsed.data?.count ?? bulkCleanParsed.data, 1);
+
+    // Invalid createRule -> 400 BAD_REQUEST.
+    const badCreateResp = await trpcMutate(
+      integration.baseUrl,
+      'groups.createRule',
+      { groupId: groupA.id, type: 'whitelist', value: 'not a domain' },
+      bearerAuth(admin.token)
+    );
+    assertStatus(badCreateResp, 400);
+    assert.strictEqual((await parseTRPC(badCreateResp)).code, 'BAD_REQUEST');
+
+    // Invalid bulkCreateRules -> 400 BAD_REQUEST with 0 partial inserts.
+    const badBulkResp = await trpcMutate(
+      integration.baseUrl,
+      'groups.bulkCreateRules',
+      {
+        groupId: groupB.id,
+        type: 'whitelist',
+        values: ['never-inserted.org', 'not a domain'],
+      },
+      bearerAuth(admin.token)
+    );
+    assertStatus(badBulkResp, 400);
+    assert.strictEqual((await parseTRPC(badBulkResp)).code, 'BAD_REQUEST');
+
+    const groupBRulesResp = await trpcQuery(
+      integration.baseUrl,
+      'groups.listRules',
+      { groupId: groupB.id },
+      bearerAuth(admin.token)
+    );
+    assertStatus(groupBRulesResp, 200);
+    const groupBRules = ((await parseTRPC(groupBRulesResp)) as { data: any[] }).data;
+    assert.strictEqual(groupBRules.length, 0);
+
+    // Invalid updateRule -> 400 BAD_REQUEST.
+    const badUpdateResp = await trpcMutate(
+      integration.baseUrl,
+      'groups.updateRule',
+      { id: ruleId, groupId: groupA.id, value: 'not a domain' },
+      bearerAuth(admin.token)
+    );
+    assertStatus(badUpdateResp, 400);
+    assert.strictEqual((await parseTRPC(badUpdateResp)).code, 'BAD_REQUEST');
+
+    // Duplicate on updateRule -> 409 CONFLICT.
+    const conflictUpdateResp = await trpcMutate(
+      integration.baseUrl,
+      'groups.updateRule',
+      { id: ruleId, groupId: groupA.id, value: 'HTTPS://KHANACADEMY.ORG/' },
+      bearerAuth(admin.token)
+    );
+    assertStatus(conflictUpdateResp, 409);
+    assert.strictEqual((await parseTRPC(conflictUpdateResp)).code, 'CONFLICT');
+
+    // Nonexistent ruleId or ruleId from another group -> 404 NOT_FOUND.
+    const missingUpdateResp = await trpcMutate(
+      integration.baseUrl,
+      'groups.updateRule',
+      { id: 'nonexistent-rule-id', groupId: groupA.id, value: 'fresh.org' },
+      bearerAuth(admin.token)
+    );
+    assertStatus(missingUpdateResp, 404);
+    assert.strictEqual((await parseTRPC(missingUpdateResp)).code, 'NOT_FOUND');
+
+    const wrongGroupUpdateResp = await trpcMutate(
+      integration.baseUrl,
+      'groups.updateRule',
+      { id: ruleId, groupId: groupB.id, value: 'fresh.org' },
+      bearerAuth(admin.token)
+    );
+    assertStatus(wrongGroupUpdateResp, 404);
+    assert.strictEqual((await parseTRPC(wrongGroupUpdateResp)).code, 'NOT_FOUND');
+  });
 });

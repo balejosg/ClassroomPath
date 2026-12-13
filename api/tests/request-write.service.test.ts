@@ -538,4 +538,58 @@ describe('request-write.service', () => {
       await openpathDb.delete(requests).where(eq(requests.id, created.id));
     }
   });
+
+  it('scopes pending duplicate detection by groupId within the same organization', async () => {
+    const secondGroupId = `req_write_group_2_${RUN_ID}`;
+    const secondOrgGroupId = `req_write_org_group_2_${RUN_ID}`;
+    const domain = `group-scoped-${RUN_ID}.example.com`;
+    const createdIds: string[] = [];
+
+    await openpathDb.insert(whitelistGroups).values({
+      id: secondGroupId,
+      name: `request-write-group-2-${RUN_ID}`.slice(0, 100),
+      displayName: 'Request Write Group 2',
+      enabled: 1,
+    });
+    await db.insert(schema.cpOrganizationGroups).values({
+      id: secondOrgGroupId,
+      organizationId: ORG_ID,
+      groupId: secondGroupId,
+      publicName: `request-write-2-${RUN_ID}`,
+    });
+
+    try {
+      const first = await createTenantRequest({
+        ctx: adminContext(),
+        input: { domain, groupId: GROUP_ID, reason: 'group 1' },
+      });
+      createdIds.push(first.id);
+
+      const second = await createTenantRequest({
+        ctx: adminContext(),
+        input: { domain, groupId: secondGroupId, reason: 'group 2' },
+      });
+      createdIds.push(second.id);
+      assert.notStrictEqual(first.id, second.id);
+      assert.strictEqual(second.groupId, secondGroupId);
+
+      await assert.rejects(
+        () =>
+          createTenantRequest({
+            ctx: adminContext(),
+            input: { domain: `HTTPS://${domain.toUpperCase()}/`, groupId: secondGroupId },
+          }),
+        (err: unknown) =>
+          err instanceof Error && 'code' in err && (err as { code: unknown }).code === 'CONFLICT'
+      );
+    } finally {
+      if (createdIds.length > 0) {
+        await openpathDb.delete(requests).where(inArray(requests.id, createdIds));
+      }
+      await db
+        .delete(schema.cpOrganizationGroups)
+        .where(eq(schema.cpOrganizationGroups.id, secondOrgGroupId));
+      await openpathDb.delete(whitelistGroups).where(eq(whitelistGroups.id, secondGroupId));
+    }
+  });
 });
