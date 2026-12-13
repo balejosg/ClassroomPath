@@ -1073,6 +1073,29 @@ describe('Production client update canary workflow contracts', () => {
     );
   });
 
+  test('Windows client canary empties the submodule folder before its recursive checkout', () => {
+    const workflow = readProjectWorkflow('.github/workflows/production-client-update-canary.yml');
+    const job = workflow.jobs?.['windows-client-self-update-canary'];
+    assert.ok(job);
+    const steps = job.steps ?? [];
+    const cleanStep = findWorkflowStepByName(
+      job,
+      'Empty the OpenPath submodule folder before checkout'
+    );
+    const checkoutStep = findWorkflowStepByName(job, 'Checkout');
+
+    // The bootstrap canary shares this persistent workspace, checks out without submodules and
+    // leaves npm workspace folders there; git then refuses to clone into a non-empty folder.
+    assert.equal(checkoutStep.with?.submodules, 'recursive');
+    assert.equal(steps.indexOf(cleanStep), steps.indexOf(checkoutStep) - 1);
+    assert.equal(cleanStep['continue-on-error'], undefined);
+
+    const script = String(cleanStep.run ?? '');
+    assert.match(script, /\$ErrorActionPreference = 'Stop'/);
+    assert.match(script, /Join-Path \$env:GITHUB_WORKSPACE 'upstream\\openpath'/);
+    assert.match(script, /Remove-Item -LiteralPath \$submodulePath -Recurse -Force/);
+  });
+
   test('scheduled production enrollment download canary checks live scripts without consuming client runners', () => {
     const workflowText = readProjectText('.github/workflows/production-client-update-canary.yml');
     const helperText = readProjectText('scripts/production-enrollment-download-canary.mjs');

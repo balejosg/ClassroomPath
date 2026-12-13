@@ -363,6 +363,19 @@ jobs:
             throw "GitHub connectivity failed before checkout. NameResolution=$($githubProbe.NameResolutionSucceeded) Tcp443=$($githubProbe.TcpTestSucceeded)"
           }
 
+      - name: Empty the OpenPath submodule folder before checkout
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          # The Windows bootstrap canary shares this persistent workspace. It checks out
+          # without submodules and its npm ci creates workspace node_modules folders here.
+          # git clean skips submodule paths, and git refuses to clone into a non-empty folder.
+          $submodulePath = Join-Path $env:GITHUB_WORKSPACE 'upstream\openpath'
+          if (Test-Path -LiteralPath $submodulePath) {
+            Remove-Item -LiteralPath $submodulePath -Recurse -Force
+          }
+
       - name: Checkout
         uses: actions/checkout@v7
         with:
