@@ -18,11 +18,37 @@ written permission.
 
 ---
 
+## Promotion from GitHub (normal path)
+
+When the classroom canary is approved, the operator gets a Telegram message with the RC run ID.
+
+1. Open **Actions → Promote Current Staging Candidate → Run workflow** and enter that RC run ID.
+2. Leave `dry_run` ticked for a check that changes nothing: it resolves the RC, requires its soak
+   and prints the plan.
+3. Run it again with `dry_run` unticked to promote. The run deploys that exact RC to staging, runs
+   every gate, creates the tag, waits for the Deploy workflow (about 45 minutes) and checks the
+   real production host. The result arrives on Telegram.
+4. Afterwards staging returns to current `main` through the nightly workflow.
+
+An RC that is already live is reported as such and gets no second tag. An RC that is tagged but not
+live fails: re-run the complete Deploy workflow of its tag.
+
+**Classroom soak.** `verify-fleet-soak` compares the RC with the OpenPath that production is running
+now. If the Windows agent or extension changed, it requires a `fleet-canary/soak` success from the
+last 24 hours; `release-preflight` checks it again just before the tag. To promote without it, give a
+reason: the `soak_exception_reason` input, or `CLASSROOMPATH_FLEET_SOAK_OVERRIDE_REASON` locally. The
+reason is kept in the promotion transcript.
+
+**Mutual exclusion.** This workflow and the nightly share one concurrency group, because both deploy
+staging. GitHub keeps a single waiting run per group: if a waiting promotion shows as cancelled, a
+newer nightly displaced it and it must be launched again. A promotion started on the workstation
+refuses to deploy staging while either workflow is active. Do not launch the workflow while a
+workstation promotion is running; if staging changes midway, the gates fail and no tag is created.
+
 ## Local production promotion (operator workstation)
 
-Production promotion is executed on the operator workstation, not by CI. CI runners intentionally
-lack the operator-private config required to reach production targets. This section documents what
-must be in place before running a promotion and which commands to use.
+This is the fallback when GitHub cannot run the promotion. It uses the same orchestrator and needs
+the operator-private config below.
 
 ### Prerequisites
 
@@ -100,8 +126,9 @@ update flow.
    npm run promote:current-staging
    ```
 
-   This deprecated wrapper resolves only the current staging RC run ID and delegates to the
-   canonical `release:promote` command; it owns no identity, readiness, tag, or deploy logic.
+   This wrapper resolves the current staging RC run ID, or takes one with
+   `-- --rc-run-id <RC_RUN_ID>`, and delegates to the canonical `release:promote` command; it owns
+   no readiness, tag, or deploy logic. `--dry-run` also checks the classroom soak.
 
 **Evidence ladder reminder:** never claim production resolution from staging-only evidence. The
 highest completed rung must be `production evidence` or `target-platform symptom cleared` before

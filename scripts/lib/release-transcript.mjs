@@ -19,6 +19,7 @@ const DEFAULT_TRANSCRIPT_ROOT = '.opencode/tmp/release-promote';
  * @property {string|number|null} [runId]
  * @property {string|null} [url]
  * @property {string|null} [retryOf]
+ * @property {string|null} [note]
  */
 /** @typedef {{step?: string; reason?: string}} ReleaseTranscriptRetry */
 /** @typedef {{step?: string; runId?: string|number}} ReleaseTranscriptRerun */
@@ -69,6 +70,7 @@ export function buildReleaseTranscript({
       runId: step.githubRun?.runId ?? step.runId ?? null,
       url: step.githubRun?.url ?? step.url ?? null,
       retryOf: step.retryOf ?? null,
+      ...(step.note ? { note: step.note } : {}),
     })),
   };
 }

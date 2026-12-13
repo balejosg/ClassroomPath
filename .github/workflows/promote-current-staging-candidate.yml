@@ -1,22 +1,39 @@
 name: Promote Current Staging Candidate
+run-name: ${{ inputs.dry_run && 'Check' || 'Promote' }} RC ${{ inputs.rc_run_id }}
 
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      rc_run_id:
+        description: Release Candidate Images run ID to promote (the classroom Telegram alert gives it)
+        type: string
+        required: true
+      dry_run:
+        description: Only check the candidate and print the plan. Untick it to promote to production
+        type: boolean
+        default: true
+      soak_exception_reason:
+        description: Promote without an approved classroom canary, and why. Leave empty normally
+        type: string
+        default: ''
 
 permissions:
   actions: write
   contents: read
   packages: read
 
+# Shared with the nightly: both deploy staging, and a staging change halfway through
+# would invalidate this candidate's gates. GitHub keeps one pending run per group, so a
+# promotion still waiting here can be displaced by a newer nightly; launch it again.
 concurrency:
-  group: promote-current-staging-candidate
+  group: nightly-staging-candidate
   cancel-in-progress: false
 
 jobs:
   tag-current-staging-candidate:
     name: Tag current staging candidate
     runs-on: [self-hosted, Linux, X64, proxmox, classroompath]
-    timeout-minutes: 45
+    timeout-minutes: 240
 
     steps:
       - name: Reset OpenPath submodule checkout
@@ -40,15 +57,6 @@ jobs:
           fetch-depth: 0
           submodules: recursive
           persist-credentials: false
-
-      - name: Create promotion GitHub App token
-        id: promotion-app-token
-        uses: actions/create-github-app-token@v3
-        with:
-          client-id: ${{ vars.CLASSROOMPATH_PROMOTION_APP_CLIENT_ID }}
-          private-key: ${{ secrets.CLASSROOMPATH_PROMOTION_APP_PRIVATE_KEY }}
-          permission-contents: write
-          permission-workflows: write
 
       - name: Setup Node.js
         uses: ./.github/actions/setup-node
@@ -193,7 +201,18 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      - name: Resolve and delegate current staging candidate
+      - name: Check the candidate and print the plan
+        if: inputs.dry_run
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.CLASSROOMPATH_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.CLASSROOMPATH_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+          RC_RUN_ID: ${{ inputs.rc_run_id }}
+          CLASSROOMPATH_FLEET_SOAK_OVERRIDE_REASON: ${{ inputs.soak_exception_reason }}
+        run: bash scripts/promote-current-staging-candidate.sh --rc-run-id "$RC_RUN_ID" --dry-run
+
+      - name: Deploy staging and run every gate
+        if: ${{ !inputs.dry_run }}
         shell: bash
         env:
           # The production-readiness gate lists repository and environment
@@ -201,9 +220,80 @@ jobs:
           # that the default workflow token does not have.
           GH_TOKEN: ${{ secrets.CLASSROOMPATH_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.CLASSROOMPATH_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+          RC_RUN_ID: ${{ inputs.rc_run_id }}
+          CLASSROOMPATH_FLEET_SOAK_OVERRIDE_REASON: ${{ inputs.soak_exception_reason }}
+        run: bash scripts/promote-current-staging-candidate.sh --rc-run-id "$RC_RUN_ID" --stop-before-tag
+
+      # The App token lasts one hour and the gates can take about as long, so it is
+      # created only now. The next step skips the staging deploy already verified.
+      - name: Create promotion GitHub App token
+        id: promotion-app-token
+        if: ${{ !inputs.dry_run }}
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.CLASSROOMPATH_PROMOTION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CLASSROOMPATH_PROMOTION_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-workflows: write
+
+      - name: Resolve and delegate current staging candidate
+        if: ${{ !inputs.dry_run }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.CLASSROOMPATH_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.CLASSROOMPATH_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
           PROMOTION_TAG_PUSH_TOKEN: ${{ steps.promotion-app-token.outputs.token }}
+          RC_RUN_ID: ${{ inputs.rc_run_id }}
+          CLASSROOMPATH_FLEET_SOAK_OVERRIDE_REASON: ${{ inputs.soak_exception_reason }}
         run: |
           set -euo pipefail
-          # The compatibility wrapper resolves only the current staging RC;
-          # release:promote owns all readiness, approval, tag, and deploy steps.
-          bash scripts/promote-current-staging-candidate.sh
+          # release:promote owns all readiness, approval, tag, and deploy steps,
+          # and ends by checking the real production host.
+          bash scripts/promote-current-staging-candidate.sh --rc-run-id "$RC_RUN_ID"
+
+      - name: Keep the promotion transcript
+        if: ${{ always() && !inputs.dry_run }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-promotion-transcript
+          path: |
+            .opencode/tmp/release-promote/**/*.json
+            .opencode/tmp/release-promote/**/*.md
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 90
+
+  after-promotion:
+    name: Return staging to main and report
+    needs: tag-current-staging-candidate
+    if: ${{ always() && !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Redeploy current main to staging
+        if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # It waits in the shared concurrency group until this run ends.
+        run: gh workflow run nightly-staging-candidate.yml --repo "$GITHUB_REPOSITORY" --ref main
+
+      - name: Report the result on Telegram
+        if: always()
+        shell: bash
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_API_BASE: ${{ vars.TELEGRAM_API_BASE || 'https://api.telegram.org' }}
+          RESULT: ${{ needs.tag-current-staging-candidate.result }}
+          RC_RUN_ID: ${{ inputs.rc_run_id }}
+        run: |
+          set -euo pipefail
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [ "$RESULT" = "success" ]; then
+            text="Promoción a producción terminada y comprobada: RC $RC_RUN_ID. $run_url"
+          else
+            text="La promoción a producción de la RC $RC_RUN_ID no ha terminado bien ($RESULT). Revisar antes de repetir: $run_url"
+          fi
+          curl -fsS --max-time 20 -o /dev/null "$TELEGRAM_API_BASE/bot$TELEGRAM_BOT_TOKEN/sendMessage" \
+            --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" --data-urlencode "text=$text"

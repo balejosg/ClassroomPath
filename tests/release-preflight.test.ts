@@ -76,6 +76,12 @@ function createHarness(overrides: Partial<Record<string, string>> = {}) {
       return overrides.candidateOpenpath ?? OPENPATH_SHA;
     }
     if (line === 'git rev-parse origin/main') return overrides.originMain ?? CLASSROOM_SHA;
+    if (command === 'node' && args[0] === 'scripts/prepromotion-fleet-soak.mjs') {
+      if (overrides.fleetSoakBlocked) {
+        throw Object.assign(new Error('exit 10'), { stdout: overrides.fleetSoakBlocked });
+      }
+      return 'fleet canary soak for OpenPath: passed';
+    }
     if (line === 'git tag --list v1.2.3') return overrides.existingTag ?? '';
     if (line === 'git tag --list v1.2.302') return overrides.existingTag ?? '';
     if (line === 'git ls-remote --tags --refs origin v*') {

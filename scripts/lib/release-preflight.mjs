@@ -307,6 +307,36 @@ function checkReleaseFence(status, env) {
 }
 
 /**
+ * Last look at the classroom soak before approval: it can fail or expire while staging deploys.
+ *
+ * @returns {ReleasePreflightCheck}
+ */
+function checkFleetSoak(runCommand, env, openpathSha) {
+  if (!openpathSha) {
+    return okCheck('fleet canary soak not evaluated: no exact candidate was selected');
+  }
+  try {
+    const output = String(
+      runCommand(
+        'node',
+        ['scripts/prepromotion-fleet-soak.mjs', 'promotion', '--openpath-sha', openpathSha],
+        { env }
+      )
+    );
+    return okCheck(output.trim().split('\n').at(-1) || 'fleet canary soak accepted');
+  } catch (error) {
+    const detail = String(/** @type {any} */ (error)?.stdout ?? '')
+      .trim()
+      .split('\n')
+      .at(-1);
+    return failedCheck(
+      'fleet-canary-soak-not-passed',
+      detail || 'fleet canary soak could not be evaluated'
+    );
+  }
+}
+
+/**
  * @param {ReleasePreflightOptions} [options]
  * @returns {Promise<ReleasePreflightResult>}
  */
@@ -393,6 +423,7 @@ export async function runReleasePreflight({
           ),
     operationalTargets: checkOperationalTargets(mergedEnv),
     releaseFence: checkReleaseFence(effectiveStatus, env),
+    fleetSoak: checkFleetSoak(runCommand, env, exactIdentity.openpathSha),
   };
 
   const blockers = unique([

@@ -54,6 +54,7 @@ describe('release:promote RC-first contract', () => {
         'resolve-release-candidate',
         'verify-clean-repos',
         'verify-promotion-identity',
+        'verify-fleet-soak',
         'deploy-staging',
         'verify-staging-exact',
         'verify-candidate-tooling',

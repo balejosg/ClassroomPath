@@ -131,7 +131,18 @@ function assertNightlyStagingCandidateGate(
 
   assert.ok(!('dry_run' in workflowDispatchInputs));
   assert.equal(prepareSshStep.if, undefined);
-  assert.equal(deployStep.if, "steps.canary-slot.outputs.allow_staging_advance == 'true'");
+  assert.equal(deployStep.if, undefined);
+  assert.deepEqual(Object.keys(workflowDispatchInputs), ['nightly']);
+  // The classroom train owns canary publication; the nightly only reports its staging deploy,
+  // from a step that runs after that deploy succeeded.
+  assert.equal(
+    jobs['deploy-current-main-to-staging']?.outputs?.staging_deployed,
+    '${{ steps.nightly-staging.outputs.staging_deployed }}'
+  );
+  assert.doesNotMatch(
+    readText('.github/workflows/nightly-staging-candidate.yml'),
+    /canary-slot|publish-windows-canary/u
+  );
   assert.equal(prepareSshStep.shell, 'bash');
   assert.match(String(prepareSshStep.run ?? ''), /STAGING_SSH_KEY=/);
   assert.match(String(prepareSshStep.run ?? ''), /DEPLOY_SSH_KEY=/);
@@ -391,7 +402,30 @@ describe('Deploy workflow contracts', () => {
     const workflowText = readText('.github/workflows/promote-current-staging-candidate.yml');
     const job = findWorkflowJob(workflow, 'tag-current-staging-candidate');
 
-    assert.deepEqual(workflow.on?.workflow_dispatch, {});
+    const inputs = workflow.on?.workflow_dispatch?.inputs ?? {};
+    assert.equal(inputs.rc_run_id?.required, true);
+    assert.equal(inputs.dry_run?.default, true);
+    assert.equal(inputs.soak_exception_reason?.default, '');
+    assert.deepEqual(
+      workflow.concurrency,
+      readWorkflow('.github/workflows/nightly-staging-candidate.yml').concurrency
+    );
+    assert.doesNotMatch(workflowText, /--rc-run-id "?\$\{\{/u);
+    const steps = job.steps ?? [];
+    const stepIndex = (name: string) => steps.findIndex((step) => step.name === name);
+    const gates = stepIndex('Deploy staging and run every gate');
+    const token = stepIndex('Create promotion GitHub App token');
+    const promote = stepIndex('Resolve and delegate current staging candidate');
+    assert.ok(gates >= 0 && gates < token && token < promote);
+    assert.match(String(steps[gates]?.run), /--stop-before-tag/u);
+    for (const index of [gates, token, promote]) {
+      assert.equal(steps[index]?.if, '${{ !inputs.dry_run }}');
+    }
+    assert.match(
+      String(steps[stepIndex('Check the candidate and print the plan')]?.run),
+      /--dry-run/u
+    );
+    assert.equal(workflow.jobs?.['after-promotion']?.if, '${{ always() && !inputs.dry_run }}');
     assert.deepEqual(job['runs-on'], ['self-hosted', 'Linux', 'X64', 'proxmox', 'classroompath']);
     assert.equal(workflow.permissions?.contents, 'read');
     assert.ok(workflowText.includes('scripts/promote-current-staging-candidate.sh'));

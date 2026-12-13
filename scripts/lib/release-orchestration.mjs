@@ -11,6 +11,8 @@ import { performance } from 'node:perf_hooks';
 import { promisify } from 'node:util';
 
 const DEFAULT_REPO = 'balejosg/ClassroomPath';
+// A production deploy with its smoke tests takes about 45 minutes.
+const PRODUCTION_DEPLOY_WAIT_SECONDS = 5400;
 const execFile = promisify(nodeExecFile);
 const GH_RUN_MONITOR_FIELDS = 'status,conclusion,jobs,url,name,workflowName';
 
@@ -74,6 +76,10 @@ export async function runStep({ id, command, env = {}, cwd = process.cwd() }) {
 /** @param {any} options */
 const STAGING_DEPLOY_COMMAND =
   'STAGING_GHCR_USERNAME="${STAGING_GHCR_USERNAME:-balejosg}" STAGING_GHCR_TOKEN="${STAGING_GHCR_TOKEN:-$(gh auth token)}" npm run deploy:staging -- --rc-run-id "$STAGING_RELEASE_RUN_ID"';
+
+// The GitHub promotion and the nightly share one concurrency group, which a workstation
+// cannot join: refuse to deploy staging from here while either of them is active.
+const NO_GITHUB_STAGING_WRITER_COMMAND = 'bash scripts/assert-no-github-staging-writer.sh';
 
 // Read-only: reads the staging release state over ssh and exits 0 only when staging
 // runs this exact RC identity and its verification state is success.
@@ -197,6 +203,20 @@ function buildRcFirstPromotionPlan({
       'Revalidate RC run, ClassroomPath SHA, releaseId, OpenPath SHA, and contract bytes before resume or selective execution.'
     ),
     step(
+      'verify-fleet-soak',
+      [
+        'bash',
+        '-lc',
+        [
+          'set -euo pipefail',
+          `set -a && . ${quoteShellArg(releaseBundleStateFile)} && set +a`,
+          'export GH_TOKEN="${GH_TOKEN:-${GITHUB_TOKEN:-$(gh auth token)}}"',
+          'node scripts/prepromotion-fleet-soak.mjs promotion --openpath-sha "$STAGING_OPENPATH_SHA"',
+        ].join('\n'),
+      ],
+      'Require the classroom canary soak when the candidate changes the Windows agent or extension that production runs.'
+    ),
+    step(
       'deploy-staging',
       [
         'bash',
@@ -208,7 +228,7 @@ function buildRcFirstPromotionPlan({
           'test -n "$STAGING_CLASSROOMPATH_SHA" && test -n "$STAGING_OPENPATH_SHA"',
           'test -n "$STAGING_OPENPATH_CONTRACT_SHA256"',
           forceStagingDeploy
-            ? STAGING_DEPLOY_COMMAND
+            ? `${NO_GITHUB_STAGING_WRITER_COMMAND} && ${STAGING_DEPLOY_COMMAND}`
             : [
                 // Every promotion-eligible staging deploy invalidates the staging
                 // verification and Windows prepromotion evidence. When staging already
@@ -218,7 +238,7 @@ function buildRcFirstPromotionPlan({
                 '  echo "STAGING_DEPLOY_SKIPPED=exact-release-already-verified release_id=$STAGING_RELEASE_ID classroompath_sha=$STAGING_CLASSROOMPATH_SHA";',
                 'else',
                 '  echo "Staging does not hold the exact verified Release Bundle; deploying it." >&2;',
-                `  ${STAGING_DEPLOY_COMMAND};`,
+                `  ${NO_GITHUB_STAGING_WRITER_COMMAND} && ${STAGING_DEPLOY_COMMAND};`,
                 'fi',
               ].join('\n'),
         ].join(' && '),
@@ -293,6 +313,7 @@ function buildRcFirstPromotionPlan({
         [
           'set -euo pipefail',
           `set -a && . ${quoteShellArg(releaseBundleStateFile)} && set +a`,
+          'export GH_TOKEN="${GH_TOKEN:-${GITHUB_TOKEN:-$(gh auth token)}}"',
           'RELEASE_PREFLIGHT_NEXT_TAG=' +
             quoteShellArg(tag) +
             ' RELEASE_PREFLIGHT_RC_RUN_ID="$STAGING_RELEASE_RUN_ID" RELEASE_PREFLIGHT_CANDIDATE_SHA="$STAGING_CLASSROOMPATH_SHA" RELEASE_PREFLIGHT_RELEASE_ID="$STAGING_RELEASE_ID" RELEASE_PREFLIGHT_OPENPATH_SHA="$STAGING_OPENPATH_SHA" RELEASE_PREFLIGHT_CONTRACT_SHA256="$STAGING_OPENPATH_CONTRACT_SHA256" npm run release:preflight',
@@ -434,7 +455,7 @@ export function buildWaitForTagDeployCommand(tag) {
       '  sleep 10',
       'done',
       'test -n "$run_id"',
-      `node scripts/actions-health.mjs wait --repo ${quoteShellArg(DEFAULT_REPO)} --run-id "$run_id" --json`,
+      `node scripts/actions-health.mjs wait --repo ${quoteShellArg(DEFAULT_REPO)} --run-id "$run_id" --timeout-seconds ${PRODUCTION_DEPLOY_WAIT_SECONDS} --json`,
     ].join('\n'),
   ];
 }

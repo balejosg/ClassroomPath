@@ -11,8 +11,11 @@
  * OpenPath change is promotion-eligible only when the latest such status is `success`
  * and at most 24 h old; an older (or future) one means the evaluator stopped.
  */
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
+import { parseRuntimeEnvironmentText } from './deployed-release-state.mjs';
 import { buildGitHubApiHeaders } from './github-actions.mjs';
 
 export const FLEET_SOAK_CONTEXT = 'fleet-canary/soak';
@@ -171,4 +174,62 @@ export async function runFleetSoakVerify({ argv, env, fetchImpl, now, log }) {
     `fleet canary soak for OpenPath ${args.openpathSha}: ${evaluation.result} (${evaluation.reason})`
   );
   return evaluation.result === 'blocked' ? FLEET_SOAK_BLOCKED_EXIT_CODE : 0;
+}
+
+/**
+ * The soak gate of `release:promote`: compare the candidate's OpenPath with the one
+ * production is running right now, then require the soak of the candidate.
+ *
+ * The baseline is the live host state, not the last tag: a tagged release may have been
+ * rolled back. Anything that cannot be read or compared fails the gate.
+ *
+ * @param {{
+ *   openpathSha: string;
+ *   deployRoot: string;
+ *   readRemoteFile: (path: string) => Promise<string>;
+ *   listChangedFiles: (fromSha: string, toSha: string) => Promise<string>;
+ *   env: NodeJS.ProcessEnv;
+ *   fetchImpl: (url: string, init?: { headers?: Record<string, string> }) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
+ *   now: Date;
+ *   log: (line: string) => void;
+ * }} options
+ * @returns {Promise<number>} 0 eligible, 10 blocked, 1 the gate could not evaluate
+ */
+export async function runPromotionFleetSoak({
+  openpathSha,
+  deployRoot,
+  readRemoteFile,
+  listChangedFiles,
+  env,
+  fetchImpl,
+  now,
+  log,
+}) {
+  const workDir = mkdtempSync(join(tmpdir(), 'promotion-fleet-soak-'));
+  try {
+    if (!/^[0-9a-f]{40}$/.test(openpathSha)) throw new Error('--openpath-sha is not a full SHA');
+    if (!deployRoot) throw new Error('CLASSROOMPATH_DEPLOY_ROOT is required');
+    const state = parseRuntimeEnvironmentText(
+      await readRemoteFile(`${deployRoot.replace(/\/+$/, '')}/release-state/current-images.env`)
+    );
+    const productionSha = String(state.OPENPATH_SHA ?? '');
+    if (!/^[0-9a-f]{40}$/.test(productionSha)) {
+      throw new Error('production release state has no OPENPATH_SHA');
+    }
+    const changedFilesPath = join(workDir, 'changed-files');
+    writeFileSync(changedFilesPath, await listChangedFiles(productionSha, openpathSha));
+    log(`comparing with the OpenPath running in production: ${productionSha}`);
+    return await runFleetSoakVerify({
+      argv: ['verify', '--openpath-sha', openpathSha, '--changed-files', changedFilesPath],
+      env,
+      fetchImpl,
+      now,
+      log,
+    });
+  } catch (error) {
+    log(`fleet canary soak gate error: ${error instanceof Error ? error.message : String(error)}`);
+    return 1;
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
 }

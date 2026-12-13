@@ -48,6 +48,7 @@ describe('release promotion orchestration', () => {
         'resolve-release-candidate',
         'verify-clean-repos',
         'verify-promotion-identity',
+        'verify-fleet-soak',
         'deploy-staging',
         'ensure-windows-prepromotion-evidence',
         'verify-staging-exact',
@@ -309,6 +310,7 @@ describe('release promotion orchestration', () => {
         fromStep: null,
         only: [],
         resume: false,
+        stopBeforeTag: false,
       }
     );
 
@@ -333,6 +335,7 @@ describe('release promotion orchestration', () => {
         fromStep: null,
         only: [],
         resume: false,
+        stopBeforeTag: false,
       }
     );
 
@@ -350,6 +353,7 @@ describe('release promotion orchestration', () => {
       fromStep: null,
       only: [],
       resume: false,
+      stopBeforeTag: false,
     });
 
     assert.deepEqual(parseReleasePromoteArgs(['--auto-tag', '--dry-run']), {
@@ -366,6 +370,7 @@ describe('release promotion orchestration', () => {
       fromStep: null,
       only: [],
       resume: false,
+      stopBeforeTag: false,
     });
 
     assert.equal(
@@ -472,6 +477,7 @@ describe('release promotion orchestration', () => {
       'resolve-release-candidate',
       'verify-clean-repos',
       'verify-promotion-identity',
+      'verify-fleet-soak',
       'deploy-staging',
       'ensure-windows-prepromotion-evidence',
       'verify-staging-exact',

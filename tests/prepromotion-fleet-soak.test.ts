@@ -8,6 +8,7 @@ import {
   evaluateFleetSoak,
   FLEET_SOAK_CONTEXT,
   runFleetSoakVerify,
+  runPromotionFleetSoak,
 } from '../scripts/lib/prepromotion-fleet-soak.mjs';
 
 const NOW = new Date('2026-12-07T12:00:00Z');
@@ -155,19 +156,19 @@ describe('evaluateFleetSoak', () => {
   });
 });
 
-describe('runFleetSoakVerify', () => {
-  function fakeFetch(statuses: unknown[], calls: string[], httpStatus = 200) {
-    return async (url: string, init?: { headers?: Record<string, string> }) => {
-      calls.push(url);
-      assert.match(String(init?.headers?.Authorization ?? ''), /^Bearer /);
-      return {
-        ok: httpStatus === 200,
-        status: httpStatus,
-        json: async () => statuses,
-      };
+function fakeFetch(statuses: unknown[], calls: string[], httpStatus = 200) {
+  return async (url: string, init?: { headers?: Record<string, string> }) => {
+    calls.push(url);
+    assert.match(String(init?.headers?.Authorization ?? ''), /^Bearer /);
+    return {
+      ok: httpStatus === 200,
+      status: httpStatus,
+      json: async () => statuses,
     };
-  }
+  };
+}
 
+describe('runFleetSoakVerify', () => {
   test('blocked when success is on a different sha (statuses are requested by sha)', async () => {
     const calls: string[] = [];
     const lines: string[] = [];
@@ -277,5 +278,68 @@ describe('runFleetSoakVerify', () => {
       log: () => {},
     });
     assert.equal(code, 1);
+  });
+});
+
+describe('runPromotionFleetSoak', () => {
+  const PRODUCTION = 'f'.repeat(40);
+
+  function run(overrides: Record<string, unknown> = {}) {
+    const lines: string[] = [];
+    const calls: string[] = [];
+    const diffs: string[][] = [];
+    const code = runPromotionFleetSoak({
+      openpathSha: SHA,
+      deployRoot: '/srv/example/',
+      readRemoteFile: async (path: string) => {
+        assert.equal(path, '/srv/example/release-state/current-images.env');
+        return `OPENPATH_SHA=${PRODUCTION}\n`;
+      },
+      listChangedFiles: async (from: string, to: string) => {
+        diffs.push([from, to]);
+        return 'windows/a.ps1\n';
+      },
+      env: { GH_TOKEN: 'token' },
+      fetchImpl: fakeFetch([status('success', 1)], calls),
+      now: NOW,
+      log: (line: string) => lines.push(line),
+      ...overrides,
+    });
+    return { code, lines, diffs, calls };
+  }
+
+  test('compares the candidate with the OpenPath production is running', async () => {
+    const result = run();
+    assert.equal(await result.code, 0);
+    assert.deepEqual(result.diffs, [[PRODUCTION, SHA]]);
+    assert.equal(result.calls.length, 1);
+  });
+
+  test('blocks without an approved soak and accepts a reasoned exception', async () => {
+    assert.equal(await run({ fetchImpl: fakeFetch([], []) }).code, 10);
+    const excepted = run({
+      fetchImpl: fakeFetch([], []),
+      env: { GH_TOKEN: 'token', CLASSROOMPATH_FLEET_SOAK_OVERRIDE_REASON: 'mismo árbol' },
+    });
+    assert.equal(await excepted.code, 0);
+    assert.ok(excepted.lines.some((line) => line.includes('mismo árbol')));
+  });
+
+  test('needs no soak when production already runs the same Windows files', async () => {
+    const result = run({
+      listChangedFiles: async () => 'api/src/a.ts\n',
+      fetchImpl: fakeFetch([], []),
+    });
+    assert.equal(await result.code, 0);
+  });
+
+  test('fails closed when production or the diff cannot be read', async () => {
+    const failing = async () => {
+      throw new Error('unreachable');
+    };
+    assert.equal(await run({ readRemoteFile: failing }).code, 1);
+    assert.equal(await run({ readRemoteFile: async () => 'APP_SHA=x\n' }).code, 1);
+    assert.equal(await run({ listChangedFiles: failing }).code, 1);
+    assert.equal(await run({ deployRoot: '' }).code, 1);
   });
 });

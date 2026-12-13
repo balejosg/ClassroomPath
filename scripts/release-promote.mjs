@@ -43,6 +43,7 @@ const execFile = promisify(nodeExecFile);
  * @property {string|null} fromStep
  * @property {string[]} only
  * @property {boolean} resume
+ * @property {boolean} stopBeforeTag
  */
 /**
  * @typedef {object} PromotionIdentityState
@@ -55,7 +56,7 @@ const execFile = promisify(nodeExecFile);
  */
 
 function usage() {
-  return `Usage: npm run release:promote -- --rc-run-id <id> (--tag <vX.Y.Z>|--auto-tag) [--execute|--dry-run] [--local-only] [--high-risk-windows|--no-high-risk-windows] [--post-production-windows-canary|--no-post-production-windows-canary] [--force-staging-deploy] [--from-step <id>|--only <id>|--resume]
+  return `Usage: npm run release:promote -- --rc-run-id <id> (--tag <vX.Y.Z>|--auto-tag) [--execute|--dry-run] [--local-only] [--high-risk-windows|--no-high-risk-windows] [--post-production-windows-canary|--no-post-production-windows-canary] [--force-staging-deploy] [--from-step <id>|--only <id>|--resume] [--stop-before-tag]
 
 Builds and runs the production promotion plan.
 
@@ -84,6 +85,7 @@ Options:
   --resume                            Read the persisted state file for this RC identity and skip every step
                                       already recorded 'success'. Promotion-gate guard still applies;
                                       verify-promotion-identity always runs.
+  --stop-before-tag                   Run every gate, staging deploy included, and stop before the tag.
   --help                              Show this help.
 `;
 }
@@ -108,6 +110,7 @@ export function parseReleasePromoteArgs(argv) {
     fromStep: null,
     only: [],
     resume: false,
+    stopBeforeTag: false,
   };
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -153,6 +156,9 @@ export function parseReleasePromoteArgs(argv) {
         break;
       case '--only':
         options.only.push(requireNextValue(argv, ++index, '--only'));
+        break;
+      case '--stop-before-tag':
+        options.stopBeforeTag = true;
         break;
       case '--resume':
         options.resume = true;
@@ -208,6 +214,18 @@ export async function runReleasePromoteCommand(argv = process.argv.slice(2), dep
       transcriptRoot,
     });
 
+    if (options.stopBeforeTag) {
+      if (options.fromStep || options.only.length > 0) {
+        throw new Error('--stop-before-tag cannot be combined with --from-step or --only');
+      }
+      options.only = plan.steps
+        .slice(
+          0,
+          plan.steps.findIndex((step) => step.id === 'approval')
+        )
+        .map((step) => step.id);
+    }
+
     const readStepStateFn = dependencies.readStepState ?? readStepState;
     const persistedState = readStepStateFn({
       root: transcriptRoot,
@@ -251,6 +269,13 @@ export async function runReleasePromoteCommand(argv = process.argv.slice(2), dep
         command: formatCommand(planStep.command),
         retryOf: extra.retryOf ?? null,
       };
+      if (planStep.id === 'verify-fleet-soak') {
+        // Keep the verdict, and the reason of an exception, in the release transcript.
+        recorded.note =
+          String(result.stdout ?? '')
+            .split('\n')
+            .find((line) => line.startsWith('fleet canary soak for OpenPath')) ?? null;
+      }
       // An inherited optional-skip setting must not become successful release
       // evidence or a resumable success, even when the diagnostic exits zero.
       if (
@@ -437,6 +462,7 @@ export async function runReleasePromoteCommand(argv = process.argv.slice(2), dep
 // Skipping any of these without a 'success' record in the state file is fatal.
 const PROMOTION_GATE_IDS = new Set([
   'verify-clean-repos',
+  'verify-fleet-soak',
   'verify-staging-exact',
   'verify-candidate-tooling',
   'production-readiness',

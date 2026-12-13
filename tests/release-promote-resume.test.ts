@@ -57,6 +57,7 @@ const ALL_STEP_IDS = [
   'resolve-release-candidate',
   'verify-clean-repos',
   'verify-promotion-identity',
+  'verify-fleet-soak',
   'deploy-staging',
   'ensure-windows-prepromotion-evidence',
   'verify-staging-exact',
@@ -75,6 +76,7 @@ const ALL_STEP_IDS = [
 // Gates that must never be skipped without a prior success record.
 const GATE_IDS = [
   'verify-clean-repos',
+  'verify-fleet-soak',
   'verify-staging-exact',
   'verify-candidate-tooling',
   'production-readiness',
@@ -428,6 +430,7 @@ describe('fail-closed promotion gate guard', () => {
     assert.deepEqual(executedSteps, [
       'verify-clean-repos',
       'verify-promotion-identity',
+      'verify-fleet-soak',
       'ensure-windows-prepromotion-evidence',
       'verify-staging-exact',
       'production-readiness',
@@ -966,5 +969,33 @@ describe('writeStepState / readStepState', () => {
     assert.ok(state, 'state file should be written');
     assert.ok(Object.keys(state.steps).length > 0, 'at least one step should be recorded');
     assert.equal(state.steps['verify-clean-repos'].status, 'success');
+  });
+});
+
+describe('--stop-before-tag', () => {
+  it('runs every gate and the staging deploy but never the tag', async () => {
+    const executed: string[] = [];
+    const result = await runReleasePromoteCommand(
+      ['--tag', 'v1.2.301', '--execute', '--stop-before-tag'],
+      makeSuccessDeps({
+        runStep: async (step: { id: string }) => {
+          executed.push(step.id);
+          return { id: step.id, status: 'success', seconds: 1 };
+        },
+      })
+    );
+
+    assert.equal(result.status, 0);
+    const beforeTag = ALL_STEP_IDS.slice(0, ALL_STEP_IDS.indexOf('release-preflight') + 1);
+    assert.deepEqual(executed, beforeTag);
+    for (const id of GATE_IDS) assert.ok(executed.includes(id), id);
+  });
+
+  it('cannot be combined with another step selection', async () => {
+    const result = await runReleasePromoteCommand(
+      ['--tag', 'v1.2.301', '--execute', '--stop-before-tag', '--only', 'deploy-staging'],
+      makeSuccessDeps()
+    );
+    assert.equal(result.status, 2);
   });
 });
