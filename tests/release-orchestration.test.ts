@@ -86,7 +86,7 @@ describe('release promotion orchestration', () => {
     assert.match(commandsById['ensure-windows-prepromotion-evidence'], /run-and-persist/);
     assert.match(
       commandsById['ensure-windows-prepromotion-evidence'],
-      /--openpath-root upstream\/openpath/
+      /--candidate-openpath --target-sha/
     );
     assert.match(
       commandsById['ensure-windows-prepromotion-evidence'],
@@ -1018,9 +1018,11 @@ describe('deploy-staging exact-release skip', () => {
   function runDeployStagingStep({
     probeExitCode,
     forceStagingDeploy = false,
+    activeGitHubRun = '',
   }: {
     probeExitCode: number;
     forceStagingDeploy?: boolean;
+    activeGitHubRun?: string;
   }) {
     const root = mkdtempSync(join(tmpdir(), 'release-orchestration-deploy-skip-'));
     const plan = buildPromotionPlan({
@@ -1058,6 +1060,8 @@ describe('deploy-staging exact-release skip', () => {
       ].join('\n')
     );
     chmodSync(join(binDir, 'npm'), 0o755);
+    writeFileSync(join(binDir, 'gh'), `#!/usr/bin/env bash\necho '${activeGitHubRun}'\n`);
+    chmodSync(join(binDir, 'gh'), 0o755);
 
     const deployStep = plan.steps.find((step) => step.id === 'deploy-staging');
     assert.ok(deployStep?.command);
@@ -1068,6 +1072,8 @@ describe('deploy-staging exact-release skip', () => {
         ...process.env,
         PATH: `${binDir}:${process.env.PATH ?? ''}`,
         STAGING_GHCR_TOKEN: 'test-token',
+        // Behave like the operator workstation also when this suite runs in CI.
+        GITHUB_ACTIONS: '',
       },
     });
     let npmCalls: string[] = [];
@@ -1078,6 +1084,19 @@ describe('deploy-staging exact-release skip', () => {
     }
     return { result, npmCalls };
   }
+
+  it('refuses to deploy staging while a GitHub workflow is deploying it', () => {
+    for (const forceStagingDeploy of [false, true]) {
+      const { result, npmCalls } = runDeployStagingStep({
+        probeExitCode: 1,
+        forceStagingDeploy,
+        activeGitHubRun: '987',
+      });
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /GitHub is deploying staging .*run 987/u);
+      assert.ok(npmCalls.every((call) => !call.includes('deploy:staging')));
+    }
+  });
 
   it('skips the redeploy when staging already holds the exact verified Release Bundle', () => {
     const { result, npmCalls } = runDeployStagingStep({ probeExitCode: 0 });
@@ -1122,6 +1141,8 @@ describe('deploy-staging exact-release skip', () => {
         encoding: 'utf8',
         env: {
           ...process.env,
+          // Skips the live GitHub query; its refusal has its own test above.
+          GITHUB_ACTIONS: 'true',
           STAGING_RELEASE_ID: 'r',
           STAGING_RELEASE_RUN_ID: '123',
           STAGING_CLASSROOMPATH_SHA: 'a',
