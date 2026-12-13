@@ -717,7 +717,7 @@ function buildWindowsPrepromotionEvidenceStep({ targetSha } = {}) {
       'node',
       'scripts/prepromotion-windows-evidence.mjs',
       'run-and-persist',
-      ...(sha ? ['--target-sha', sha] : []),
+      ...(sha ? ['--candidate-openpath', '--target-sha', sha] : []),
     ],
     description: 'Run and persist required Windows prepromotion evidence.',
   };

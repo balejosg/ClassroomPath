@@ -11,6 +11,7 @@ import { resolve } from 'node:path';
 import process from 'node:process';
 
 import { assertDeployTargetReady, getDeployTarget } from './deploy-targets.mjs';
+import { checkoutCandidateOpenPath } from './lib/candidate-openpath-checkout.mjs';
 import {
   applyStagingTargetToEnv,
   assertRealStagingHost,
@@ -34,6 +35,7 @@ Options:
   --staging-ssh-key <path>       SSH key for --staging-host (default: STAGING_SSH_KEY)
   --artifact-dir <path>          Directory for Windows AJAX direct canary artifacts
   --openpath-root <path>         Local OpenPath checkout for the direct canary
+  --candidate-openpath           Use the exact OpenPath pinned by --target-sha instead of --openpath-root
   --target-sha <sha>             Staged ClassroomPath SHA to validate/persist
 `);
 }
@@ -55,6 +57,7 @@ function parseArgs(argv) {
     stagingSshKey: process.env.STAGING_SSH_KEY ?? '',
     artifactDir: '',
     openpathRoot: '../OpenPath',
+    candidateOpenpath: false,
     targetSha: '',
   };
 
@@ -81,6 +84,8 @@ function parseArgs(argv) {
     } else if (arg === '--openpath-root') {
       options.openpathRoot = nextArg(rest, index, arg);
       index += 1;
+    } else if (arg === '--candidate-openpath') {
+      options.candidateOpenpath = true;
     } else if (arg === '--target-sha') {
       options.targetSha = nextArg(rest, index, arg);
       index += 1;
@@ -224,6 +229,15 @@ function main() {
   }
 
   try {
+    if (options.candidateOpenpath) {
+      const checkout = checkoutCandidateOpenPath({
+        projectRoot: process.cwd(),
+        candidateSha: options.targetSha,
+      });
+      process.on('exit', checkout.cleanup);
+      options.openpathRoot = checkout.path;
+      console.log(`candidate_openpath_sha=${checkout.openpathSha}`);
+    }
     const result = runAndPersistWindowsPrepromotionEvidence({
       artifactDir,
       openpathRoot: options.openpathRoot,

@@ -259,7 +259,7 @@ function buildRcFirstPromotionPlan({
                 'test -n "$STAGING_CLASSROOMPATH_SHA"',
                 // Bind the evidence to the exact Release Bundle SHA: run-and-persist
                 // skips the Windows canary when staging already records success for it.
-                'node scripts/prepromotion-windows-evidence.mjs run-and-persist --openpath-root upstream/openpath --target-sha "$STAGING_CLASSROOMPATH_SHA"',
+                'node scripts/prepromotion-windows-evidence.mjs run-and-persist --candidate-openpath --target-sha "$STAGING_CLASSROOMPATH_SHA"',
               ].join(' && '),
             ],
             'Run and persist required Windows prepromotion evidence.'

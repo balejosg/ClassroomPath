@@ -572,7 +572,7 @@ describe('windows prepromotion evidence retry guard', () => {
     assert.equal(evidence.length, 1);
     assert.match(
       evidence[0].command,
-      new RegExp(`run-and-persist --target-sha ${EXACT_STAGED_SHA}`)
+      new RegExp(`run-and-persist --candidate-openpath --target-sha ${EXACT_STAGED_SHA}`)
     );
     assert.equal(getVerifyAttempts(), 2);
   });
