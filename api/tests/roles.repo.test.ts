@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 
 import { openpathDb, openpathSchema } from '../src/db/openpath.js';
 import {
@@ -11,12 +11,28 @@ import {
   hasExpiredRoleForUser,
   insertRole,
   isRoleActive,
+  removeGroupFromAllRoles,
   removeGroupFromTeacherRole,
 } from '../src/db/openpath-repos/roles.repo.js';
 import { findUserIdById, getUserById } from '../src/db/openpath-repos/users.repo.js';
 
 const RUN_ID = Math.random().toString(36).slice(2, 10);
 const userIds = new Set<string>();
+const groupIds = new Set<string>();
+
+async function seedGroup(id: string): Promise<string> {
+  groupIds.add(id);
+  await openpathDb
+    .insert(openpathSchema.whitelistGroups)
+    .values({
+      id,
+      name: `name-${id}`,
+      displayName: `Group ${id}`,
+      enabled: 1,
+    })
+    .onConflictDoNothing();
+  return id;
+}
 
 async function seedUser(suffix: string): Promise<string> {
   const id = `urepo_${RUN_ID}_${suffix}`;
@@ -34,14 +50,23 @@ async function seedUser(suffix: string): Promise<string> {
 
 after(async () => {
   const ids = [...userIds];
-  if (ids.length === 0) return;
-  await openpathDb.delete(openpathSchema.roles).where(inArray(openpathSchema.roles.userId, ids));
-  await openpathDb.delete(openpathSchema.users).where(inArray(openpathSchema.users.id, ids));
+  if (ids.length > 0) {
+    await openpathDb.delete(openpathSchema.roles).where(inArray(openpathSchema.roles.userId, ids));
+    await openpathDb.delete(openpathSchema.users).where(inArray(openpathSchema.users.id, ids));
+  }
+  const gIds = [...groupIds];
+  if (gIds.length > 0) {
+    await openpathDb
+      .delete(openpathSchema.whitelistGroups)
+      .where(inArray(openpathSchema.whitelistGroups.id, gIds));
+  }
 });
 
 describe('roles.repo + users.repo', () => {
   it('addGroupToTeacherRole creates a teacher role, then merges group ids uniquely', async () => {
     const userId = await seedUser('teacher');
+    await seedGroup('g1');
+    await seedGroup('g2');
     await addGroupToTeacherRole({ userId, groupId: 'g1', createdBy: userId });
     await addGroupToTeacherRole({ userId, groupId: 'g2', createdBy: userId });
     await addGroupToTeacherRole({ userId, groupId: 'g1', createdBy: userId });
@@ -50,9 +75,20 @@ describe('roles.repo + users.repo', () => {
     assert.equal(rolesAfter.length, 1);
     assert.deepEqual(rolesAfter[0].groupIds, ['g1', 'g2']);
 
+    const joinRowsAfterAdd = await openpathDb
+      .select({ groupId: openpathSchema.roleGroups.groupId })
+      .from(openpathSchema.roleGroups)
+      .where(eq(openpathSchema.roleGroups.roleId, rolesAfter[0].id));
+    assert.deepEqual(joinRowsAfterAdd.map((row) => row.groupId).sort(), ['g1', 'g2']);
+
     await removeGroupFromTeacherRole({ userId, groupId: 'g1' });
     const afterRemove = await getRolesByUserId(userId);
     assert.deepEqual(afterRemove[0].groupIds, ['g2']);
+
+    const removedCount = await removeGroupFromAllRoles('g2');
+    assert.ok(removedCount >= 1);
+    const afterRemoveAll = await getRolesByUserId(userId);
+    assert.deepEqual(afterRemoveAll[0].groupIds, []);
   });
 
   it('enforces expiresAt boundary (null, future, === now, past) across reads, hasExpiredRoleForUser, and addGroupToTeacherRole', async () => {
@@ -70,6 +106,11 @@ describe('roles.repo + users.repo', () => {
     const exactUser = await seedUser('exp_exact');
     const pastUser = await seedUser('exp_past');
     const noRoleUser = await seedUser('exp_none');
+
+    await seedGroup('g1');
+    await seedGroup('g2');
+    await seedGroup('g3');
+    await seedGroup('g4');
 
     await insertRole({
       id: `r_null_${RUN_ID}`,

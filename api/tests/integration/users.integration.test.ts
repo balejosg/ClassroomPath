@@ -832,6 +832,14 @@ describe('ClassroomPath users integration (/cp/trpc)', { concurrency: 1 }, async
       roles: [{ role: 'admin', groupIds: [] }],
     });
 
+    await openpathDb
+      .insert(openpathSchema.whitelistGroups)
+      .values([
+        { id: 'group-a', name: 'group-a', displayName: 'Group A', enabled: 1 },
+        { id: 'group-b', name: 'group-b', displayName: 'Group B', enabled: 1 },
+      ])
+      .onConflictDoNothing();
+
     const createRoleResp = await trpcMutate(
       integration.baseUrl,
       'users.assignRole',

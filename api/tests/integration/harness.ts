@@ -2,7 +2,7 @@ import type { Server } from 'node:http';
 import { after, before } from 'node:test';
 import bcrypt from 'bcrypt';
 import express from 'express';
-import { and, eq, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, or, sql } from 'drizzle-orm';
 import jwt from 'jsonwebtoken';
 import {
   acquireIntegrationSuiteLock,
@@ -98,12 +98,23 @@ async function buildMockAuthMeResponse(token: string): Promise<{
     .limit(1);
   const [roleRow] = await openpathDb
     .select({
+      id: openpathSchema.roles.id,
       role: openpathSchema.roles.role,
-      groupIds: openpathSchema.roles.groupIds,
     })
     .from(openpathSchema.roles)
     .where(eq(openpathSchema.roles.userId, sub))
     .limit(1);
+
+  const roleGroupRows = roleRow
+    ? await openpathDb
+        .select({ groupId: openpathSchema.roleGroups.groupId })
+        .from(openpathSchema.roleGroups)
+        .where(eq(openpathSchema.roleGroups.roleId, roleRow.id))
+        .orderBy(asc(openpathSchema.roleGroups.createdAt), asc(openpathSchema.roleGroups.groupId))
+    : [];
+  const hydratedRoleRow = roleRow
+    ? { role: roleRow.role, groupIds: roleGroupRows.map((row) => row.groupId) }
+    : undefined;
 
   const email =
     userRow?.email ?? (typeof decoded?.email === 'string' ? decoded.email : `${sub}@test.local`);
@@ -121,13 +132,11 @@ async function buildMockAuthMeResponse(token: string): Promise<{
             : [],
         }))
     : [];
-  const roles = roleRow
+  const roles = hydratedRoleRow
     ? [
         {
-          role: roleRow.role,
-          groupIds: Array.isArray(roleRow.groupIds)
-            ? roleRow.groupIds.filter((groupId): groupId is string => typeof groupId === 'string')
-            : [],
+          role: hydratedRoleRow.role,
+          groupIds: hydratedRoleRow.groupIds,
         },
       ]
     : tokenRoles;

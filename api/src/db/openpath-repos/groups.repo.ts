@@ -3,6 +3,7 @@ import { nanoid } from 'nanoid';
 
 import { classrooms, openpathDb, schedules, whitelistGroups, whitelistRules } from '../openpath.js';
 import { notifyOpenPathGroupChanged } from './publish.js';
+import { removeGroupFromAllRoles } from './roles.repo.js';
 
 // Owning module for whitelist_groups writes (and the group display-name read
 // helper folded in from lib/openpath-groups.ts).
@@ -73,8 +74,11 @@ export async function createGroupWithRules(params: {
 }
 
 export async function deleteGroupCascade(groupId: string): Promise<void> {
-  await openpathDb.delete(whitelistRules).where(eq(whitelistRules.groupId, groupId));
-  await openpathDb.delete(whitelistGroups).where(eq(whitelistGroups.id, groupId));
+  await openpathDb.transaction(async (tx) => {
+    await removeGroupFromAllRoles(groupId, tx);
+    await tx.delete(whitelistRules).where(eq(whitelistRules.groupId, groupId));
+    await tx.delete(whitelistGroups).where(eq(whitelistGroups.id, groupId));
+  });
 }
 
 export async function getGroupById(groupId: string): Promise<WhitelistGroupRow | undefined> {

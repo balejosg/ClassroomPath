@@ -62,6 +62,20 @@ export const roles = pgTable('roles', {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
 });
 
+export const roleGroups = pgTable(
+  'role_groups',
+  {
+    roleId: varchar('role_id', { length: 50 }).notNull(),
+    groupId: varchar('group_id', { length: 50 }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.roleId, table.groupId] }),
+    index('role_groups_role_id_idx').on(table.roleId),
+    index('role_groups_group_id_idx').on(table.groupId),
+  ]
+);
+
 export const users = pgTable('users', {
   id: varchar('id', { length: 50 }).primaryKey(),
   email: varchar('email', { length: 255 }).notNull().unique(),
@@ -286,6 +300,7 @@ export const emailVerificationTokens = pgTable('email_verification_tokens', {
 
 export const openpathSchema = {
   roles,
+  roleGroups,
   users,
   classrooms,
   machines,

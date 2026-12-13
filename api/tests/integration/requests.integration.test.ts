@@ -60,13 +60,18 @@ async function seedTeacherRoleOwnership(params: {
   userId: string;
   groupId: string;
 }): Promise<void> {
+  const roleId = `role-${params.userId}`;
   await openpathDb.insert(openpathSchema.roles).values({
-    id: `role-${params.userId}`,
+    id: roleId,
     userId: params.userId,
     role: 'teacher',
     groupIds: [params.groupId],
     createdBy: params.userId,
   });
+  await openpathDb
+    .insert(openpathSchema.roleGroups)
+    .values({ roleId, groupId: params.groupId })
+    .onConflictDoNothing();
 }
 
 function createMockPushSubscription(label: string) {

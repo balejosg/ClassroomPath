@@ -4,7 +4,14 @@ import { inArray } from 'drizzle-orm';
 
 import { db } from '../src/db/index.js';
 import * as schema from '../src/db/schema.js';
-import { openpathDb, roles, users, whitelistGroups, whitelistRules } from '../src/db/openpath.js';
+import {
+  openpathDb,
+  roleGroups,
+  roles,
+  users,
+  whitelistGroups,
+  whitelistRules,
+} from '../src/db/openpath.js';
 import {
   getOrganizationGroupByName,
   getOrganizationSystemStatus,
@@ -123,6 +130,13 @@ async function seedTeacherRole(params: { userId: string; groupIds: string[] }) {
     groupIds: params.groupIds,
     createdBy: params.userId,
   });
+
+  if (params.groupIds.length > 0) {
+    await openpathDb
+      .insert(roleGroups)
+      .values(params.groupIds.map((groupId) => ({ roleId, groupId })))
+      .onConflictDoNothing();
+  }
 }
 
 after(async () => {

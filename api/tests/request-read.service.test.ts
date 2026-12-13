@@ -7,6 +7,7 @@ import * as schema from '../src/db/schema.js';
 import {
   openpathDb,
   requests,
+  roleGroups,
   roles,
   users,
   whitelistGroups,
@@ -119,6 +120,10 @@ describe('request-read.service', () => {
       role: 'teacher',
       groupIds: [VISIBLE_GROUP_ID],
       createdBy: TEACHER_ID,
+    });
+    await openpathDb.insert(roleGroups).values({
+      roleId: ROLE_ID,
+      groupId: VISIBLE_GROUP_ID,
     });
 
     await openpathDb.insert(requests).values([

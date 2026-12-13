@@ -24,7 +24,7 @@ void test('organization-group cleanup canonicalizes public names, fills visibili
 
   try {
     await client.query('BEGIN');
-    await client.query('SET LOCAL search_path TO pg_temp, public');
+    await client.query('SET LOCAL search_path TO pg_temp');
     await client.query(`
       CREATE TEMP TABLE "whitelist_groups" (
         "id" varchar(50) PRIMARY KEY NOT NULL,
@@ -207,7 +207,7 @@ void test('teacher-role cleanup canonicalizes group ids to real ids and drops un
 
   try {
     await client.query('BEGIN');
-    await client.query('SET LOCAL search_path TO pg_temp, public');
+    await client.query('SET LOCAL search_path TO pg_temp');
     await client.query(`
       CREATE TEMP TABLE "whitelist_groups" (
         "id" varchar(50) PRIMARY KEY NOT NULL,
@@ -248,6 +248,30 @@ void test('teacher-role cleanup canonicalizes group ids to real ids and drops un
     assert.deepStrictEqual(rows.rows, [
       { id: 'admin-role', group_ids: ['History Group'] },
       { id: 'teacher-role', group_ids: ['group-1', 'group-2'] },
+    ]);
+
+    await client.query(`
+      CREATE TEMP TABLE "role_groups" (
+        "role_id" varchar(50) NOT NULL,
+        "group_id" varchar(50) NOT NULL,
+        PRIMARY KEY ("role_id", "group_id")
+      ) ON COMMIT DROP
+    `);
+    await client.query(`
+      INSERT INTO "role_groups" ("role_id", "group_id")
+      VALUES ('teacher-role', 'stale-group')
+    `);
+
+    await canonicalizeTeacherRoleGroupIds(client);
+
+    const joinRows = await client.query<{ role_id: string; group_id: string }>(`
+      SELECT role_id, group_id
+      FROM "role_groups"
+      ORDER BY role_id, group_id
+    `);
+    assert.deepStrictEqual(joinRows.rows, [
+      { role_id: 'teacher-role', group_id: 'group-1' },
+      { role_id: 'teacher-role', group_id: 'group-2' },
     ]);
 
     await client.query('ROLLBACK');

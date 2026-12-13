@@ -128,13 +128,29 @@ describe('openpath role synchronization', () => {
         invitedBy: null,
       });
 
+      const staleGroupId = `stale-group-${RUN_ID}`;
+      await openpathDb
+        .insert(openpathSchema.whitelistGroups)
+        .values({
+          id: staleGroupId,
+          name: staleGroupId,
+          displayName: 'Stale Group',
+          enabled: 1,
+        })
+        .onConflictDoNothing();
+
+      const expiredRoleId = nextId('role');
       await openpathDb.insert(openpathSchema.roles).values({
-        id: nextId('role'),
+        id: expiredRoleId,
         userId,
         role: 'teacher',
-        groupIds: ['stale-group-1'],
+        groupIds: [staleGroupId],
         createdBy: userId,
         expiresAt: new Date(Date.now() - 60_000),
+      });
+      await openpathDb.insert(openpathSchema.roleGroups).values({
+        roleId: expiredRoleId,
+        groupId: staleGroupId,
       });
 
       assert.deepEqual(await getUserRoles(userId), []);
@@ -151,10 +167,19 @@ describe('openpath role synchronization', () => {
         .from(openpathSchema.roles)
         .where(eq(openpathSchema.roles.userId, userId))
         .limit(1);
+      const joinRows = await openpathDb
+        .select()
+        .from(openpathSchema.roleGroups)
+        .where(eq(openpathSchema.roleGroups.roleId, expiredRoleId));
 
       assert.equal(stored?.expiresAt, null);
       assert.deepEqual(stored?.groupIds, []);
+      assert.deepEqual(joinRows, []);
       assert.deepEqual(await getUserRoles(userId), [{ role: 'teacher', groupIds: [] }]);
+
+      await openpathDb
+        .delete(openpathSchema.whitelistGroups)
+        .where(eq(openpathSchema.whitelistGroups.id, staleGroupId));
     });
   });
 });

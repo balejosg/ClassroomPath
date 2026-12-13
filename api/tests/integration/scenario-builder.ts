@@ -99,13 +99,21 @@ export function createTenantScenario(params: { baseUrl: string; jwtSecret?: stri
     createdBy: string;
     groupIds?: string[];
   }): Promise<void> {
+    const roleId = `role-${config.userId}`;
+    const assignedGroupIds = config.groupIds ?? [];
     await openpathDb.insert(openpathSchema.roles).values({
-      id: `role-${config.userId}`,
+      id: roleId,
       userId: config.userId,
       role: config.role,
-      groupIds: config.groupIds ?? [],
+      groupIds: assignedGroupIds,
       createdBy: config.createdBy,
     });
+    if (assignedGroupIds.length > 0) {
+      await openpathDb
+        .insert(openpathSchema.roleGroups)
+        .values(assignedGroupIds.map((groupId) => ({ roleId, groupId })))
+        .onConflictDoNothing();
+    }
   }
 
   function getTenantToken(config: { token?: string; actor?: TestActor }): string {

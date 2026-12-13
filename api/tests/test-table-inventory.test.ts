@@ -34,6 +34,7 @@ describe('test table inventory', () => {
       'whitelist_rules',
       'whitelist_groups',
       'users',
+      'role_groups',
       'roles',
       'tokens',
       'email_verification_tokens',

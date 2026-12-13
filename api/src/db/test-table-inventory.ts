@@ -22,6 +22,7 @@ export const OPENPATH_TEST_RESET_TABLES = [
   'whitelist_rules',
   'whitelist_groups',
   'users',
+  'role_groups',
   'roles',
   'tokens',
   'email_verification_tokens',

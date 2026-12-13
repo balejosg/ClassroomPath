@@ -93,12 +93,17 @@ describe('tenant-access', { concurrency: 1 }, () => {
 
     // Teacher owns GROUP_ID by id only.
     // NOTE: OpenPath DB enforces a single roles row per user (roles_user_id_key).
+    const roleId = `role_t_${RUN_ID}`;
     await openpathDb.insert(openpathSchema.roles).values({
-      id: `role_t_${RUN_ID}`,
+      id: roleId,
       userId: USER_ID,
       role: 'teacher',
       groupIds: [GROUP_ID],
       createdBy: USER_ID,
+    });
+    await openpathDb.insert(openpathSchema.roleGroups).values({
+      roleId,
+      groupId: GROUP_ID,
     });
 
     // ClassroomPath org + org group links
@@ -187,10 +192,14 @@ describe('tenant-access', { concurrency: 1 }, () => {
   });
 
   it('teacherCanUseGroup ignores legacy group-name identifiers', async () => {
+    const roleId = `role_t_${RUN_ID}`;
     await openpathDb
       .update(openpathSchema.roles)
       .set({ groupIds: [GROUP_NAME_2] })
       .where(eq(openpathSchema.roles.userId, USER_ID));
+    await openpathDb
+      .delete(openpathSchema.roleGroups)
+      .where(eq(openpathSchema.roleGroups.roleId, roleId));
 
     assert.strictEqual(
       await teacherCanUseGroup({ userId: USER_ID, groupId: GROUP_ID_2 }),
@@ -202,6 +211,10 @@ describe('tenant-access', { concurrency: 1 }, () => {
       .update(openpathSchema.roles)
       .set({ groupIds: [GROUP_ID] })
       .where(eq(openpathSchema.roles.userId, USER_ID));
+    await openpathDb
+      .insert(openpathSchema.roleGroups)
+      .values({ roleId, groupId: GROUP_ID })
+      .onConflictDoNothing();
   });
 
   it('assertCanUseGroup enforces teacher ownership and allows admin', async () => {
@@ -309,10 +322,14 @@ describe('tenant-access', { concurrency: 1 }, () => {
   });
 
   it('getAccessibleTenantGroupIds ignores legacy name-only assignments', async () => {
+    const roleId = `role_t_${RUN_ID}`;
     await openpathDb
       .update(openpathSchema.roles)
       .set({ groupIds: [GROUP_NAME_2] })
       .where(eq(openpathSchema.roles.userId, USER_ID));
+    await openpathDb
+      .delete(openpathSchema.roleGroups)
+      .where(eq(openpathSchema.roleGroups.roleId, roleId));
 
     const teacherIds = await getAccessibleTenantGroupIds({
       organizationId: ORG_ID,
@@ -326,6 +343,10 @@ describe('tenant-access', { concurrency: 1 }, () => {
       .update(openpathSchema.roles)
       .set({ groupIds: [GROUP_ID] })
       .where(eq(openpathSchema.roles.userId, USER_ID));
+    await openpathDb
+      .insert(openpathSchema.roleGroups)
+      .values({ roleId, groupId: GROUP_ID })
+      .onConflictDoNothing();
   });
 
   it('enforces single-organization membership per user', async () => {

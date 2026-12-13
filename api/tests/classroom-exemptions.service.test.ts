@@ -153,12 +153,17 @@ describe('classroom-exemptions.service', () => {
     // Teacher must be explicitly assigned GROUP_ID via their OpenPath role
     // (roles.groupIds) for assertCanUseGroup/teacherCanUseGroup to allow them
     // to apply that group to an exemption; see api/src/lib/tenant-access.ts.
+    const roleId = `role_classroom_exemptions_${RUN_ID}`;
     await openpathDb.insert(openpathSchema.roles).values({
-      id: `role_classroom_exemptions_${RUN_ID}`,
+      id: roleId,
       userId: TEACHER_ID,
       role: 'teacher',
       groupIds: [GROUP_ID, GROUP_ID_2],
       createdBy: ADMIN_ID,
+    });
+    await openpathDb.insert(openpathSchema.roleGroups).values({
+      roleId,
+      groupId: GROUP_ID,
     });
   });
 

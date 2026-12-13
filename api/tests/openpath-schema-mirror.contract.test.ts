@@ -48,6 +48,7 @@ void describe('discoverMirroredTables', () => {
       'password_reset_tokens',
       'push_subscriptions',
       'requests',
+      'role_groups',
       'roles',
       'schedules',
       'user_favorite_classrooms',

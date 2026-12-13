@@ -191,6 +191,8 @@ export async function canonicalizeTeacherRoleGroupIds(client: Queryable): Promis
     WHERE "role" = 'teacher'
   `);
 
+  const hasRoleGroupsTable = await tableExists(client, 'role_groups');
+
   for (const row of roleRows.rows) {
     const source = Array.isArray(row.group_ids) ? row.group_ids : [];
     const nextGroupIds: string[] = [];
@@ -226,6 +228,28 @@ export async function canonicalizeTeacherRoleGroupIds(client: Queryable): Promis
       `,
       [nextGroupIds, row.id]
     );
+
+    if (hasRoleGroupsTable) {
+      await client.query(
+        `
+          DELETE FROM "role_groups"
+          WHERE "role_id" = $1
+            AND NOT ("group_id" = ANY($2::text[]))
+        `,
+        [row.id, nextGroupIds]
+      );
+
+      for (const groupId of nextGroupIds) {
+        await client.query(
+          `
+            INSERT INTO "role_groups" ("role_id", "group_id")
+            VALUES ($1, $2)
+            ON CONFLICT ("role_id", "group_id") DO NOTHING
+          `,
+          [row.id, groupId]
+        );
+      }
+    }
   }
 }
 
