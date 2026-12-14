@@ -717,6 +717,15 @@ describe('Workflow core contracts', () => {
     assert.doesNotMatch(securityWorkflow, /gacts\/gitleaks/);
     assert.doesNotMatch(securityWorkflow, /FORCE_JAVASCRIPT_ACTIONS_TO_NODE24/);
     assert.ok(setupNodeAction.includes("cache: 'npm'") || setupNodeAction.includes('cache: npm'));
+    assert.match(
+      setupNodeAction,
+      /package-manager-cache:\s*\$\{\{\s*inputs\.enable-cache == 'true'\s*\}\}/u
+    );
+    assert.equal(
+      (setupNodeAction.match(/package-manager-cache:/gu) ?? []).length,
+      2,
+      'both setup-node@v6 branches must explicitly disable implicit package-manager caching when enable-cache is false'
+    );
   });
 
   test('ClassroomPath npm install jobs use the shared cache-enabled setup-node action', () => {
