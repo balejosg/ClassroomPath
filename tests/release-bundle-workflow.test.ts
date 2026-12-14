@@ -35,15 +35,18 @@ describe('Release Bundle v2 workflow contracts', () => {
     assert.match(action, /openpath-source-sha:/u);
     assert.match(action, /openpath-contract-sha256:/u);
     assert.match(action, /child_ref="\$\{image%@\*\}@\$\{child_digest\}"/u);
-    assert.match(action, /docker pull "\$child_ref"/u);
-    assert.match(action, /docker image inspect --format .* "\$child_ref"/u);
+    assert.match(
+      action,
+      /docker buildx imagetools inspect --format '\{\{json \.Image\}\}' "\$child_ref"/u
+    );
     assert.match(action, /docker buildx imagetools inspect --raw "\$image"/u);
     assert.match(action, /for platform in linux\/amd64 linux\/arm64/u);
-    assert.doesNotMatch(action, /docker image inspect --platform/u);
+    assert.doesNotMatch(action, /docker pull "\$child_ref"/u);
+    assert.doesNotMatch(action, /docker image inspect/u);
     assert.doesNotMatch(action, /docker pull --platform "\$platform" "\$image"/u);
     assert.match(action, /jq -er/u);
-    assert.match(action, /org\.opencontainers\.image\.revision/u);
-    assert.match(action, /eu\.classroompath\.openpath\.contract-sha256/u);
+    assert.match(action, /\.config\.Labels\["org\.opencontainers\.image\.revision"\]/u);
+    assert.match(action, /\.config\.Labels\["eu\.classroompath\.openpath\.contract-sha256"\]/u);
     assert.match(reusable, /openpath-source-sha: \$\{\{ inputs\.openpath_source_sha \}\}/u);
     assert.match(
       reusable,
