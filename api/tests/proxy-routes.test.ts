@@ -110,6 +110,15 @@ await describe('proxy-routes', { concurrency: false }, async () => {
       path: '/api/extensions/firefox/openpath.xpi',
     });
 
+    const versionedFirefoxResponse = await fetch(
+      `${baseUrl}/api/extensions/firefox/openpath.xpi?openpath_version=2.1.2.986980711`
+    );
+    assert.equal(versionedFirefoxResponse.status, 418);
+    assert.deepEqual(await versionedFirefoxResponse.json(), {
+      proxied: true,
+      path: '/api/extensions/firefox/openpath.xpi?openpath_version=2.1.2.986980711',
+    });
+
     const chromiumResponse = await fetch(`${baseUrl}/api/extensions/chromium/updates.xml`);
     assert.equal(chromiumResponse.status, 418);
     assert.deepEqual(await chromiumResponse.json(), {
