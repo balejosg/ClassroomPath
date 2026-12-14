@@ -4,6 +4,12 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      force_windows_canaries:
+        description: Force Windows staging canaries even when fresh verified staging evidence already exists
+        type: boolean
+        default: false
 
 permissions:
   actions: read
@@ -288,6 +294,12 @@ jobs:
       release_id: ${{ steps.compare.outputs.release_id }}
       openpath_sha: ${{ steps.compare.outputs.openpath_sha }}
       openpath_contract_sha256: ${{ steps.compare.outputs.openpath_contract_sha256 }}
+      reuse_windows_canaries: ${{ steps.windows-canary-reuse.outputs.reuse_windows_canaries }}
+      windows_canary_reuse_reason: ${{ steps.windows-canary-reuse.outputs.windows_canary_reuse_reason }}
+      windows_staging_bootstrap_canary_result: ${{ steps.windows-canary-reuse.outputs.windows_staging_bootstrap_canary_result }}
+      windows_firefox_canary_result: ${{ steps.windows-canary-reuse.outputs.windows_firefox_canary_result }}
+      windows_canary_reused_from_run_id: ${{ steps.windows-canary-reuse.outputs.windows_canary_reused_from_run_id }}
+      windows_canary_reused_verified_at: ${{ steps.windows-canary-reuse.outputs.windows_canary_reused_verified_at }}
 
     steps:
       - name: Checkout
@@ -447,6 +459,24 @@ jobs:
           EXPECTED_VERIFIER_IMAGE: ${{ needs.resolve-release-images.outputs.verifier_image }}
         run: bash scripts/verify-staging-release-state.sh
 
+      - name: Decide Windows canary reuse
+        id: windows-canary-reuse
+        if: steps.compare.outcome == 'success'
+        shell: bash
+        env:
+          FORCE_WINDOWS_CANARIES: ${{ inputs.force_windows_canaries }}
+          WINDOWS_CANARY_REUSE_VERIFICATION_FILE: staging-verification.env
+          EXPECTED_APP_SHA: ${{ github.sha }}
+          EXPECTED_RELEASE_ID: ${{ needs.resolve-release-images.outputs.release_id }}
+          EXPECTED_OPENPATH_SHA: ${{ needs.resolve-release-images.outputs.openpath_sha }}
+          EXPECTED_GATEWAY_IMAGE: ${{ needs.resolve-release-images.outputs.gateway_image }}
+          EXPECTED_MIGRATIONS_IMAGE: ${{ needs.resolve-release-images.outputs.migrations_image }}
+          EXPECTED_OPENPATH_FIREFOX_ASSETS_IMAGE: ${{ needs.resolve-release-images.outputs.openpath_firefox_assets_image }}
+          EXPECTED_OPENPATH_API_IMAGE: ${{ needs.resolve-release-images.outputs.openpath_api_image }}
+          EXPECTED_SPA_IMAGE: ${{ needs.resolve-release-images.outputs.spa_image }}
+          EXPECTED_VERIFIER_IMAGE: ${{ needs.resolve-release-images.outputs.verifier_image }}
+        run: node scripts/decide-windows-canary-reuse.mjs
+
       - name: Upload staging release state
         if: always()
         uses: actions/upload-artifact@v7
@@ -462,7 +492,7 @@ jobs:
   windows-firefox-canary:
     name: Windows Firefox Canary
     needs: verify-staging-release-state
-    if: needs.verify-staging-release-state.outputs.staging_windows_firefox_high_risk == 'true'
+    if: needs.verify-staging-release-state.outputs.staging_windows_firefox_high_risk == 'true' && needs.verify-staging-release-state.outputs.reuse_windows_canaries != 'true'
     uses: ./.github/workflows/windows-firefox-canary.yml
     with:
       staging_canary_public_url: ${{ vars.CLASSROOMPATH_STAGING_CANARY_PUBLIC_URL || vars.STAGING_CANARY_PUBLIC_URL || vars.CLASSROOMPATH_STAGING_PUBLIC_URL || vars.STAGING_PUBLIC_URL }}
@@ -471,7 +501,7 @@ jobs:
   windows-staging-bootstrap-canary:
     name: Windows Staging Bootstrap Canary
     needs: [resolve-release-images, verify-staging-release-state]
-    if: needs.verify-staging-release-state.outputs.staging_windows_firefox_high_risk == 'true'
+    if: needs.verify-staging-release-state.outputs.staging_windows_firefox_high_risk == 'true' && needs.verify-staging-release-state.outputs.reuse_windows_canaries != 'true'
     uses: ./.github/workflows/windows-production-bootstrap-canary.yml
     with:
       target_environment: staging
@@ -633,7 +663,7 @@ jobs:
       durable_release_id: ${{ steps.read-durable-deployment-state.outputs.release_id }}
       durable_transaction_id: ${{ steps.read-durable-deployment-state.outputs.transaction_id }}
       transaction_id: ${{ steps.resolve.outputs.transaction_id }}
-    if: always() && needs.resolve-release-images.result == 'success' && needs.verify-staging-release-state.result == 'success' && needs.prepare-production-recovery.result == 'success' && (needs.verify-staging-release-state.outputs.staging_windows_firefox_high_risk != 'true' || needs.windows-staging-bootstrap-canary.result == 'success') && startsWith(github.ref, 'refs/tags/v')
+    if: always() && needs.resolve-release-images.result == 'success' && needs.verify-staging-release-state.result == 'success' && needs.prepare-production-recovery.result == 'success' && (needs.verify-staging-release-state.outputs.staging_windows_firefox_high_risk != 'true' || (needs.verify-staging-release-state.outputs.reuse_windows_canaries == 'true' && needs.windows-staging-bootstrap-canary.result == 'skipped') || needs.windows-staging-bootstrap-canary.result == 'success') && startsWith(github.ref, 'refs/tags/v')
     environment: production
     permissions:
       contents: read
@@ -1167,9 +1197,13 @@ jobs:
             "STAGING_PREPROMOTION_REHEARSAL_RESULT": "${{ needs.verify-staging-release-state.outputs.staging_prepromotion_rehearsal_result }}",
             "STAGING_VERIFIED_AT": "${{ needs.verify-staging-release-state.outputs.staging_verified_at }}",
             "RC_RUN_ID": "${{ needs.resolve-release-images.outputs.rc_run_id }}",
-            "WINDOWS_FIREFOX_CANARY_RESULT": "${{ needs.windows-firefox-canary.outputs.canary_result || needs.windows-firefox-canary.result }}",
-            "WINDOWS_STAGING_BOOTSTRAP_CANARY_RESULT": "${{ needs.windows-staging-bootstrap-canary.outputs.canary_result || needs.windows-staging-bootstrap-canary.result }}",
-            "PREPRODUCTION_WINDOWS_BOOTSTRAP_CANARY_RESULT": "${{ needs.windows-staging-bootstrap-canary.outputs.canary_result || needs.windows-staging-bootstrap-canary.result }}",
+            "WINDOWS_CANARIES_REUSED": "${{ needs.verify-staging-release-state.outputs.reuse_windows_canaries }}",
+            "WINDOWS_CANARY_REUSE_REASON": "${{ needs.verify-staging-release-state.outputs.windows_canary_reuse_reason }}",
+            "REUSED_FROM_RUN_ID": "${{ needs.verify-staging-release-state.outputs.windows_canary_reused_from_run_id }}",
+            "REUSED_VERIFIED_AT": "${{ needs.verify-staging-release-state.outputs.windows_canary_reused_verified_at }}",
+            "WINDOWS_FIREFOX_CANARY_RESULT": "${{ needs.verify-staging-release-state.outputs.reuse_windows_canaries == 'true' && needs.windows-firefox-canary.result == 'skipped' && needs.verify-staging-release-state.outputs.windows_firefox_canary_result || needs.windows-firefox-canary.outputs.canary_result || needs.windows-firefox-canary.result }}",
+            "WINDOWS_STAGING_BOOTSTRAP_CANARY_RESULT": "${{ needs.verify-staging-release-state.outputs.reuse_windows_canaries == 'true' && needs.windows-staging-bootstrap-canary.result == 'skipped' && needs.verify-staging-release-state.outputs.windows_staging_bootstrap_canary_result || needs.windows-staging-bootstrap-canary.outputs.canary_result || needs.windows-staging-bootstrap-canary.result }}",
+            "PREPRODUCTION_WINDOWS_BOOTSTRAP_CANARY_RESULT": "${{ needs.verify-staging-release-state.outputs.reuse_windows_canaries == 'true' && needs.windows-staging-bootstrap-canary.result == 'skipped' && needs.verify-staging-release-state.outputs.windows_staging_bootstrap_canary_result || needs.windows-staging-bootstrap-canary.outputs.canary_result || needs.windows-staging-bootstrap-canary.result }}",
             "PREPRODUCTION_WINDOWS_BOOTSTRAP_CANARY_JOB_RESULT": "${{ needs.windows-staging-bootstrap-canary.result }}",
             "PREPRODUCTION_WINDOWS_BOOTSTRAP_FAILURE_BOUNDARY_ID": "${{ needs.windows-staging-bootstrap-canary.outputs.failure_boundary_id || 'preproduction-windows-bootstrap-canary' }}",
             "PREPRODUCTION_WINDOWS_BOOTSTRAP_FAILURE_BOUNDARY_MESSAGE": "${{ needs.windows-staging-bootstrap-canary.outputs.failure_boundary_message || 'Windows staging bootstrap canary did not produce a failure boundary.' }}",

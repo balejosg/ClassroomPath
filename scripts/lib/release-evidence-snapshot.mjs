@@ -920,6 +920,12 @@ export function createReleaseEvidenceSnapshot(input = process.env) {
       windowsFirefoxHighRisk: windowsFirefoxHighRisk ? 'true' : 'false',
       windowsBootstrapResult: valueOrNull(env.STAGING_WINDOWS_BOOTSTRAP_RESULT),
       firefoxPolicyResult: valueOrNull(env.STAGING_FIREFOX_POLICY_RESULT),
+      windowsStagingBootstrapCanaryResult: valueOrNull(env.WINDOWS_STAGING_BOOTSTRAP_CANARY_RESULT),
+      windowsFirefoxCanaryResult: valueOrNull(env.WINDOWS_FIREFOX_CANARY_RESULT),
+      windowsCanariesReused: valueOrNull(env.WINDOWS_CANARIES_REUSED),
+      windowsCanaryReuseReason: valueOrNull(env.WINDOWS_CANARY_REUSE_REASON),
+      reusedFromRunId: valueOrNull(env.REUSED_FROM_RUN_ID),
+      reusedVerifiedAt: valueOrNull(env.REUSED_VERIFIED_AT),
       linuxBootstrapResult: valueOrNull(env.STAGING_LINUX_BOOTSTRAP_RESULT),
       linuxBootstrapRunId: valueOrNull(env.STAGING_LINUX_BOOTSTRAP_RUN_ID),
       linuxBootstrapFailureBoundaryId: valueOrNull(env.STAGING_LINUX_BOOTSTRAP_FAILURE_BOUNDARY_ID),
@@ -976,6 +982,9 @@ export function createReleaseEvidenceSnapshot(input = process.env) {
  * @param {SnapshotRecord} snapshot
  */
 export function normalizeReleaseEvidenceSnapshot(snapshot) {
+  const stagingVerification = /** @type {Record<string, unknown>} */ (
+    snapshot.stagingVerification ?? {}
+  );
   return {
     generatedAt: snapshot.generatedAt ?? new Date().toISOString(),
     repository: snapshot.repository ?? null,
@@ -1045,6 +1054,13 @@ export function normalizeReleaseEvidenceSnapshot(snapshot) {
       windowsFirefoxHighRisk: snapshot.stagingVerification?.windowsFirefoxHighRisk ?? null,
       windowsBootstrapResult: snapshot.stagingVerification?.windowsBootstrapResult ?? null,
       firefoxPolicyResult: snapshot.stagingVerification?.firefoxPolicyResult ?? null,
+      windowsStagingBootstrapCanaryResult:
+        stagingVerification.windowsStagingBootstrapCanaryResult ?? null,
+      windowsFirefoxCanaryResult: stagingVerification.windowsFirefoxCanaryResult ?? null,
+      windowsCanariesReused: stagingVerification.windowsCanariesReused ?? null,
+      windowsCanaryReuseReason: stagingVerification.windowsCanaryReuseReason ?? null,
+      reusedFromRunId: stagingVerification.reusedFromRunId ?? null,
+      reusedVerifiedAt: stagingVerification.reusedVerifiedAt ?? null,
       linuxBootstrapResult: snapshot.stagingVerification?.linuxBootstrapResult ?? null,
       linuxBootstrapRunId: snapshot.stagingVerification?.linuxBootstrapRunId ?? null,
       linuxBootstrapFailureBoundaryId:

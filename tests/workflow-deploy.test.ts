@@ -8,6 +8,7 @@ import {
   readProjectWorkflow,
   type WorkflowDefinition,
 } from './helpers/ops-contracts.ts';
+import { evaluateWindowsCanaryReuse } from '../scripts/lib/windows-canary-reuse.mjs';
 
 type WorkflowJob = {
   needs?: string | string[];
@@ -1099,11 +1100,11 @@ describe('Deploy workflow contracts', () => {
     );
     assert.match(
       deployWorkflowText,
-      /"WINDOWS_FIREFOX_CANARY_RESULT": "\$\{\{ needs\.windows-firefox-canary\.outputs\.canary_result \|\| needs\.windows-firefox-canary\.result \}\}"/
+      /"WINDOWS_FIREFOX_CANARY_RESULT": "\$\{\{ needs\.verify-staging-release-state\.outputs\.reuse_windows_canaries == 'true' && needs\.windows-firefox-canary\.result == 'skipped' && needs\.verify-staging-release-state\.outputs\.windows_firefox_canary_result \|\| needs\.windows-firefox-canary\.outputs\.canary_result \|\| needs\.windows-firefox-canary\.result \}\}"/
     );
     assert.match(
       deployWorkflowText,
-      /"WINDOWS_STAGING_BOOTSTRAP_CANARY_RESULT": "\$\{\{ needs\.windows-staging-bootstrap-canary\.outputs\.canary_result \|\| needs\.windows-staging-bootstrap-canary\.result \}\}"/
+      /"WINDOWS_STAGING_BOOTSTRAP_CANARY_RESULT": "\$\{\{ needs\.verify-staging-release-state\.outputs\.reuse_windows_canaries == 'true' && needs\.windows-staging-bootstrap-canary\.result == 'skipped' && needs\.verify-staging-release-state\.outputs\.windows_staging_bootstrap_canary_result \|\| needs\.windows-staging-bootstrap-canary\.outputs\.canary_result \|\| needs\.windows-staging-bootstrap-canary\.result \}\}"/
     );
     assert.match(
       deployWorkflowText,
@@ -1119,7 +1120,7 @@ describe('Deploy workflow contracts', () => {
     );
     assert.match(
       deployWorkflowText,
-      /"PREPRODUCTION_WINDOWS_BOOTSTRAP_CANARY_RESULT": "\$\{\{ needs\.windows-staging-bootstrap-canary\.outputs\.canary_result \|\| needs\.windows-staging-bootstrap-canary\.result \}\}"/
+      /"PREPRODUCTION_WINDOWS_BOOTSTRAP_CANARY_RESULT": "\$\{\{ needs\.verify-staging-release-state\.outputs\.reuse_windows_canaries == 'true' && needs\.windows-staging-bootstrap-canary\.result == 'skipped' && needs\.verify-staging-release-state\.outputs\.windows_staging_bootstrap_canary_result \|\| needs\.windows-staging-bootstrap-canary\.outputs\.canary_result \|\| needs\.windows-staging-bootstrap-canary\.result \}\}"/
     );
     assert.match(
       deployWorkflowText,
@@ -1249,7 +1250,7 @@ describe('Deploy workflow contracts', () => {
     assert.doesNotMatch(String(jobs['deploy-production']?.if ?? ''), /windows-firefox-canary/);
     assert.match(
       String(jobs['deploy-production']?.if ?? ''),
-      /needs\.verify-staging-release-state\.outputs\.staging_windows_firefox_high_risk != 'true' \|\| needs\.windows-staging-bootstrap-canary\.result == 'success'/
+      /needs\.verify-staging-release-state\.outputs\.staging_windows_firefox_high_risk != 'true' \|\| \(needs\.verify-staging-release-state\.outputs\.reuse_windows_canaries == 'true' && needs\.windows-staging-bootstrap-canary\.result == 'skipped'\) \|\| needs\.windows-staging-bootstrap-canary\.result == 'success'/
     );
     assert.ok(
       normalizeNeeds(jobs['rollback-production']?.needs).includes(
@@ -1455,4 +1456,191 @@ describe('Deploy workflow contracts', () => {
       'the production host state gate must run after rollback-production'
     );
   });
+});
+
+const WINDOWS_REUSE_APP_SHA = '1'.repeat(40);
+const WINDOWS_REUSE_OPENPATH_SHA = 'a'.repeat(40);
+const WINDOWS_REUSE_RELEASE_ID = 'r'.repeat(64);
+const WINDOWS_REUSE_IMAGES = {
+  gateway: 'ghcr.io/balejosg/gateway@sha256:1',
+  migrations: 'ghcr.io/balejosg/migrations@sha256:2',
+  openpathFirefoxAssets: 'ghcr.io/balejosg/openpath-firefox-assets@sha256:3',
+  openpathApi: 'ghcr.io/balejosg/openpath-api@sha256:4',
+  spa: 'ghcr.io/balejosg/spa@sha256:5',
+  verifier: 'ghcr.io/balejosg/verifier@sha256:6',
+};
+
+function freshWindowsCanaryVerification(
+  overrides: Record<string, string> = {}
+): Record<string, string> {
+  return {
+    STAGING_VERIFIED_APP_SHA: WINDOWS_REUSE_APP_SHA,
+    STAGING_VERIFIED_RELEASE_ID: WINDOWS_REUSE_RELEASE_ID,
+    STAGING_VERIFIED_OPENPATH_SHA: WINDOWS_REUSE_OPENPATH_SHA,
+    STAGING_VERIFIED_GATEWAY_IMAGE: WINDOWS_REUSE_IMAGES.gateway,
+    STAGING_VERIFIED_MIGRATIONS_IMAGE: WINDOWS_REUSE_IMAGES.migrations,
+    STAGING_VERIFIED_OPENPATH_FIREFOX_ASSETS_IMAGE: WINDOWS_REUSE_IMAGES.openpathFirefoxAssets,
+    STAGING_VERIFIED_OPENPATH_API_IMAGE: WINDOWS_REUSE_IMAGES.openpathApi,
+    STAGING_VERIFIED_SPA_IMAGE: WINDOWS_REUSE_IMAGES.spa,
+    STAGING_VERIFIED_VERIFIER_IMAGE: WINDOWS_REUSE_IMAGES.verifier,
+    STAGING_VERIFIED_AT: '2026-12-14T09:00:00Z',
+    STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT: 'success',
+    STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA: WINDOWS_REUSE_APP_SHA,
+    STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID: 'none',
+    STAGING_WINDOWS_BOOTSTRAP_CANARY_RUN_ID: '123456789',
+    STAGING_WINDOWS_BOOTSTRAP_RESULT: 'success',
+    STAGING_FIREFOX_POLICY_RESULT: 'success',
+    STAGING_FIREFOX_RELEASE_ARTIFACTS: 'present',
+    STAGING_FIREFOX_SIGNATURE_SOURCE: 'amo',
+    STAGING_FIREFOX_SIGNATURE_STATE: 'signed',
+    STAGING_FIREFOX_EXTENSION_ID: 'openpath@example.invalid',
+    STAGING_FIREFOX_RELEASE_VERSION: '1.0.0',
+    STAGING_FIREFOX_METADATA_SHA256: 'm'.repeat(64),
+    STAGING_FIREFOX_XPI_SHA256: 'x'.repeat(64),
+    ...overrides,
+  };
+}
+
+function evaluateFreshWindowsCanaryReuse(
+  overrides: Partial<Parameters<typeof evaluateWindowsCanaryReuse>[0]> = {}
+) {
+  return evaluateWindowsCanaryReuse({
+    verification: freshWindowsCanaryVerification(),
+    expectedAppSha: WINDOWS_REUSE_APP_SHA,
+    expectedReleaseId: WINDOWS_REUSE_RELEASE_ID,
+    expectedOpenpathSha: WINDOWS_REUSE_OPENPATH_SHA,
+    expectedImages: WINDOWS_REUSE_IMAGES,
+    now: new Date('2026-12-14T10:00:00Z'),
+    ...overrides,
+  });
+}
+
+test('deploy workflow can force Windows canaries and reuses only fresh verified staging evidence', () => {
+  const workflow = readWorkflow('.github/workflows/deploy.yml');
+  const workflowText = readText('.github/workflows/deploy.yml');
+  const jobs = workflow.jobs ?? {};
+  const verifyJob = findWorkflowJob(workflow, 'verify-staging-release-state');
+  const decideStep = findWorkflowStepByName(verifyJob, 'Decide Windows canary reuse');
+  const releaseEvidenceJob = findWorkflowJob(workflow, 'release-evidence');
+  const releaseEvidenceStep = findWorkflowStepByName(
+    releaseEvidenceJob,
+    'Generate release evidence'
+  );
+
+  assert.equal(
+    workflow.on?.workflow_dispatch?.inputs?.force_windows_canaries?.default,
+    false,
+    'deploy must accept an opt-in force flag for Windows canaries'
+  );
+  assert.equal(workflow.on?.workflow_dispatch?.inputs?.force_windows_canaries?.type, 'boolean');
+  assert.match(String(decideStep?.run ?? ''), /node scripts\/decide-windows-canary-reuse\.mjs/u);
+  assert.equal(decideStep?.env?.FORCE_WINDOWS_CANARIES, '${{ inputs.force_windows_canaries }}');
+  assert.equal(decideStep?.env?.EXPECTED_APP_SHA, '${{ github.sha }}');
+  assert.equal(
+    decideStep?.env?.EXPECTED_RELEASE_ID,
+    '${{ needs.resolve-release-images.outputs.release_id }}'
+  );
+  assert.equal(
+    decideStep?.env?.EXPECTED_OPENPATH_SHA,
+    '${{ needs.resolve-release-images.outputs.openpath_sha }}'
+  );
+  assert.equal(
+    verifyJob.outputs?.reuse_windows_canaries,
+    '${{ steps.windows-canary-reuse.outputs.reuse_windows_canaries }}'
+  );
+  assert.match(
+    String(jobs['windows-firefox-canary']?.if ?? ''),
+    /needs\.verify-staging-release-state\.outputs\.reuse_windows_canaries != 'true'/
+  );
+  assert.match(
+    String(jobs['windows-staging-bootstrap-canary']?.if ?? ''),
+    /needs\.verify-staging-release-state\.outputs\.reuse_windows_canaries != 'true'/
+  );
+  assert.match(
+    String(releaseEvidenceStep?.run ?? ''),
+    /"REUSED_FROM_RUN_ID": "\$\{\{ needs\.verify-staging-release-state\.outputs\.windows_canary_reused_from_run_id \}\}"/u
+  );
+  assert.match(
+    String(releaseEvidenceStep?.run ?? ''),
+    /"REUSED_VERIFIED_AT": "\$\{\{ needs\.verify-staging-release-state\.outputs\.windows_canary_reused_verified_at \}\}"/u
+  );
+  assert.match(workflowText, /"WINDOWS_CANARIES_REUSED"/u);
+});
+
+test('Windows canary reuse accepts fresh exact-candidate staging evidence', () => {
+  const result = evaluateFreshWindowsCanaryReuse();
+
+  assert.equal(result.reuse, true);
+  assert.deepEqual(result.failures, []);
+  assert.equal(result.reuseFromRunId, '123456789');
+  assert.equal(result.reusedVerifiedAt, '2026-12-14T09:00:00Z');
+  assert.equal(result.windowsStagingBootstrapCanaryResult, 'success');
+  assert.equal(result.windowsFirefoxCanaryResult, 'success');
+});
+
+test('Windows canary reuse fails closed for forced runs, stale evidence, and candidate mismatches', () => {
+  const forced = evaluateFreshWindowsCanaryReuse({ forceWindowsCanaries: true });
+  assert.equal(forced.reuse, false);
+  assert.ok(forced.failures.includes('forced-by-operator'));
+
+  const expired = evaluateFreshWindowsCanaryReuse({
+    now: new Date('2026-12-15T10:00:00Z'),
+  });
+  assert.equal(expired.reuse, false);
+  assert.ok(expired.failures.includes('verified-at-expired'));
+
+  const future = evaluateFreshWindowsCanaryReuse({
+    now: new Date('2026-12-14T08:00:00Z'),
+  });
+  assert.equal(future.reuse, false);
+  assert.ok(future.failures.includes('verified-at-in-future'));
+
+  for (const overrides of [
+    { STAGING_VERIFIED_APP_SHA: '2'.repeat(40) },
+    { STAGING_VERIFIED_RELEASE_ID: 'other-release' },
+    { STAGING_VERIFIED_OPENPATH_SHA: 'b'.repeat(40) },
+    { STAGING_VERIFIED_GATEWAY_IMAGE: 'ghcr.io/balejosg/gateway@sha256:9' },
+  ] as Array<Record<string, string>>) {
+    const result = evaluateFreshWindowsCanaryReuse({
+      verification: freshWindowsCanaryVerification(overrides),
+    });
+    assert.equal(result.reuse, false);
+    assert.ok(result.failures.some((failure) => failure.startsWith('candidate-')));
+  }
+
+  const missing = evaluateFreshWindowsCanaryReuse({
+    verification: freshWindowsCanaryVerification({
+      STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT: '',
+      STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA: 'old-sha',
+      STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID: 'x',
+      STAGING_WINDOWS_BOOTSTRAP_CANARY_RUN_ID: '',
+      STAGING_FIREFOX_POLICY_RESULT: 'failed',
+    }),
+  });
+  assert.equal(missing.reuse, false);
+  assert.ok(missing.failures.includes('bootstrap-canary:result-not-success'));
+  assert.ok(missing.failures.includes('bootstrap-canary:app-sha-mismatch'));
+  assert.ok(missing.failures.includes('bootstrap-canary:failure-boundary-not-none'));
+  assert.ok(missing.failures.includes('bootstrap-canary:run-id-missing'));
+  assert.ok(missing.failures.includes('windows-firefox-canary:result-not-success'));
+
+  const failedExplicitFirefox = evaluateFreshWindowsCanaryReuse({
+    verification: freshWindowsCanaryVerification({
+      STAGING_WINDOWS_FIREFOX_CANARY_RESULT: 'failed',
+    }),
+  });
+  assert.equal(failedExplicitFirefox.reuse, false);
+  assert.ok(failedExplicitFirefox.failures.includes('windows-firefox-canary:result-not-success'));
+
+  const nullish = evaluateWindowsCanaryReuse({
+    verification: null,
+    expectedAppSha: WINDOWS_REUSE_APP_SHA,
+    expectedReleaseId: WINDOWS_REUSE_RELEASE_ID,
+    expectedOpenpathSha: WINDOWS_REUSE_OPENPATH_SHA,
+    expectedImages: WINDOWS_REUSE_IMAGES,
+    now: new Date('2026-12-14T10:00:00Z'),
+  });
+  assert.equal(nullish.reuse, false);
+  assert.equal(nullish.windowsStagingBootstrapCanaryResult, '');
+  assert.equal(nullish.windowsFirefoxCanaryResult, '');
 });
