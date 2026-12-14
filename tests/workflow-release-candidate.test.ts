@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
@@ -773,6 +775,55 @@ describe('Release candidate workflow contracts', () => {
     assert.ok(workflowText.includes('### Manifest-Only Fast Path'));
     assert.ok(workflowText.includes('release-candidate-images-${{ github.sha }}'));
     assert.ok(workflowText.includes('release-candidate-timings-${{ github.sha }}'));
+  });
+
+  test('a release candidate never pushes a waiting promotion out of the queue', () => {
+    const workflow = readWorkflow('.github/workflows/release-candidate-images.yml');
+    const job = workflow.jobs?.['trigger-staging-candidate'] as WorkflowJob | undefined;
+    const script =
+      job?.steps?.find((step) => step.name === 'Dispatch Nightly Staging Candidate')?.run ?? '';
+    const dir = mkdtempSync(join(tmpdir(), 'classroompath-rc-dispatch-'));
+    const callsPath = join(dir, 'calls');
+    writeFileSync(
+      join(dir, 'gh'),
+      `#!/usr/bin/env bash
+echo "$1 $2" >> "$CALLS"
+if [ "$1 $2" = "run list" ]; then
+  printf '%s' "$RUNS" | jq -r "\${@: -1}"
+fi
+`,
+      { mode: 0o755 }
+    );
+    const dispatches = (runs: Array<{ displayTitle: string; status: string }>) => {
+      writeFileSync(callsPath, '');
+      const result = spawnSync('bash', ['-c', script], {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${dir}${delimiter}${process.env.PATH}`,
+          CALLS: callsPath,
+          GITHUB_REPOSITORY: 'owner/repo',
+          GITHUB_STEP_SUMMARY: join(dir, 'summary'),
+          RUNS: JSON.stringify(runs.map((run, index) => ({ databaseId: index + 1, ...run }))),
+        },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return readFileSync(callsPath, 'utf8').includes('workflow run');
+    };
+
+    try {
+      assert.equal(dispatches([]), true);
+      assert.equal(dispatches([{ displayTitle: 'Promote RC 1', status: 'completed' }]), true);
+      assert.equal(dispatches([{ displayTitle: 'Promote RC 1', status: 'pending' }]), false);
+      assert.equal(dispatches([{ displayTitle: 'Promote RC 1', status: 'in_progress' }]), false);
+      assert.equal(
+        dispatches([{ displayTitle: 'Check RC 1', status: 'in_progress' }]),
+        true,
+        'a dry run does not redeploy main to staging afterwards'
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test('green main release candidates that change images trigger staging', () => {

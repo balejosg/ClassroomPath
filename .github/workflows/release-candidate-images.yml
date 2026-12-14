@@ -960,5 +960,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # Both workflows share a concurrency group that keeps one waiting run, so this
+          # dispatch would cancel a promotion that is still waiting. A promotion redeploys
+          # main to staging when it ends, which covers this candidate.
+          promotion="$(
+            gh run list --repo "$GITHUB_REPOSITORY" --workflow promote-current-staging-candidate.yml \
+              --limit 20 --json databaseId,displayTitle,status \
+              --jq '[.[] | select(.status != "completed" and (.displayTitle | startswith("Promote ")))][0].databaseId // ""'
+          )"
+          if [ -n "$promotion" ]; then
+            echo "Promotion run $promotion is waiting or running and redeploys main when it ends; Nightly Staging Candidate not dispatched." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           gh workflow run nightly-staging-candidate.yml --repo "$GITHUB_REPOSITORY" --ref main
           echo "Release candidate changed image families or the OpenPath contract; dispatched Nightly Staging Candidate on main." >> "$GITHUB_STEP_SUMMARY"
