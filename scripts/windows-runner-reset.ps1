@@ -16,7 +16,9 @@
 param(
   [string]$OpenPathRoot = 'C:\OpenPath',
   [int]$UninstallTimeoutSeconds = 180,
-  [int]$AcrylicUninstallTimeoutSeconds = 60
+  # Deprecated: the service is removed directly; kept so existing parameterized
+  # callers keep working without the 60s legacy uninstaller hang.
+  [int]$AcrylicUninstallTimeoutSeconds = 10
 )
 
 $ErrorActionPreference = 'Continue'
@@ -99,6 +101,7 @@ Invoke-ResetStep 'firewall-rules' {
 }
 
 Invoke-ResetStep 'acrylic-service' {
+  Stop-Process -Name 'AcrylicService' -Force -ErrorAction SilentlyContinue
   Remove-ServiceTolerant -Name 'AcrylicDNSProxySvc'
 }
 
@@ -106,18 +109,8 @@ foreach ($acrylicPath in @(
     (Join-Path ${env:ProgramFiles(x86)} 'Acrylic DNS Proxy'),
     (Join-Path ${env:ProgramFiles} 'Acrylic DNS Proxy')
   )) {
-  Invoke-ResetStep "acrylic-uninstall:$acrylicPath" {
-    $acrylicServicePath = Join-Path $acrylicPath 'AcrylicService.exe'
-    if (Test-Path $acrylicServicePath) {
-      $ok = Invoke-ProcessWithTimeout -FilePath $acrylicServicePath -ArgumentList @('/UNINSTALL') `
-        -TimeoutSeconds $AcrylicUninstallTimeoutSeconds
-      if (-not $ok) { Write-ResetWarning "Acrylic uninstaller hung at $acrylicServicePath; killed" }
-    }
-  }
-  Invoke-ResetStep "acrylic-service-recheck:$acrylicPath" {
-    Remove-ServiceTolerant -Name 'AcrylicDNSProxySvc'
-  }
   Invoke-ResetStep "acrylic-remove:$acrylicPath" {
+    Stop-Process -Name 'AcrylicService' -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $acrylicPath -Recurse -Force -ErrorAction SilentlyContinue
   }
 }
@@ -144,17 +137,50 @@ Invoke-ResetStep 'applocker-residual' {
   $appControlModule = Get-ChildItem -Path $OpenPathRoot -Recurse -Filter 'AppControl*.psm1' -ErrorAction SilentlyContinue |
     Select-Object -First 1
   if ($appControlModule) { return }
-  $effective = $null
-  try { $effective = Get-AppLockerPolicy -Effective -Xml -ErrorAction Stop } catch { }
-  if ($effective -and $effective -match '<RuleCollection\s') {
-    $emptyPolicyPath = Join-Path ([System.IO.Path]::GetTempPath()) 'openpath-empty-applocker-policy.xml'
-    Set-Content -LiteralPath $emptyPolicyPath -Value '<AppLockerPolicy Version="1" />' -Encoding UTF8
-    try {
-      Set-AppLockerPolicy -XmlPolicy $emptyPolicyPath -ErrorAction Stop
-      Write-Host 'windows-runner-reset: cleared residual AppLocker policy'
-    } finally {
-      Remove-Item -LiteralPath $emptyPolicyPath -Force -ErrorAction SilentlyContinue
+
+  # Windows PowerShell 7 reaches the AppLocker module through WinPSCompatibility,
+  # which takes 120-150s per call. Check the policy registry directly first
+  # (<50ms); only invoke the native Windows PowerShell 5.1 module when rules remain.
+  $srpRoot = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\SrpV2'
+  $hasResidualRules = $false
+  foreach ($ruleType in @('Exe', 'Script', 'Msi', 'Dll', 'Appx')) {
+    $ruleKeyPath = Join-Path $srpRoot $ruleType
+    if (-not (Test-Path -LiteralPath $ruleKeyPath)) { continue }
+    $ruleKey = Get-Item -LiteralPath $ruleKeyPath -ErrorAction SilentlyContinue
+    if ($ruleKey -and (
+        @($ruleKey.GetValueNames()).Count -gt 0 -or
+        @($ruleKey.GetSubKeyNames()).Count -gt 0
+      )) {
+      $hasResidualRules = $true
+      break
     }
+  }
+  if (-not $hasResidualRules) { return }
+
+  $emptyPolicyPath = Join-Path ([System.IO.Path]::GetTempPath()) 'openpath-empty-applocker-policy.xml'
+  Set-Content -LiteralPath $emptyPolicyPath -Value '<AppLockerPolicy Version="1" />' -Encoding UTF8
+  $previousEmptyPolicyPath = $env:OPENPATH_EMPTY_APPLOCKER_POLICY_PATH
+  $env:OPENPATH_EMPTY_APPLOCKER_POLICY_PATH = $emptyPolicyPath
+  try {
+    $nativeScript = @'
+$ErrorActionPreference = 'Stop'
+$effective = Get-AppLockerPolicy -Effective -Xml
+if ($effective -and $effective -match '<RuleCollection\s') {
+  Set-AppLockerPolicy -XmlPolicy $env:OPENPATH_EMPTY_APPLOCKER_POLICY_PATH -ErrorAction Stop
+  Write-Host 'windows-runner-reset: cleared residual AppLocker policy'
+}
+'@
+    & powershell.exe -NoProfile -NonInteractive -Command $nativeScript
+    if ($LASTEXITCODE -ne 0) {
+      throw "native Windows PowerShell AppLocker cleanup exited with code $LASTEXITCODE"
+    }
+  } finally {
+    if ($null -eq $previousEmptyPolicyPath) {
+      Remove-Item Env:OPENPATH_EMPTY_APPLOCKER_POLICY_PATH -ErrorAction SilentlyContinue
+    } else {
+      $env:OPENPATH_EMPTY_APPLOCKER_POLICY_PATH = $previousEmptyPolicyPath
+    }
+    Remove-Item -LiteralPath $emptyPolicyPath -Force -ErrorAction SilentlyContinue
   }
 }
 

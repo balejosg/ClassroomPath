@@ -163,10 +163,17 @@ jobs:
             (@(Get-ScheduledTask -TaskName 'OpenPath-*' -ErrorAction SilentlyContinue).Count -gt 0)
           if (-not $leftover) {
             Write-Host 'No leftover OpenPath client detected.'
+            if ($env:GITHUB_OUTPUT) {
+              Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value 'reset_performed=false'
+            }
             exit 0
           }
           ./scripts/windows-runner-reset.ps1
-          exit $LASTEXITCODE
+          $exitCode = $LASTEXITCODE
+          if ($exitCode -eq 0 -and $env:GITHUB_OUTPUT) {
+            Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value 'reset_performed=true'
+          }
+          exit $exitCode
 
       - name: Restore Windows runner DNS before dependency install
         uses: ./.github/actions/restore-windows-runner-dns
@@ -317,6 +324,7 @@ jobs:
 
       - name: Reset persistent Windows canary state
         id: reset-runner
+        if: steps.preflight-reset-runner.outputs.reset_performed != 'true'
         shell: pwsh
         run: ./scripts/windows-runner-reset.ps1
 

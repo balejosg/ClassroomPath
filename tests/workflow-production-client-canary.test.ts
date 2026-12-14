@@ -2351,6 +2351,40 @@ test('windows runner reset script is shared, tolerant and classifies unrecoverab
   assert.match(script, /failure_class=infra/);
 });
 
+test('windows runner reset removes Acrylic without /UNINSTALL and checks AppLocker before native PowerShell', () => {
+  const script = readFileSync(
+    new URL('../scripts/windows-runner-reset.ps1', import.meta.url),
+    'utf8'
+  );
+  assert.doesNotMatch(script, /AcrylicService\.exe/);
+  assert.doesNotMatch(script, /\/UNINSTALL/);
+  assert.match(script, /Stop-Process -Name 'AcrylicService' -Force/);
+  assert.match(script, /Remove-Item -LiteralPath \$acrylicPath -Recurse -Force/);
+  assert.match(script, /HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\SrpV2/);
+  assert.match(script, /@\('Exe', 'Script', 'Msi', 'Dll', 'Appx'\)/);
+  assert.match(script, /powershell\.exe -NoProfile -NonInteractive -Command \$nativeScript/);
+  assert.match(script, /windows-runner-reset: cleared residual AppLocker policy/);
+});
+
+test('windows canary preflight reset prevents a duplicate middle reset on the same run', () => {
+  for (const [file, jobId] of [
+    [
+      '.github/workflows/windows-production-bootstrap-canary.yml',
+      'windows-production-bootstrap-canary',
+    ],
+    ['.github/workflows/production-client-update-canary.yml', 'windows-client-self-update-canary'],
+  ] as const) {
+    const workflow = readProjectWorkflow(file);
+    const steps = (workflow.jobs?.[jobId]?.steps ?? []) as Array<Record<string, unknown>>;
+    const preflight = steps.find((step) => step.id === 'preflight-reset-runner');
+    const reset = steps.find((step) => step.id === 'reset-runner');
+    assert.ok(preflight && reset, `${file}: missing reset steps`);
+    assert.match(String(preflight.run ?? ''), /reset_performed=true/);
+    assert.match(String(preflight.run ?? ''), /reset_performed=false/);
+    assert.equal(reset.if, "steps.preflight-reset-runner.outputs.reset_performed != 'true'");
+  }
+});
+
 test('windows bootstrap canary classifies failure_class infra vs product', () => {
   const text = readFileSync(
     new URL('../.github/workflows/windows-production-bootstrap-canary.yml', import.meta.url),
