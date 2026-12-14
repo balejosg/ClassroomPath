@@ -132,14 +132,30 @@ jobs:
             throw "GitHub connectivity failed before checkout. NameResolution=$($githubProbe.NameResolutionSucceeded) Tcp443=$($githubProbe.TcpTestSucceeded)"
           }
 
+      - name: Empty the OpenPath submodule folder before checkout
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          # Both Windows canary workflows share this persistent workspace. Emptying
+          # upstream\openpath before checkout prevents git submodule clone failures
+          # when a previous run left npm workspace folders or partial submodule state.
+          $submodulePath = Join-Path $env:GITHUB_WORKSPACE 'upstream\openpath'
+          if (Test-Path -LiteralPath $submodulePath) {
+            Remove-Item -LiteralPath $submodulePath -Recurse -Force
+          }
+
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          submodules: recursive
 
       - name: Acquire shared Windows runner lock
         id: acquire-runner-lock
         shell: pwsh
         run: |
-          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/acquire-shared-windows-runner-lock.ps1
+          pwsh -NoProfile -ExecutionPolicy Bypass -File upstream/openpath/tests/e2e/ci/acquire-shared-windows-runner-lock.ps1
 
       - name: Setup Node.js
         uses: ./.github/actions/setup-node
@@ -726,7 +742,11 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/release-shared-windows-runner-lock.ps1
+          if (-not (Test-Path -LiteralPath 'upstream/openpath/tests/e2e/ci/release-shared-windows-runner-lock.ps1')) {
+            Write-Warning 'Shared Windows runner lock release script not found at upstream/openpath/tests/e2e/ci/release-shared-windows-runner-lock.ps1; skipping release because checkout did not complete.'
+            exit 0
+          }
+          pwsh -NoProfile -ExecutionPolicy Bypass -File upstream/openpath/tests/e2e/ci/release-shared-windows-runner-lock.ps1
 
       - name: Upload production bootstrap canary artifacts
         id: upload-artifacts

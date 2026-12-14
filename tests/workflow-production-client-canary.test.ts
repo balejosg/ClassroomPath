@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -1073,27 +1073,47 @@ describe('Production client update canary workflow contracts', () => {
     );
   });
 
-  test('Windows client canary empties the submodule folder before its recursive checkout', () => {
-    const workflow = readProjectWorkflow('.github/workflows/production-client-update-canary.yml');
-    const job = workflow.jobs?.['windows-client-self-update-canary'];
-    assert.ok(job);
-    const steps = job.steps ?? [];
-    const cleanStep = findWorkflowStepByName(
-      job,
-      'Empty the OpenPath submodule folder before checkout'
-    );
-    const checkoutStep = findWorkflowStepByName(job, 'Checkout');
+  test('Windows canary workflows empty the submodule folder before their recursive checkout', () => {
+    for (const [file, jobId] of [
+      [
+        '.github/workflows/production-client-update-canary.yml',
+        'windows-client-self-update-canary',
+      ],
+      [
+        '.github/workflows/windows-production-bootstrap-canary.yml',
+        'windows-production-bootstrap-canary',
+      ],
+    ] as const) {
+      const workflow = readProjectWorkflow(file);
+      const job = workflow.jobs?.[jobId];
+      assert.ok(job, `${file}: missing ${jobId} job`);
+      const steps = job.steps ?? [];
+      const cleanStep = findWorkflowStepByName(
+        job,
+        'Empty the OpenPath submodule folder before checkout'
+      );
+      const checkoutStep = findWorkflowStepByName(job, 'Checkout');
 
-    // The bootstrap canary shares this persistent workspace, checks out without submodules and
-    // leaves npm workspace folders there; git then refuses to clone into a non-empty folder.
-    assert.equal(checkoutStep.with?.submodules, 'recursive');
-    assert.equal(steps.indexOf(cleanStep), steps.indexOf(checkoutStep) - 1);
-    assert.equal(cleanStep['continue-on-error'], undefined);
+      // Both workflows share the persistent Windows workspace and use recursive submodules;
+      // emptying the folder first avoids npm workspace leftovers and partial submodule state.
+      assert.equal(checkoutStep.with?.submodules, 'recursive', `${file}: recursive checkout`);
+      assert.equal(
+        checkoutStep.with?.['persist-credentials'],
+        false,
+        `${file}: checkout must not persist credentials`
+      );
+      assert.equal(
+        steps.indexOf(cleanStep),
+        steps.indexOf(checkoutStep) - 1,
+        `${file}: cleanup must run immediately before checkout`
+      );
+      assert.equal(cleanStep['continue-on-error'], undefined);
 
-    const script = String(cleanStep.run ?? '');
-    assert.match(script, /\$ErrorActionPreference = 'Stop'/);
-    assert.match(script, /Join-Path \$env:GITHUB_WORKSPACE 'upstream\\openpath'/);
-    assert.match(script, /Remove-Item -LiteralPath \$submodulePath -Recurse -Force/);
+      const script = String(cleanStep.run ?? '');
+      assert.match(script, /\$ErrorActionPreference = 'Stop'/);
+      assert.match(script, /Join-Path \$env:GITHUB_WORKSPACE 'upstream\\openpath'/);
+      assert.match(script, /Remove-Item -LiteralPath \$submodulePath -Recurse -Force/);
+    }
   });
 
   test('scheduled production enrollment download canary checks live scripts without consuming client runners', () => {
@@ -2441,7 +2461,7 @@ test('every ClassroomPath workflow job using windows-runner-reset.ps1 holds the 
     assert.equal(acquireStep?.id, 'acquire-runner-lock');
     assert.match(
       String(acquireStep?.run ?? ''),
-      /scripts\/acquire-shared-windows-runner-lock\.ps1/
+      /upstream\/openpath\/tests\/e2e\/ci\/acquire-shared-windows-runner-lock\.ps1/
     );
 
     assert.ok(restoreDnsIndex >= 0, `${file}:${jobId} must restore DNS before artifact upload`);
@@ -2458,9 +2478,24 @@ test('every ClassroomPath workflow job using windows-runner-reset.ps1 holds the 
     );
     const releaseStep = steps[releaseIndex];
     assert.equal(releaseStep?.if, 'always()');
+    const releaseScript = String(releaseStep?.run ?? '');
     assert.match(
-      String(releaseStep?.run ?? ''),
-      /scripts\/release-shared-windows-runner-lock\.ps1/
+      releaseScript,
+      /upstream\/openpath\/tests\/e2e\/ci\/release-shared-windows-runner-lock\.ps1/
+    );
+    assert.match(
+      releaseScript,
+      /Test-Path -LiteralPath 'upstream\/openpath\/tests\/e2e\/ci\/release-shared-windows-runner-lock\.ps1'/
+    );
+  }
+
+  for (const deletedScript of [
+    'scripts/acquire-shared-windows-runner-lock.ps1',
+    'scripts/release-shared-windows-runner-lock.ps1',
+  ]) {
+    assert.ok(
+      !existsSync(resolve(projectRoot, deletedScript)),
+      `${deletedScript} must be removed in favor of the OpenPath submodule copy`
     );
   }
 });

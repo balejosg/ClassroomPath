@@ -1101,15 +1101,27 @@ describe('Workflow core contracts', () => {
       );
     }
     assert.ok(
-      productionBootstrapWorkflowText.includes('scripts/acquire-shared-windows-runner-lock.ps1')
+      productionBootstrapWorkflowText.includes(
+        'upstream/openpath/tests/e2e/ci/acquire-shared-windows-runner-lock.ps1'
+      )
     );
     assert.ok(
-      productionBootstrapWorkflowText.includes('scripts/release-shared-windows-runner-lock.ps1')
+      productionBootstrapWorkflowText.includes(
+        'upstream/openpath/tests/e2e/ci/release-shared-windows-runner-lock.ps1'
+      )
     );
     assert.ok(
-      readText('scripts/acquire-shared-windows-runner-lock.ps1').includes(
+      readText('upstream/openpath/tests/e2e/ci/acquire-shared-windows-runner-lock.ps1').includes(
         'C:\\ProgramData\\OpenPathRunnerLocks\\destructive-openpath-windows'
       )
+    );
+    assert.ok(
+      !existsSync(resolve(projectRoot, 'scripts/acquire-shared-windows-runner-lock.ps1')),
+      'local acquire lock script must be removed in favor of the OpenPath submodule copy'
+    );
+    assert.ok(
+      !existsSync(resolve(projectRoot, 'scripts/release-shared-windows-runner-lock.ps1')),
+      'local release lock script must be removed in favor of the OpenPath submodule copy'
     );
     assert.ok(productionBootstrapWorkflowText.includes("Get-ScheduledTask -TaskName 'OpenPath-*'"));
     assert.ok(productionBootstrapWorkflowText.includes('scripts/windows-runner-reset.ps1'));
