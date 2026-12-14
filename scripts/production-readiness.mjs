@@ -63,6 +63,7 @@ export function parseProductionReadinessArgs(argv) {
     bundleFile: '',
     contractFile: '',
     highRisk: '',
+    configOnly: false,
     json: false,
     help: false,
   };
@@ -85,6 +86,10 @@ export function parseProductionReadinessArgs(argv) {
     const arg = argv[index];
     if (arg === '--json') {
       options.json = true;
+      continue;
+    }
+    if (arg === '--config-only') {
+      options.configOnly = true;
       continue;
     }
     if (arg === '--help' || arg === '-h') {
@@ -161,6 +166,18 @@ export async function runProductionReadinessCommand(
       dependencies.env ?? process.env,
       join(projectRoot, '.env.local')
     );
+    const checkConfig = () => {
+      const config = runConfigCheck({ env, execFile: dependencies.execFile });
+      if (!config.ok) return config;
+      const runner = runWindowsRunnerCheck({ env, execFile: dependencies.execFile });
+      return runner.ok ? { ok: true, message: `${config.message}; ${runner.message}` } : runner;
+    };
+    if (options.configOnly) {
+      const config = await (dependencies.checks?.config ?? checkConfig)();
+      const message = sanitizeReadinessMessage(config.message);
+      io.stdout(`Production configuration ${config.ok ? 'passed' : 'blocked'}: ${message}\n`);
+      return { status: config.ok ? 0 : 1 };
+    }
     let identity = {
       rcRunId: options.rcRunId || env.STAGING_RELEASE_RUN_ID || env.RC_RUN_ID,
       candidateSha: options.candidateSha || env.STAGING_CLASSROOMPATH_SHA || env.APP_SHA,
@@ -239,12 +256,7 @@ export async function runProductionReadinessCommand(
         }),
       recovery: () =>
         runRecoveryCheck({ options, identity, env, cwd: dependencies.cwd ?? projectRoot }),
-      config: async () => {
-        const config = runConfigCheck({ env, execFile: dependencies.execFile });
-        if (!config.ok) return config;
-        const runner = runWindowsRunnerCheck({ env, execFile: dependencies.execFile });
-        return runner.ok ? { ok: true, message: `${config.message}; ${runner.message}` } : runner;
-      },
+      config: async () => checkConfig(),
       host: () => runHostCheck({ env, cwd: dependencies.cwd ?? projectRoot }),
       artifacts: () =>
         runArtifactCheck({
@@ -648,7 +660,7 @@ function errorText(error, fallback) {
 }
 
 function usage() {
-  return 'Usage: npm run verify:production-readiness -- --rc-run-id <id> --candidate-sha <sha> --release-id <id> --openpath-sha <sha> --contract-sha256 <sha> [--recovery-sha <sha>] [--recovery-source-root <dir>] [--bundle-file <path>] [--contract-file <path>] [--high-risk <true|false>] [--json]';
+  return 'Usage: npm run verify:production-readiness -- --rc-run-id <id> --candidate-sha <sha> --release-id <id> --openpath-sha <sha> --contract-sha256 <sha> [--recovery-sha <sha>] [--recovery-source-root <dir>] [--bundle-file <path>] [--contract-file <path>] [--high-risk <true|false>] [--json]\n       npm run verify:production-readiness -- --config-only';
 }
 
 if (isDirectExecution(import.meta.url, process.argv[1])) {

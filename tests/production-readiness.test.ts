@@ -305,6 +305,28 @@ describe('production readiness contract', () => {
   });
 });
 
+describe('production configuration check', () => {
+  const run = async (ok: boolean) => {
+    let output = '';
+    const result = await runProductionReadinessCommand(['--config-only'], {
+      env: {},
+      stdout: (value: string) => {
+        output += value;
+      },
+      resolveCandidate: () => assert.fail('no candidate is needed'),
+      checks: { config: async () => ({ ok, message: ok ? 'complete' : 'NAME is missing' }) },
+    });
+    return { status: result.status, output };
+  };
+
+  it('runs without a candidate and fails when a setting is missing', async () => {
+    assert.equal((await run(true)).status, 0);
+    const blocked = await run(false);
+    assert.equal(blocked.status, 1);
+    assert.match(blocked.output, /NAME is missing/);
+  });
+});
+
 describe('windows canary runner preflight', () => {
   const runnersOutput = (rows: object[]) => rows.map((row) => JSON.stringify(row)).join('\n');
 

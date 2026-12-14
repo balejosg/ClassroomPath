@@ -417,6 +417,11 @@ describe('Deploy workflow contracts', () => {
     const token = stepIndex('Create promotion GitHub App token');
     const promote = stepIndex('Resolve and delegate current staging candidate');
     assert.ok(gates >= 0 && gates < token && token < promote);
+    const config = stepIndex('Check the production configuration');
+    assert.ok(config >= 0 && config < gates, 'a missing setting must surface before staging');
+    assert.equal(steps[config]?.if, undefined, 'the dry run must check the configuration too');
+    assert.match(String(steps[config]?.run), /production-readiness\.mjs --config-only/u);
+    assert.match(workflowText, /CLASSROOMPATH_WINDOWS_RUNNER_NAME=\$\{\{ vars\./u);
     assert.match(String(steps[gates]?.run), /--stop-before-tag/u);
     for (const index of [gates, token, promote]) {
       assert.equal(steps[index]?.if, '${{ !inputs.dry_run }}');

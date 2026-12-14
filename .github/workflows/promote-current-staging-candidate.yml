@@ -96,6 +96,7 @@ jobs:
           # The production-readiness gate matches these env names against the
           # repository and production-environment configuration.
           echo "CLASSROOMPATH_DEPLOY_ROOT=${{ secrets.CLASSROOMPATH_DEPLOY_ROOT || vars.CLASSROOMPATH_DEPLOY_ROOT }}" >> "$GITHUB_ENV"
+          echo "CLASSROOMPATH_WINDOWS_RUNNER_NAME=${{ vars.CLASSROOMPATH_WINDOWS_RUNNER_NAME }}" >> "$GITHUB_ENV"
           echo "CP_BILLING_MODE=${{ vars.CP_BILLING_MODE }}" >> "$GITHUB_ENV"
           echo "STAGING_GHCR_USERNAME=${{ secrets.STAGING_GHCR_USERNAME || 'balejosg' }}" >> "$GITHUB_ENV"
           echo "STAGING_GHCR_TOKEN=${{ secrets.STAGING_GHCR_TOKEN || secrets.CLASSROOMPATH_SYNC_TOKEN }}" >> "$GITHUB_ENV"
@@ -200,6 +201,15 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      # The same gate runs again after the staging deploy; a missing setting must not
+      # surface only then, and the dry run must reveal it too.
+      - name: Check the production configuration
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.CLASSROOMPATH_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.CLASSROOMPATH_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+        run: node scripts/production-readiness.mjs --config-only
 
       - name: Check the candidate and print the plan
         if: inputs.dry_run
