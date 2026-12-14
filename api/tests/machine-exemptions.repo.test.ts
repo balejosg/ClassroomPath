@@ -20,8 +20,10 @@ import {
   updateCaptivePortalDomainsIfSupported,
 } from '../src/db/openpath-repos/classrooms.repo.js';
 import {
+  createOperationalExemptionAndNotify,
   createScheduleExemptionAndNotify,
   deleteExemptionAndNotify,
+  getActiveExemptionsForClassroom,
   getExemptionById,
 } from '../src/db/openpath-repos/machine-exemptions.repo.js';
 import { startOpenPathNotifyCapture } from './helpers/openpath-notify.js';
@@ -350,5 +352,133 @@ describe('classrooms.repo + machine-exemptions.repo', () => {
     } finally {
       await capture.stop();
     }
+  });
+
+  it('createOperationalExemptionAndNotify reuses the row and updates groupId before notifying', async () => {
+    const room = await createClassroom({
+      id: `croom_${RUN_ID}_6`,
+      name: `croom-repo-${RUN_ID}-6`,
+      displayName: 'Classrooms Repo 6',
+    });
+    classroomIds.add(room.id);
+    const machineId = `mach_${RUN_ID}_6`;
+    await openpathDb.insert(machines).values({
+      id: machineId,
+      hostname: `mach-repo-${RUN_ID}-6`,
+      classroomId: room.id,
+    });
+    machineIds.add(machineId);
+
+    const expiresAt = new Date(Date.now() + 3 * 60 * 60 * 1000);
+    const capture = await startOpenPathNotifyCapture();
+    try {
+      const first = await createOperationalExemptionAndNotify({
+        id: `exempt_${RUN_ID}_op_1`,
+        machineId,
+        classroomId: room.id,
+        scheduleId: null,
+        source: 'operational',
+        groupId: null,
+        reason: 'Operational maintenance',
+        createdBy: FK_CREATED_BY,
+        expiresAt,
+      });
+      assert.ok(first);
+      exemptionIds.add(first.id);
+      assert.equal(first.groupId, null);
+
+      const second = await createOperationalExemptionAndNotify({
+        id: `exempt_${RUN_ID}_op_2`,
+        machineId,
+        classroomId: room.id,
+        scheduleId: null,
+        source: 'operational',
+        groupId: FK_GROUP_ID,
+        reason: 'Operational maintenance',
+        createdBy: FK_CREATED_BY,
+        expiresAt,
+      });
+      assert.equal(second?.id, first.id, 'conflict path reuses the operational exemption row');
+      assert.equal(second?.groupId, FK_GROUP_ID, 'conflict path updates the stored groupId');
+
+      const [stored] = await openpathDb
+        .select()
+        .from(machineExemptions)
+        .where(eq(machineExemptions.id, first.id));
+      assert.equal(stored?.groupId, FK_GROUP_ID);
+
+      const events = await capture.waitForCount(2);
+      assert.equal(events.length, 2, 'both successful operational calls notify');
+    } finally {
+      await capture.stop();
+    }
+  });
+
+  it('getActiveExemptionsForClassroom orders by descending source then ascending expiresAt', async () => {
+    const room = await createClassroom({
+      id: `croom_${RUN_ID}_7`,
+      name: `croom-repo-${RUN_ID}-7`,
+      displayName: 'Classrooms Repo 7',
+    });
+    classroomIds.add(room.id);
+    const machineId = `mach_${RUN_ID}_7`;
+    await openpathDb.insert(machines).values({
+      id: machineId,
+      hostname: `mach-repo-${RUN_ID}-7`,
+      classroomId: room.id,
+    });
+    machineIds.add(machineId);
+
+    const base = Date.now();
+    const now = new Date(base);
+    const operationalExpiresAt = new Date(base + 60 * 60 * 1000);
+    const scheduleEarlyExpiresAt = new Date(base + 2 * 60 * 60 * 1000);
+    const scheduleLateExpiresAt = new Date(base + 4 * 60 * 60 * 1000);
+
+    const operational = await createOperationalExemptionAndNotify({
+      id: `exempt_${RUN_ID}_ord_op`,
+      machineId,
+      classroomId: room.id,
+      scheduleId: null,
+      source: 'operational',
+      groupId: null,
+      reason: 'Operational ordering',
+      createdBy: FK_CREATED_BY,
+      expiresAt: operationalExpiresAt,
+    });
+    const scheduleEarly = await createScheduleExemptionAndNotify({
+      id: `exempt_${RUN_ID}_ord_s1`,
+      machineId,
+      classroomId: room.id,
+      scheduleId: FK_SCHEDULE_ID,
+      groupId: null,
+      createdBy: FK_CREATED_BY,
+      expiresAt: scheduleEarlyExpiresAt,
+    });
+    const scheduleLate = await createScheduleExemptionAndNotify({
+      id: `exempt_${RUN_ID}_ord_s2`,
+      machineId,
+      classroomId: room.id,
+      scheduleId: FK_SCHEDULE_ID,
+      groupId: null,
+      createdBy: FK_CREATED_BY,
+      expiresAt: scheduleLateExpiresAt,
+    });
+    assert.ok(operational);
+    assert.ok(scheduleEarly);
+    assert.ok(scheduleLate);
+    exemptionIds.add(operational.id);
+    exemptionIds.add(scheduleEarly.id);
+    exemptionIds.add(scheduleLate.id);
+
+    const rows = await getActiveExemptionsForClassroom({ classroomId: room.id, now });
+    assert.deepEqual(
+      rows.map((row) => row.id),
+      [scheduleEarly.id, scheduleLate.id, operational.id]
+    );
+    assert.deepEqual(
+      rows.map((row) => row.source),
+      ['schedule', 'schedule', 'operational']
+    );
   });
 });

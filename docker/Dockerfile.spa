@@ -14,6 +14,7 @@ COPY react-spa/package*.json ./react-spa/
 COPY api/package*.json ./api/
 COPY upstream/openpath/tsconfig.base.json ./upstream/openpath/tsconfig.base.json
 COPY upstream/openpath/shared/package*.json ./upstream/openpath/shared/
+COPY upstream/openpath/domain-db/package*.json ./upstream/openpath/domain-db/
 COPY upstream/openpath/react-spa/package*.json ./upstream/openpath/react-spa/
 COPY upstream/openpath/api/package*.json ./upstream/openpath/api/
 

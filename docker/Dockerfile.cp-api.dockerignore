@@ -24,6 +24,7 @@ react-spa/src/**/*.test.tsx
 react-spa/src/test/**
 react-spa/vitest.config.ts
 upstream/openpath/shared/tests/**
+upstream/openpath/domain-db/tests/**
 upstream/openpath/react-spa/playwright.config.ts
 upstream/openpath/react-spa/vitest.config.ts
 upstream/openpath/react-spa/e2e/**

@@ -40,7 +40,14 @@ describe('build artifact freshness', () => {
 
     assert.equal(
       openPathTarget.buildCommand,
-      'bash scripts/run-openpath.sh npm run build --workspace=@openpath/shared && bash scripts/run-openpath.sh npm run build --workspace=@openpath/api'
+      'bash scripts/run-openpath.sh npm run build --workspace=@openpath/shared && bash scripts/run-openpath.sh npm run build --workspace=@openpath/domain-db && bash scripts/run-openpath.sh npm run build --workspace=@openpath/api'
+    );
+    assert.ok(openPathTarget.roots.includes(join(workspace, 'upstream/openpath/domain-db/src')));
+    assert.ok(
+      openPathTarget.roots.includes(join(workspace, 'upstream/openpath/domain-db/package.json'))
+    );
+    assert.ok(
+      openPathTarget.roots.includes(join(workspace, 'upstream/openpath/domain-db/tsconfig.json'))
     );
     assert.equal(gatewayTarget.buildCommand, 'cd api && npm run build');
   });

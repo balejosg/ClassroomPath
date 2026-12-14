@@ -161,10 +161,10 @@ describe('classroom-exemptions.service', () => {
       groupIds: [GROUP_ID, GROUP_ID_2],
       createdBy: ADMIN_ID,
     });
-    await openpathDb.insert(openpathSchema.roleGroups).values({
-      roleId,
-      groupId: GROUP_ID,
-    });
+    await openpathDb.insert(openpathSchema.roleGroups).values([
+      { roleId, groupId: GROUP_ID },
+      { roleId, groupId: GROUP_ID_2 },
+    ]);
   });
 
   after(async () => {

@@ -1,62 +1,72 @@
-import { and, eq, gt, sql } from 'drizzle-orm';
-
-import { machineExemptions, machines, openpathDb } from '../openpath.js';
+import type { machineExemptions } from '../openpath.js';
+import { openpathDb } from '../openpath.js';
+import {
+  deleteMachineExemption,
+  getActiveMachineExemptionsByClassroom,
+  getMachineExemptionById,
+  upsertMachineExemption,
+  type DbExecutor,
+} from '../../openpath/domain-db.js';
 import { notifyOpenPathClassroomChanged } from './publish.js';
 
 // Owning module for machine_exemptions writes. Pairing (F5): every effective
-// exemption change notifies the classroom the caller resolved. The schedule
-// create keeps the exact partial-index conflict target + reuse-SELECT fallback
-// from classroom-exemptions.service; notify fires only once a row exists (the
-// service threw CONFLICT before notifying when no row could be produced).
+// exemption change notifies the classroom the caller resolved. Persistence is
+// delegated to @openpath/domain-db through the local adapter; the repository
+// keeps the executor binding and notification side effect co-located.
 
 export type MachineExemptionRow = typeof machineExemptions.$inferSelect;
 export type NewMachineExemption = typeof machineExemptions.$inferInsert;
 
+// openpathDb is built from the root workspace drizzle-orm install; the workspace
+// adapter may resolve a separate copy of the same drizzle version through the
+// submodule install. Their runtime values share the same entity symbols, so the
+// structural executor cast bridges only the duplicate type identity.
+const domainDbExecutor = openpathDb as unknown as DbExecutor;
+
+function isConflictError(error: unknown): boolean {
+  return (
+    typeof error === 'object' && error !== null && 'code' in error && error.code === 'CONFLICT'
+  );
+}
+
+async function upsertOrUndefined(input: {
+  id?: string | undefined;
+  machineId: string;
+  classroomId: string;
+  scheduleId: string | null;
+  source: 'schedule' | 'operational';
+  reason: string | null;
+  createdBy: string | null;
+  groupId?: string | null | undefined;
+  expiresAt: Date;
+}) {
+  try {
+    return await upsertMachineExemption(domainDbExecutor, input);
+  } catch (error) {
+    if (isConflictError(error)) {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
 export async function createScheduleExemptionAndNotify(
   values: NewMachineExemption & { scheduleId: string }
 ): Promise<MachineExemptionRow | undefined> {
-  const nextGroupId = values.groupId ?? null;
-  const inserted = await openpathDb
-    .insert(machineExemptions)
-    .values({ ...values, groupId: nextGroupId })
-    .onConflictDoNothing({
-      target: [
-        machineExemptions.machineId,
-        machineExemptions.scheduleId,
-        machineExemptions.expiresAt,
-      ],
-      where: sql`${machineExemptions.source} = 'schedule'`,
-    })
-    .returning();
-
-  let row =
-    inserted[0] ??
-    (
-      await openpathDb
-        .select()
-        .from(machineExemptions)
-        .where(
-          and(
-            eq(machineExemptions.machineId, values.machineId),
-            eq(machineExemptions.scheduleId, values.scheduleId),
-            eq(machineExemptions.expiresAt, values.expiresAt),
-            eq(machineExemptions.source, 'schedule')
-          )
-        )
-        .limit(1)
-    )[0];
+  const row = await upsertOrUndefined({
+    id: values.id ?? undefined,
+    machineId: values.machineId,
+    classroomId: values.classroomId,
+    scheduleId: values.scheduleId,
+    source: 'schedule',
+    reason: values.reason ?? null,
+    createdBy: values.createdBy ?? null,
+    groupId: values.groupId ?? null,
+    expiresAt: values.expiresAt,
+  });
 
   if (!row) {
     return undefined;
-  }
-
-  if (row.groupId !== nextGroupId) {
-    const updated = await openpathDb
-      .update(machineExemptions)
-      .set({ groupId: nextGroupId })
-      .where(eq(machineExemptions.id, row.id))
-      .returning();
-    row = updated[0] ?? row;
   }
 
   await notifyOpenPathClassroomChanged(values.classroomId);
@@ -66,9 +76,18 @@ export async function createScheduleExemptionAndNotify(
 export async function createOperationalExemptionAndNotify(
   values: NewMachineExemption
 ): Promise<MachineExemptionRow | undefined> {
-  const inserted = await openpathDb.insert(machineExemptions).values(values).returning();
+  const row = await upsertOrUndefined({
+    id: values.id ?? undefined,
+    machineId: values.machineId,
+    classroomId: values.classroomId,
+    scheduleId: null,
+    source: 'operational',
+    reason: values.reason ?? null,
+    createdBy: values.createdBy ?? null,
+    groupId: values.groupId ?? null,
+    expiresAt: values.expiresAt,
+  });
 
-  const row = inserted[0];
   if (!row) {
     return undefined;
   }
@@ -95,50 +114,24 @@ export async function getActiveExemptionsForClassroom(params: {
     expiresAt: Date;
   }>
 > {
-  return openpathDb
-    .select({
-      id: machineExemptions.id,
-      machineId: machineExemptions.machineId,
-      machineHostname: machines.hostname,
-      classroomId: machineExemptions.classroomId,
-      scheduleId: machineExemptions.scheduleId,
-      groupId: machineExemptions.groupId,
-      source: machineExemptions.source,
-      reason: machineExemptions.reason,
-      createdBy: machineExemptions.createdBy,
-      createdAt: machineExemptions.createdAt,
-      expiresAt: machineExemptions.expiresAt,
-    })
-    .from(machineExemptions)
-    .innerJoin(machines, eq(machines.id, machineExemptions.machineId))
-    .where(
-      and(
-        eq(machineExemptions.classroomId, params.classroomId),
-        gt(machineExemptions.expiresAt, params.now)
-      )
-    );
+  return await getActiveMachineExemptionsByClassroom(
+    domainDbExecutor,
+    params.classroomId,
+    params.now
+  );
 }
 
 export async function getExemptionById(
   id: string
 ): Promise<Pick<MachineExemptionRow, 'id' | 'classroomId' | 'source' | 'createdBy'> | undefined> {
-  const existing = await openpathDb
-    .select({
-      id: machineExemptions.id,
-      classroomId: machineExemptions.classroomId,
-      source: machineExemptions.source,
-      createdBy: machineExemptions.createdBy,
-    })
-    .from(machineExemptions)
-    .where(eq(machineExemptions.id, id))
-    .limit(1);
-  return existing[0];
+  const row = await getMachineExemptionById(domainDbExecutor, id);
+  return row ?? undefined;
 }
 
 export async function deleteExemptionAndNotify(
   exemptionId: string,
   classroomId: string
 ): Promise<void> {
-  await openpathDb.delete(machineExemptions).where(eq(machineExemptions.id, exemptionId));
+  await deleteMachineExemption(domainDbExecutor, exemptionId);
   await notifyOpenPathClassroomChanged(classroomId);
 }

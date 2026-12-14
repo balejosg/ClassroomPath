@@ -31,7 +31,7 @@ const currentFilePath = fileURLToPath(import.meta.url);
 const apiDir = dirname(dirname(currentFilePath));
 const projectRoot = dirname(apiDir);
 
-const OPENPATH_SCHEMA_PATH = resolve(projectRoot, 'upstream/openpath/api/src/db/schema.ts');
+const OPENPATH_SCHEMA_PATH = resolve(projectRoot, 'upstream/openpath/domain-db/src/schema.ts');
 const CP_MIRROR_PATH = resolve(projectRoot, 'api/src/db/openpath.ts');
 
 void describe('discoverMirroredTables', () => {
@@ -133,7 +133,7 @@ void describe('openpath machine_exemptions schema mirror contract', () => {
       missing,
       [],
       `ClassroomPath's machine_exemptions mirror (api/src/db/openpath.ts) is missing column(s) ` +
-        `present in OpenPath's source of truth (upstream/openpath/api/src/db/schema.ts): ` +
+        `present in OpenPath's source of truth (upstream/openpath/domain-db/src/schema.ts): ` +
         `${missing.join(', ')}. Add the missing column(s) to CP's mirror so SaaS teachers get the feature.`
     );
   });
@@ -272,7 +272,7 @@ void describe('openpath schema mirror contract (all mirrored tables)', () => {
           [],
           `ClassroomPath's OpenPath mirror (api/src/db/openpath.ts, export '${exportName}') is ` +
             `missing column(s) present in OpenPath's source of truth ` +
-            `(upstream/openpath/api/src/db/schema.ts, table '${sqlName}'): ${missing.join(', ')}. ` +
+            `(upstream/openpath/domain-db/src/schema.ts, table '${sqlName}'): ${missing.join(', ')}. ` +
             `Fix: either (a) add the missing column(s) to the '${exportName}' table in ` +
             `api/src/db/openpath.ts, matching the upstream column definition, then rerun this test; ` +
             `or (b) if ClassroomPath genuinely never needs the column, add an entry with a reason to ` +

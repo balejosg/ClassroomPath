@@ -29,7 +29,8 @@ const servicesDir = resolve(apiDir, 'src/services');
 // imports of either count as mirror-touching: a service that reaches shared
 // org-agnostic tables through a repository still needs a tenant-scoping signal
 // (ADR 0003 -- repositories deliberately carry no tenant logic).
-const MIRROR_IMPORT = /(?:from\s*|import\s*\(\s*)'[^']*db\/(?:openpath\.js|openpath-repos\/[^']+)'/;
+const MIRROR_IMPORT =
+  /(?:from\s*|import\s*\(\s*)'[^']*(?:db\/(?:openpath\.js|openpath-repos\/[^']+)|openpath\/domain-db\.js)'/;
 const SCOPING_SIGNALS = [
   /from\s+'[^']*lib\/tenant-access\.js'/, // uses a tenant-access helper
   /TenantProcedureContext/, // typed with a tenant context
@@ -193,5 +194,11 @@ void describe('tenant service guard: mirror access must be scoped', () => {
       '  return openpathDb;\n' +
       '}\n';
     assert.ok(touchesMirror(synthetic), 'dynamic imports must count as mirror-touching');
+  });
+
+  void it('self-check: a domain-db adapter import counts as mirror-touching', () => {
+    const synthetic =
+      "import { upsertMachineExemption } from '../openpath/domain-db.js';\nexport const x = 1;\n";
+    assert.ok(touchesMirror(synthetic), 'domain-db adapter imports must count as mirror-touching');
   });
 });

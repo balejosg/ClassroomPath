@@ -92,6 +92,21 @@ describe('Deployment runtime contracts', () => {
       )
     );
     assert.ok(
+      migrationsDockerfile.includes(
+        'COPY upstream/openpath/domain-db/package*.json ./upstream/openpath/domain-db/'
+      )
+    );
+    assert.ok(
+      migrationsDockerfile.includes(
+        'COPY --chown=node:node upstream/openpath/domain-db/tsconfig.json ./upstream/openpath/domain-db/tsconfig.json'
+      )
+    );
+    assert.ok(
+      migrationsDockerfile.includes(
+        'COPY --chown=node:node upstream/openpath/domain-db/src ./upstream/openpath/domain-db/src'
+      )
+    );
+    assert.ok(
       migrationsDockerfile.includes('ENTRYPOINT ["sh", "scripts/run-migrations-image.sh"]')
     );
     assert.ok(migrationsImageScript.includes('node --import tsx api/scripts/cleanup-cp-schema.ts'));
@@ -143,6 +158,35 @@ describe('Deployment runtime contracts', () => {
     assert.ok(gatewayDockerignore.includes('tests/**'));
     assert.ok(gatewayDockerignore.includes('react-spa/src/**/__tests__/**'));
     assert.ok(gatewayDockerignore.includes('upstream/openpath/react-spa/src/**/__tests__/**'));
+    assert.ok(gatewayDockerignore.includes('upstream/openpath/domain-db/tests/**'));
+    assert.ok(
+      gatewayDockerfile.includes(
+        'COPY upstream/openpath/domain-db/package*.json ./upstream/openpath/domain-db/'
+      )
+    );
+    assert.ok(
+      gatewayDockerfile.includes(
+        'COPY upstream/openpath/domain-db/tsconfig.json ./upstream/openpath/domain-db/tsconfig.json'
+      )
+    );
+    assert.ok(
+      gatewayDockerfile.includes(
+        'COPY upstream/openpath/domain-db/src ./upstream/openpath/domain-db/src'
+      )
+    );
+    assert.ok(
+      gatewayDockerfile.includes('RUN npm run build --workspace=@openpath/domain-db'),
+      'gateway builder must build domain-db before the gateway API'
+    );
+    assert.ok(
+      gatewayDockerfile.includes('--workspace=@openpath/domain-db --omit=dev'),
+      'gateway runtime install must include the domain-db workspace'
+    );
+    assert.ok(
+      gatewayDockerfile.includes(
+        '/app/upstream/openpath/domain-db/dist ./node_modules/@openpath/domain-db/dist'
+      )
+    );
 
     assert.ok(!spaDockerfile.includes('COPY . .'));
     assert.ok(
@@ -163,6 +207,11 @@ describe('Deployment runtime contracts', () => {
     );
     assert.ok(spaDockerfile.includes('COPY contracts/package*.json ./contracts/'));
     assert.ok(spaDockerfile.includes('COPY contracts/src ./contracts/src'));
+    assert.ok(
+      spaDockerfile.includes(
+        'COPY upstream/openpath/domain-db/package*.json ./upstream/openpath/domain-db/'
+      )
+    );
     assert.ok(spaDockerignore.includes('tests/**'));
     assert.ok(spaDockerignore.includes('react-spa/src/**/__tests__/**'));
     assert.ok(spaDockerignore.includes('upstream/openpath/react-spa/src/**/__tests__/**'));
@@ -174,6 +223,11 @@ describe('Deployment runtime contracts', () => {
     assert.ok(!verifierDockerfile.includes('/ms-playwright /app'));
     assert.ok(verifierDockerfile.includes('npm ci'));
     assert.ok(verifierDockerfile.includes('--mount=type=cache,target=/root/.npm'));
+    assert.ok(
+      verifierDockerfile.includes(
+        'COPY upstream/openpath/domain-db/package*.json ./upstream/openpath/domain-db/'
+      )
+    );
     assert.ok(verifierDockerfile.includes('npx playwright install --with-deps chromium'));
     assert.ok(verifierDockerignore.includes('scripts/**'));
     assert.ok(verifierDockerignore.includes('!scripts/'));

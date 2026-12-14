@@ -242,6 +242,10 @@ void describe('Docker Compose Configuration', () => {
       'Dockerfile.api should use the dependency-only shared manifest during npm ci'
     );
     assert.ok(
+      content.includes('COPY domain-db/package.docker.json ./domain-db/package.json'),
+      'Dockerfile.api should use the dependency-only domain-db manifest during npm ci'
+    );
+    assert.ok(
       content.includes('COPY api/package.docker.json ./api/package.json'),
       'Dockerfile.api should use the dependency-only api manifest during npm ci'
     );
@@ -252,6 +256,14 @@ void describe('Docker Compose Configuration', () => {
     assert.ok(
       builderStage.includes('COPY shared/ ./shared/'),
       'Builder image should copy shared sources into the TypeScript build context'
+    );
+    assert.ok(
+      builderStage.includes('COPY domain-db/ ./domain-db/'),
+      'Builder image should copy domain-db sources into the TypeScript build context'
+    );
+    assert.ok(
+      builderStage.includes('RUN npm run build -w @openpath/domain-db'),
+      'Builder image should build the domain-db workspace before the API'
     );
     assert.ok(
       builderStage.includes('COPY api/ ./api/'),
@@ -290,6 +302,14 @@ void describe('Docker Compose Configuration', () => {
     assert.ok(
       content.includes('COPY --from=builder /app/shared/package.json ./shared/package.json'),
       'Runtime image should restore the full shared package metadata after installing from the dependency-only manifest'
+    );
+    assert.ok(
+      content.includes('COPY --from=builder /app/domain-db/package.json ./domain-db/package.json'),
+      'Runtime image should restore the full domain-db package metadata after installing from the dependency-only manifest'
+    );
+    assert.ok(
+      content.includes('COPY --from=builder /app/domain-db/dist ./domain-db/dist'),
+      'Runtime image should include the built domain-db artifacts'
     );
     assert.ok(
       runtimeStage.includes('COPY VERSION ./VERSION'),
@@ -609,6 +629,7 @@ void describe('Submodule Structure', () => {
     // ClassroomPath should be compatible with either layout.
     assert.ok(workspaces.includes('api'), 'OpenPath should have api workspace');
     assert.ok(workspaces.includes('shared'), 'OpenPath should have shared workspace');
+    assert.ok(workspaces.includes('domain-db'), 'OpenPath should have domain-db workspace');
     assert.ok(
       workspaces.includes('react-spa') || workspaces.includes('spa'),
       'OpenPath should have react-spa (or legacy spa) workspace'

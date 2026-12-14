@@ -24,6 +24,7 @@
     "api",
     "react-spa",
     "upstream/openpath/shared",
+    "upstream/openpath/domain-db",
     "upstream/openpath/api",
     "upstream/openpath/react-spa"
   ],
@@ -31,7 +32,7 @@
     "install:all": "git submodule update --init --recursive && npm install && bash scripts/run-openpath.sh npm install",
     "build": "bash scripts/build-classroompath.sh",
     "build:openpath": "bash scripts/build-openpath.sh",
-    "build:api": "bash scripts/build-openpath-workspaces.sh @openpath/shared @openpath/api",
+    "build:api": "bash scripts/build-openpath-workspaces.sh @openpath/shared @openpath/domain-db @openpath/api",
     "build:spa": "bash scripts/build-openpath-workspaces.sh @openpath/shared @openpath/react-spa",
     "dev": "bash scripts/run-openpath.sh npm run dev --workspace=@openpath/api",
     "start": "bash scripts/run-openpath.sh npm run start --workspace=@openpath/api",

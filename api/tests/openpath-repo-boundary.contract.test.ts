@@ -20,6 +20,7 @@ const apiDir = dirname(dirname(currentFilePath));
 const srcDir = resolve(apiDir, 'src');
 
 const MIRROR_RAW_IMPORT = /(?:from\s*|import\s*\(\s*)'[^']*db\/openpath\.js'/;
+const DOMAIN_DB_IMPORT = /(?:from\s*|import\s*\(\s*)'[^']*openpath\/domain-db\.js'/;
 const REPO_DIR_PREFIX = 'db/openpath-repos/';
 
 /**
@@ -63,6 +64,10 @@ function relKey(fullPath: string): string {
 
 function importsRawMirror(strippedSource: string): boolean {
   return MIRROR_RAW_IMPORT.test(strippedSource);
+}
+
+function importsDomainDbAdapter(strippedSource: string): boolean {
+  return DOMAIN_DB_IMPORT.test(strippedSource);
 }
 
 void describe('openpath repository boundary: raw mirror imports are owned or allowlisted', () => {
@@ -118,6 +123,26 @@ void describe('openpath repository boundary: raw mirror imports are owned or all
     const synthetic =
       "export async function lazy() {\n  const mod = await import('../db/openpath.js');\n  return mod;\n}\n";
     assert.ok(importsRawMirror(synthetic));
+  });
+
+  void it('only the repository layer imports the openpath domain-db adapter', () => {
+    const violations = files
+      .filter((f) => importsDomainDbAdapter(f.source))
+      .map((f) => f.key)
+      .filter((key) => !key.startsWith(REPO_DIR_PREFIX));
+
+    assert.deepStrictEqual(
+      violations,
+      [],
+      `File(s) importing the OpenPath domain-db adapter (openpath/domain-db.js) outside ` +
+        `api/src/db/openpath-repos/: ${violations.join(', ')}.`
+    );
+  });
+
+  void it('self-check: a service import of openpath/domain-db.js would be flagged', () => {
+    const synthetic =
+      "import { upsertMachineExemption } from '../openpath/domain-db.js';\nexport const x = 1;\n";
+    assert.ok(importsDomainDbAdapter(synthetic));
   });
 
   void it('self-check: a repository import is NOT a raw-mirror import', () => {

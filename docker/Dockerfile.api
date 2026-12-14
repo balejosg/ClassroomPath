@@ -14,6 +14,7 @@ COPY tsconfig.base.json ./
 
 # Copy manifests
 COPY shared/package.docker.json ./shared/package.json
+COPY domain-db/package.docker.json ./domain-db/package.json
 COPY api/package.docker.json ./api/package.json
 
 # Install ALL dependencies for building.
@@ -29,10 +30,12 @@ RUN --mount=type=cache,target=/root/.npm set -eux; \
 
 # Copy source needed for the TypeScript build.
 COPY shared/ ./shared/
+COPY domain-db/ ./domain-db/
 COPY api/ ./api/
 
 # Build everything
 RUN npm run build -w @openpath/shared
+RUN npm run build -w @openpath/domain-db
 RUN npm run build -w @openpath/api
 
 # Final production image
@@ -43,6 +46,7 @@ WORKDIR /app
 COPY package-lock.json ./
 COPY package.docker.json ./package.json
 COPY shared/package.docker.json ./shared/package.json
+COPY domain-db/package.docker.json ./domain-db/package.json
 COPY api/package.docker.json ./api/package.json
 
 # Install production dependencies only.
@@ -59,8 +63,10 @@ RUN --mount=type=cache,target=/root/.npm set -eux; \
 # Restore runtime package metadata and built files
 COPY --from=builder /app/api/package.json ./api/package.json
 COPY --from=builder /app/shared/package.json ./shared/package.json
+COPY --from=builder /app/domain-db/package.json ./domain-db/package.json
 COPY --from=builder /app/api/dist ./api/dist
 COPY --from=builder /app/shared/dist ./shared/dist
+COPY --from=builder /app/domain-db/dist ./domain-db/dist
 
 # Keep delivery-only assets out of the expensive builder stage so release-candidate
 # API builds can reuse the compile cache when only bootstrap/runtime artifacts change.

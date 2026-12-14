@@ -72,12 +72,15 @@ export function getBuildTarget(
           resolve(projectRoot, 'upstream/openpath/shared/src'),
           resolve(projectRoot, 'upstream/openpath/shared/package.json'),
           resolve(projectRoot, 'upstream/openpath/shared/tsconfig.json'),
+          resolve(projectRoot, 'upstream/openpath/domain-db/src'),
+          resolve(projectRoot, 'upstream/openpath/domain-db/package.json'),
+          resolve(projectRoot, 'upstream/openpath/domain-db/tsconfig.json'),
           resolve(projectRoot, 'upstream/openpath/api/src'),
           resolve(projectRoot, 'upstream/openpath/api/package.json'),
           resolve(projectRoot, 'upstream/openpath/api/tsconfig.json'),
         ],
         buildCommand:
-          'bash scripts/run-openpath.sh npm run build --workspace=@openpath/shared && bash scripts/run-openpath.sh npm run build --workspace=@openpath/api',
+          'bash scripts/run-openpath.sh npm run build --workspace=@openpath/shared && bash scripts/run-openpath.sh npm run build --workspace=@openpath/domain-db && bash scripts/run-openpath.sh npm run build --workspace=@openpath/api',
       };
     case 'gateway':
       return {

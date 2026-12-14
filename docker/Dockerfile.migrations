@@ -10,6 +10,7 @@ COPY upstream/openpath/tsconfig.base.json ./upstream/openpath/tsconfig.base.json
 COPY api/package*.json ./api/
 COPY react-spa/package*.json ./react-spa/
 COPY upstream/openpath/shared/package*.json ./upstream/openpath/shared/
+COPY upstream/openpath/domain-db/package*.json ./upstream/openpath/domain-db/
 COPY upstream/openpath/react-spa/package*.json ./upstream/openpath/react-spa/
 COPY upstream/openpath/api/package*.json ./upstream/openpath/api/
 
@@ -33,6 +34,8 @@ COPY --chown=node:node api/src ./api/src
 COPY --chown=node:node scripts ./scripts
 COPY --chown=node:node upstream/openpath/shared/tsconfig.json ./upstream/openpath/shared/tsconfig.json
 COPY --chown=node:node upstream/openpath/shared/src ./upstream/openpath/shared/src
+COPY --chown=node:node upstream/openpath/domain-db/tsconfig.json ./upstream/openpath/domain-db/tsconfig.json
+COPY --chown=node:node upstream/openpath/domain-db/src ./upstream/openpath/domain-db/src
 COPY --chown=node:node upstream/openpath/api/drizzle.config.ts ./upstream/openpath/api/drizzle.config.ts
 COPY --chown=node:node upstream/openpath/api/tsconfig.json ./upstream/openpath/api/tsconfig.json
 COPY --chown=node:node upstream/openpath/api/tsconfig.build.json ./upstream/openpath/api/tsconfig.build.json

@@ -559,9 +559,15 @@ describe('Deployment foundation contracts', () => {
     const upstreamSharedPackage = JSON.parse(
       readFileSync(resolve(projectRoot, 'upstream/openpath/shared/package.json'), 'utf-8')
     ) as { version?: string };
+    const upstreamDomainDbPackage = JSON.parse(
+      readFileSync(resolve(projectRoot, 'upstream/openpath/domain-db/package.json'), 'utf-8')
+    ) as { version?: string };
     const upstreamApiPackage = JSON.parse(
       readFileSync(resolve(projectRoot, 'upstream/openpath/api/package.json'), 'utf-8')
     ) as { version?: string };
+    const rootPackage = JSON.parse(readFileSync(resolve(projectRoot, 'package.json'), 'utf-8')) as {
+      workspaces?: string[];
+    };
     const spaTsconfig = JSON.parse(
       readFileSync(resolve(projectRoot, 'react-spa/tsconfig.json'), 'utf-8')
     ) as {
@@ -571,6 +577,11 @@ describe('Deployment foundation contracts', () => {
     const releaseCandidateHelper = readFileSync(releaseCandidateLibPath, 'utf-8');
 
     assert.equal(apiPackage.dependencies?.['@openpath/shared'], upstreamSharedPackage.version);
+    assert.equal(apiPackage.dependencies?.['@openpath/domain-db'], upstreamDomainDbPackage.version);
+    assert.ok(
+      rootPackage.workspaces?.includes('upstream/openpath/domain-db'),
+      'Root package.json should declare the upstream domain-db workspace'
+    );
     assert.equal(spaPackage.dependencies?.['@openpath/shared'], upstreamSharedPackage.version);
     assert.equal(spaPackage.dependencies?.['@openpath/api'], upstreamApiPackage.version);
     assert.deepEqual(spaTsconfig.compilerOptions?.paths?.['@openpath/shared'], [

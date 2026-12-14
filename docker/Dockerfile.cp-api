@@ -11,6 +11,7 @@ COPY upstream/openpath/tsconfig.base.json ./upstream/openpath/tsconfig.base.json
 COPY api/package*.json ./api/
 COPY react-spa/package*.json ./react-spa/
 COPY upstream/openpath/shared/package*.json ./upstream/openpath/shared/
+COPY upstream/openpath/domain-db/package*.json ./upstream/openpath/domain-db/
 COPY upstream/openpath/react-spa/package*.json ./upstream/openpath/react-spa/
 COPY upstream/openpath/api/package*.json ./upstream/openpath/api/
 
@@ -42,6 +43,8 @@ COPY react-spa/public ./react-spa/public
 COPY react-spa/src ./react-spa/src
 COPY upstream/openpath/shared/tsconfig.json ./upstream/openpath/shared/tsconfig.json
 COPY upstream/openpath/shared/src ./upstream/openpath/shared/src
+COPY upstream/openpath/domain-db/tsconfig.json ./upstream/openpath/domain-db/tsconfig.json
+COPY upstream/openpath/domain-db/src ./upstream/openpath/domain-db/src
 COPY upstream/openpath/react-spa/tsconfig.json ./upstream/openpath/react-spa/tsconfig.json
 COPY upstream/openpath/react-spa/vite.config.ts ./upstream/openpath/react-spa/vite.config.ts
 COPY upstream/openpath/react-spa/openpath.css ./upstream/openpath/react-spa/openpath.css
@@ -56,6 +59,7 @@ COPY upstream/openpath/react-spa/src ./upstream/openpath/react-spa/src
 
 # Build everything
 RUN npm run build --workspace=@openpath/shared
+RUN npm run build --workspace=@openpath/domain-db
 RUN npm run build --workspace=@classroompath/contracts
 RUN npm run build --workspace=@classroompath/presenters
 RUN npm run build --workspace=@classroompath/react-spa
@@ -70,12 +74,13 @@ COPY presenters/package*.json ./presenters/
 COPY api/package*.json ./api/
 COPY react-spa/package*.json ./react-spa/
 COPY upstream/openpath/shared/package*.json ./upstream/openpath/shared/
+COPY upstream/openpath/domain-db/package*.json ./upstream/openpath/domain-db/
 
 # Install production dependencies for the gateway and shared runtime package.
 # Retry to absorb transient npm registry or network failures during release builds.
 RUN --mount=type=cache,target=/root/.npm set -eux; \
   for attempt in 1 2 3; do \
-    npm ci --no-audit --no-fund --workspace=@classroompath/api --workspace=@classroompath/react-spa --workspace=@openpath/shared --omit=dev && break; \
+    npm ci --no-audit --no-fund --workspace=@classroompath/api --workspace=@classroompath/react-spa --workspace=@openpath/shared --workspace=@openpath/domain-db --omit=dev && break; \
     if [ "$attempt" -eq 3 ]; then exit 1; fi; \
     echo "npm ci failed on attempt $attempt, retrying..." >&2; \
     rm -rf node_modules; \
@@ -94,6 +99,11 @@ COPY --from=builder /app/react-spa/dist-ssr /app/react-spa/dist-ssr
 RUN mkdir -p node_modules/@openpath/shared
 COPY --from=builder /app/upstream/openpath/shared/dist ./node_modules/@openpath/shared/dist
 COPY --from=builder /app/upstream/openpath/shared/package.json ./node_modules/@openpath/shared/package.json
+
+# Domain persistence primitives for production resolution.
+RUN mkdir -p node_modules/@openpath/domain-db
+COPY --from=builder /app/upstream/openpath/domain-db/dist ./node_modules/@openpath/domain-db/dist
+COPY --from=builder /app/upstream/openpath/domain-db/package.json ./node_modules/@openpath/domain-db/package.json
 
 # Internal ClassroomPath workspaces are imported by the gateway and SSR runtime.
 RUN mkdir -p node_modules/@classroompath/contracts node_modules/@classroompath/presenters
