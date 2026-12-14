@@ -174,7 +174,19 @@ function assertNightlyStagingCandidateGate(
     /deploy-targets\.mjs get staging publicUrl/
   );
   assert.match(String(persistStep.run ?? ''), /persist-staging-windows-bootstrap-canary\.sh/);
-  assert.equal(persistStep.env?.STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA, '${{ github.sha }}');
+  // main can move while the nightly runs: every later job must use the deployed commit.
+  const deployedSha = '${{ needs.deploy-current-main-to-staging.outputs.sha }}';
+  assert.equal(persistStep.env?.STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA, deployedSha);
+  assert.equal(promotionReadyStep.env?.TARGET_SHA, deployedSha);
+  for (const laterJob of [
+    findWorkflowJob(workflow, 'persist-windows-staging-bootstrap-canary'),
+    verifyJob,
+  ]) {
+    assert.equal(
+      findWorkflowStepByName(laterJob, 'Checkout deployed commit').with?.ref,
+      deployedSha
+    );
+  }
   assert.equal(
     persistStep.env?.STAGING_HOST,
     '${{ secrets.STAGING_DEPLOY_LAN_HOST || secrets.STAGING_DEPLOY_HOST }}'
@@ -274,7 +286,10 @@ describe('Deploy workflow contracts', () => {
       persistJob,
       'Persist canary evidence to staging release state'
     );
-    assert.equal(persistStep.env?.STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA, '${{ github.sha }}');
+    assert.equal(
+      persistStep.env?.STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA,
+      '${{ needs.deploy-current-main-to-staging.outputs.sha }}'
+    );
     assertOpenPathSubmoduleResetBeforeRecursiveCheckout(
       '.github/workflows/nightly-staging-candidate.yml',
       'deploy-current-main-to-staging'

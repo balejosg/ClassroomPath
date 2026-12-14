@@ -253,10 +253,11 @@ jobs:
     if: needs.deploy-current-main-to-staging.outputs.windows_firefox_high_risk == 'true' && needs.windows-staging-bootstrap-canary.result == 'success'
 
     steps:
-      - name: Checkout main
+      # main can move while this run is in progress; judge the commit that was deployed.
+      - name: Checkout deployed commit
         uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ needs.deploy-current-main-to-staging.outputs.sha }}
           fetch-depth: 0
           submodules: recursive
 
@@ -279,7 +280,7 @@ jobs:
           STAGING_PORT: ${{ secrets.STAGING_DEPLOY_LAN_PORT || secrets.STAGING_DEPLOY_PORT }}
           STAGING_USER: ${{ secrets.STAGING_DEPLOY_USER }}
           STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT: ${{ needs.windows-staging-bootstrap-canary.outputs.canary_result }}
-          STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA: ${{ github.sha }}
+          STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA: ${{ needs.deploy-current-main-to-staging.outputs.sha }}
           STAGING_WINDOWS_BOOTSTRAP_CANARY_RUN_ID: ${{ github.run_id }}
           STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID: ${{ needs.windows-staging-bootstrap-canary.outputs.failure_boundary_id || 'none' }}
           STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_MESSAGE: ${{ needs.windows-staging-bootstrap-canary.outputs.failure_boundary_message || 'Windows staging bootstrap canary completed successfully.' }}
@@ -314,10 +315,11 @@ jobs:
           rm -rf "$GITHUB_WORKSPACE/upstream/openpath"
           rm -rf "$GITHUB_WORKSPACE/.git/modules/upstream/openpath"
 
-      - name: Checkout main
+      # main can move while this run is in progress; judge the commit that was deployed.
+      - name: Checkout deployed commit
         uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ needs.deploy-current-main-to-staging.outputs.sha }}
           fetch-depth: 0
           submodules: recursive
 
@@ -390,6 +392,7 @@ jobs:
           DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           CLASSROOMPATH_DEPLOY_ROOT: ${{ secrets.CLASSROOMPATH_DEPLOY_ROOT }}
+          TARGET_SHA: ${{ needs.deploy-current-main-to-staging.outputs.sha }}
           OPENPATH_REQUIRED_CHECKS_AUTO_DISPATCH: false
           OPENPATH_REQUIRED_CHECKS_TIMEOUT_SECONDS: 2400
           OPENPATH_REQUIRED_CHECKS_INTERVAL_SECONDS: 10
