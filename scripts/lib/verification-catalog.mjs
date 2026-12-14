@@ -335,6 +335,8 @@ export const REGRESSION_PLAN_DEFINITIONS = {
       'tests/release-promote-resume.test.ts',
       'tests/release-orchestration.test.ts',
       'tests/release-preflight.test.ts',
+      'tests/canonical-operator-tooling.test.ts',
+      'tests/windows-runner-lease.test.ts',
       'tests/candidate-openpath-checkout.test.ts',
       'tests/prepromotion-fleet-soak.test.ts',
       'tests/promote-candidate-wrapper.test.ts',

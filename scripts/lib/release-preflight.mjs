@@ -97,6 +97,18 @@ function readGit(runCommand, args, env) {
   return String(runCommand('git', args, { cwd: projectRoot, env })).trim();
 }
 
+/** Pushes that land on main during a promotion must not invalidate its tooling. */
+function isContainedInMain(runCommand, head, originMain, env) {
+  if (!head || !originMain) return false;
+  if (head === originMain) return true;
+  try {
+    readGit(runCommand, ['merge-base', '--is-ancestor', head, originMain], env);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function inferNextTag(status) {
   const manifest = status.releaseCandidate?.manifest ?? status.releaseCandidate?.manifestStatus;
   const version =
@@ -390,17 +402,16 @@ export async function runReleasePreflight({
     cleanCheckout: gitStatus
       ? failedCheck('checkout-not-clean', 'checkout has uncommitted changes')
       : okCheck('checkout is clean'),
-    headAtCandidate:
-      originMain === head
-        ? exactIdentity.candidateSha
-          ? okCheck(
-              `operator tooling HEAD ${head} matches origin/main; explicit RC ${exactIdentity.candidateSha} remains authoritative`
-            )
-          : okCheck('HEAD matches origin/main')
-        : failedCheck(
-            'classroompath-head-not-origin-main',
-            `operator tooling HEAD ${head || 'missing'} does not match origin/main ${originMain || 'missing'}`
-          ),
+    headAtCandidate: isContainedInMain(runCommand, head, originMain, env)
+      ? exactIdentity.candidateSha
+        ? okCheck(
+            `operator tooling HEAD ${head} is contained in origin/main; explicit RC ${exactIdentity.candidateSha} remains authoritative`
+          )
+        : okCheck('HEAD is contained in origin/main')
+      : failedCheck(
+          'classroompath-head-not-origin-main',
+          `operator tooling HEAD ${head || 'missing'} is not contained in origin/main ${originMain || 'missing'}`
+        ),
     exactPromotionIdentity: checkExactPromotionIdentity(
       effectiveStatus,
       runCommand,

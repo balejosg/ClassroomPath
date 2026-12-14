@@ -36,6 +36,14 @@ import {
 } from './lib/runner-diagnostic-execution.mjs';
 import { readEnvLocalFile } from './lib/prepromotion-windows-evidence.mjs';
 import {
+  acquireWindowsRunner,
+  buildAcquireWindowsRunnerScript,
+  buildReleaseWindowsRunnerScript,
+  resolveWindowsRunnerWaitMinutes,
+  WINDOWS_RUNNER_NOT_ACQUIRED_EXIT_CODE,
+  WINDOWS_RUNNER_SERVICE_STATE_ON_WINDOWS,
+} from './lib/windows-runner-lease.mjs';
+import {
   DEFAULT_WINDOWS_RUNNER_PROXMOX_HOST,
   resolveWindowsRunnerTarget,
 } from './lib/windows-runner-target.mjs';
@@ -61,11 +69,11 @@ const DEFAULT_STAGING_REDDIT_EXPLICIT_ALLOWLIST_HOSTS = Object.freeze([
 ]);
 const LOCAL_FIREFOX_XPI_ON_WINDOWS = `${WINDOWS_WORKSPACE}\\openpath-firefox-extension.xpi`;
 const SELENIUM_NODE_MODULES_ZIP_ON_WINDOWS = `${WINDOWS_WORKSPACE}\\selenium-node-modules.zip`;
-const WINDOWS_RUNNER_SERVICE_STATE_ON_WINDOWS = `${WINDOWS_WORKSPACE}\\github-runner-services-paused.json`;
 const WINDOWS_RUNNER_DNS_REPAIR_SCRIPT = 'scripts/Restore-WindowsRunnerDns.ps1';
 const WINDOWS_RUNNER_DNS_REPAIR_SCRIPT_ON_WINDOWS = `${WINDOWS_WORKSPACE}\\Restore-WindowsRunnerDns.ps1`;
 const BINARY_UPLOAD_CHUNK_CHARS = 524288;
 const DRY_RUN = process.env.WINDOWS_AJAX_DIRECT_DRY_RUN === '1';
+let runnerAcquired = false;
 
 const currentFilePath = fileURLToPath(import.meta.url);
 const scriptDir = dirname(currentFilePath);
@@ -154,6 +162,8 @@ Options:
   --reddit-navigation-mode <mode>
                               off | diagnostic | gate (default: ${DEFAULT_REDDIT_NAVIGATION_MODE})
   --skip-reset                Do not uninstall the existing OpenPath Windows client before enrollment
+  --keep-runner-paused        Leave the GitHub runner services stopped at the end: the caller cleans
+                              the VM and restarts them
   --confirm-production        Required when --environment production
   --skip-when-canary-token-absent
                               If CP_CLIENT_CANARY_ADMIN_TOKEN is absent, exit 0 with a skip marker
@@ -188,6 +198,7 @@ function parseArgs(argv) {
     redditNavigationTimeoutMs:
       process.env.WINDOWS_AJAX_REDDIT_NAVIGATION_TIMEOUT_MS ?? DEFAULT_REDDIT_NAVIGATION_TIMEOUT_MS,
     skipReset: false,
+    keepRunnerPaused: false,
     confirmProduction: false,
     skipWhenCanaryTokenAbsent: process.env.CP_CANARY_SKIP_WHEN_TOKEN_ABSENT === '1',
   };
@@ -227,6 +238,8 @@ function parseArgs(argv) {
       options.redditNavigationMode = next();
     } else if (arg === '--skip-reset') {
       options.skipReset = true;
+    } else if (arg === '--keep-runner-paused') {
+      options.keepRunnerPaused = true;
     } else if (arg === '--confirm-production') {
       options.confirmProduction = true;
     } else if (arg === '--skip-when-canary-token-absent') {
@@ -1038,93 +1051,27 @@ node --version
   runGuestPowerShell(options, script, { timeoutSeconds: 120 });
 }
 
-function assertWindowsRunnerExecutionIdle(options, context) {
-  const script = `
-$ErrorActionPreference = 'Stop'
-$context = ${psSingleQuote(context)}
-$blockers = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
-  $cmd = [string]$_.CommandLine
-  $name = [string]$_.Name
-  (-not [string]::IsNullOrWhiteSpace($cmd)) -and
-    ($name -notin @('Runner.Listener.exe', 'RunnerService.exe')) -and
-    ($cmd -notlike '*openpath-ajax-direct*') -and
-    (($cmd -match '\\\\_work\\\\') -or ($cmd -match 'actions-runner') -or ($cmd -match 'Runner\\.Worker'))
-} | Select-Object -First 8 -Property Name, ProcessId, @{Name='Reason'; Expression={
-  $cmd = [string]$_.CommandLine
-  if ($cmd -match '\\\\_work\\\\') { 'runner-workspace' }
-  elseif ($cmd -match 'Runner\\.Worker') { 'runner-worker' }
-  else { 'actions-runner' }
-}})
-if ($blockers.Count -gt 0) {
-  $summary = ($blockers | ForEach-Object { "$($_.Reason):$($_.Name):$($_.ProcessId)" }) -join ', '
-  throw "Windows runner is busy during \${context}: $summary"
-}
-Write-Host "Windows runner execution idle: $context"
-`;
-  runGuestPowerShell(options, script, { timeoutSeconds: 120 });
-}
-
 function pauseWindowsRunnerServices(options) {
-  assertWindowsRunnerExecutionIdle(options, 'pre-direct-diagnostic');
-
-  const script = `
-$ErrorActionPreference = 'Stop'
-$workspace = ${psSingleQuote(WINDOWS_WORKSPACE)}
-New-Item -ItemType Directory -Force -Path $workspace | Out-Null
-$statePath = ${psSingleQuote(WINDOWS_RUNNER_SERVICE_STATE_ON_WINDOWS)}
-$services = @(Get-CimInstance Win32_Service -ErrorAction SilentlyContinue | Where-Object {
-  ($_.Name -like 'actions.runner.*') -or
-    ([string]$_.PathName -match 'RunnerService\\.exe') -or
-    ([string]$_.PathName -match 'actions-runner')
-} | Sort-Object Name)
-$serviceState = @($services | Select-Object Name, State, StartMode)
-$serviceState | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $statePath -Encoding UTF8
-foreach ($service in @($services)) {
-  if ($service.State -eq 'Running') {
-    Stop-Service -Name $service.Name -Force -ErrorAction Stop
+  const runGuest = (windowSeconds) =>
+    runGuestPowerShell(
+      options,
+      buildAcquireWindowsRunnerScript({
+        statePath: WINDOWS_RUNNER_SERVICE_STATE_ON_WINDOWS,
+        windowSeconds,
+      }),
+      { timeoutSeconds: windowSeconds + 180 }
+    );
+  if (DRY_RUN) {
+    runGuest(0);
+    return;
   }
-}
-$deadline = (Get-Date).AddSeconds(60)
-while ((Get-Date) -lt $deadline) {
-  $running = @(Get-Service -Name @($services.Name) -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Running' })
-  if ($running.Count -eq 0) { break }
-  Start-Sleep -Seconds 1
-}
-$stillRunning = @(Get-Service -Name @($services.Name) -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Running' })
-if ($stillRunning.Count -gt 0) {
-  throw "Timed out pausing GitHub runner services: $(@($stillRunning.Name) -join ', ')"
-}
-Write-Host "Paused GitHub runner services for direct Windows diagnostic: $(@($serviceState.Name) -join ', ')"
-`;
-  runGuestPowerShell(options, script, { timeoutSeconds: 180 });
-  assertWindowsRunnerExecutionIdle(options, 'after-pausing-runner-services');
+  acquireWindowsRunner({ runGuest, waitMinutes: resolveWindowsRunnerWaitMinutes() });
 }
 
 function resumeWindowsRunnerServices(options) {
-  const script = `
-$ErrorActionPreference = 'Continue'
-$statePath = ${psSingleQuote(WINDOWS_RUNNER_SERVICE_STATE_ON_WINDOWS)}
-$serviceState = @()
-if (Test-Path -LiteralPath $statePath) {
-  $raw = Get-Content -LiteralPath $statePath -Raw
-  if (-not [string]::IsNullOrWhiteSpace($raw)) {
-    $serviceState = @($raw | ConvertFrom-Json)
-  }
-}
-if ($serviceState.Count -eq 0) {
-  $serviceState = @(Get-CimInstance Win32_Service -ErrorAction SilentlyContinue | Where-Object {
-    ($_.Name -like 'actions.runner.*') -or
-      ([string]$_.PathName -match 'RunnerService\\.exe') -or
-      ([string]$_.PathName -match 'actions-runner')
-  } | Select-Object Name, State, StartMode)
-}
-foreach ($service in @($serviceState)) {
-  if ([string]$service.StartMode -eq 'Disabled') { continue }
-  Start-Service -Name $service.Name -ErrorAction SilentlyContinue
-}
-Remove-Item -LiteralPath $statePath -Force -ErrorAction SilentlyContinue
-Write-Host "Resumed GitHub runner services after direct Windows diagnostic: $(@($serviceState.Name) -join ', ')"
-`;
+  const script = buildReleaseWindowsRunnerScript({
+    statePath: WINDOWS_RUNNER_SERVICE_STATE_ON_WINDOWS,
+  });
   runGuestPowerShell(options, script, { timeoutSeconds: 180 });
 }
 
@@ -1415,11 +1362,10 @@ async function main() {
   const localFirefoxExtension = await buildLocalFirefoxExtension(options, artifactDir);
   const seleniumNodeModulesBundle = buildSeleniumNodeModulesBundle(options, artifactDir);
 
-  let runnerServicesPaused = false;
   try {
     verifyWindowsPreflight(options);
     pauseWindowsRunnerServices(options);
-    runnerServicesPaused = true;
+    runnerAcquired = true;
 
     const summary = provisionCanary({ options, baseUrl, artifactDir, billingContext, env });
     summary.apiUrl = summary.apiUrl || baseUrl;
@@ -1527,7 +1473,7 @@ async function main() {
 
     console.log(`direct Windows AJAX diagnostic complete: ${artifactDir}`);
   } finally {
-    if (runnerServicesPaused) {
+    if (runnerAcquired && !options.keepRunnerPaused) {
       try {
         resumeWindowsRunnerServices(options);
       } catch (resumeError) {
@@ -1542,5 +1488,5 @@ try {
   await main();
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
-  process.exit(1);
+  process.exit(runnerAcquired ? 1 : WINDOWS_RUNNER_NOT_ACQUIRED_EXIT_CODE);
 }

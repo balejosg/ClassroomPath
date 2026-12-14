@@ -76,6 +76,11 @@ function createHarness(overrides: Partial<Record<string, string>> = {}) {
       return overrides.candidateOpenpath ?? OPENPATH_SHA;
     }
     if (line === 'git rev-parse origin/main') return overrides.originMain ?? CLASSROOM_SHA;
+    if (command === 'git' && args[0] === 'merge-base' && args[1] === '--is-ancestor') {
+      const isAncestor = args[2] === args[3] || args[2] === overrides.originMainAncestor;
+      if (!isAncestor) throw Object.assign(new Error('exit 1'), { status: 1 });
+      return '';
+    }
     if (command === 'node' && args[0] === 'scripts/prepromotion-fleet-soak.mjs') {
       if (overrides.fleetSoakBlocked) {
         throw Object.assign(new Error('exit 10'), { stdout: overrides.fleetSoakBlocked });
@@ -462,6 +467,28 @@ test('explicit RC preflight blocks non-canonical operator tooling without changi
     false,
     'non-canonical operator tooling must not replace the explicit RC candidate identity'
   );
+});
+
+test('release preflight accepts operator tooling that origin/main already contains', async () => {
+  const harness = createHarness({
+    originMain: '2222222222222222222222222222222222222222',
+    originMainAncestor: CLASSROOM_SHA,
+  });
+
+  const result = await runReleasePreflight({
+    status: healthyStatus,
+    nextTag: 'v1.2.3',
+    env: {
+      STAGING_HOST: 'staging.internal',
+      DEPLOY_HOST: 'prod.internal',
+      PROXMOX_HOST: 'proxmox.internal',
+    },
+    runCommand: harness.runCommand,
+    projectRootOverride: NO_ENV_LOCAL_PROJECT_ROOT,
+  });
+
+  assert.equal(result.checks.headAtCandidate.ok, true);
+  assert.equal(result.ok, true);
 });
 
 test('package.json exposes release:preflight script', () => {

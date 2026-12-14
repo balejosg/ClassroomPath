@@ -250,7 +250,7 @@ describe('release promotion orchestration', () => {
     );
     assert.match(canonicalTooling, /git fetch --prune origin main/u);
     assert.match(canonicalTooling, /git rev-parse HEAD/u);
-    assert.match(canonicalTooling, /git rev-parse origin\/main/u);
+    assert.match(canonicalTooling, /git merge-base --is-ancestor/u);
     assert.match(canonicalTooling, /operator tooling is not canonical origin\/main/u);
     assert.match(command, /STAGING_CLASSROOMPATH_SHA/u);
     assert.doesNotMatch(command, /STAGING_CLASSROOMPATH_SHA.*git rev-parse HEAD/u);

@@ -341,6 +341,11 @@ describe('prepromotion runner rehearsal', () => {
     assert.match(cleanupScript, /C:\\OpenPath\\Uninstall-OpenPath\.ps1/u);
     assert.match(cleanupScript, /Set-DnsClientServerAddress/u);
     assert.match(cleanupScript, /127\.0\.0\.1/u);
+    assert.ok(
+      cleanupScript.lastIndexOf('Start-Service') > cleanupScript.indexOf('$cleanupFailures.Count'),
+      'GitHub runner services must restart only after the VM is clean'
+    );
+    assert.ok(calls[0].args.includes('--keep-runner-paused'));
   });
 
   test('still uninstalls OpenPath and restores DNS when the canary fails', () => {
@@ -382,6 +387,32 @@ describe('prepromotion runner rehearsal', () => {
       ),
       'cleanup must run after a failed canary'
     );
+  });
+
+  test('leaves the VM alone when the canary never acquired it', () => {
+    const calls: string[] = [];
+
+    assert.throws(
+      () =>
+        runAndPersistWindowsPrepromotionEvidence({
+          artifactDir: createTempDir('classroompath-prepromotion-not-acquired-'),
+          openpathRoot: '',
+          targetSha: 'abc123',
+          stagingVerification: { STAGING_VERIFIED_APP_SHA: 'abc123' },
+          env: {
+            WINDOWS_RUNNER_VMID: 'test-vmid',
+            WINDOWS_RUNNER_PROXMOX_HOST: 'proxmox.test',
+          },
+          cwd: projectRoot,
+          spawnCommand(command) {
+            calls.push(command);
+            return { status: 75 };
+          },
+        }),
+      /did not get the Windows runner VM/u
+    );
+
+    assert.deepEqual(calls, ['npm'], 'another job may be using the VM');
   });
 
   test('fails clearly when Windows cleanup cannot uninstall OpenPath or restore DNS', () => {

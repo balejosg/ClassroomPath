@@ -17,6 +17,11 @@ import {
   isPlaceholderHost,
   resolveWindowsRunnerTarget,
 } from './windows-runner-target.mjs';
+import {
+  buildReleaseWindowsRunnerScript,
+  WINDOWS_RUNNER_NOT_ACQUIRED_EXIT_CODE,
+  WINDOWS_RUNNER_SERVICE_STATE_ON_WINDOWS,
+} from './windows-runner-lease.mjs';
 
 const CANARY_ARTIFACT_NAME = 'production-windows-ajax-auto-allow-canary.json';
 const DEFAULT_OPENPATH_ROOT = '../OpenPath';
@@ -492,6 +497,8 @@ write_staging_verification_state "$state_file"
 /**
  * PowerShell payload executed inside the Windows VM after the canary, on success or failure.
  * Reuses the repository DNS restore helper so the runner does not keep OpenPath's loopback DNS.
+ * The canary leaves the GitHub runner services stopped; they restart only after the cleanup, so
+ * no queued job runs on a VM that is still being cleaned.
  */
 /**
  * @param {{ dnsRestoreScriptPath?: string }} [options]
@@ -500,7 +507,11 @@ export function buildWindowsPrepromotionCleanupScript({
   dnsRestoreScriptPath = DEFAULT_DNS_RESTORE_SCRIPT_PATH,
 } = {}) {
   const dnsRestoreScript = readFileSync(dnsRestoreScriptPath, 'utf8').trim();
+  const releaseRunnerScript = buildReleaseWindowsRunnerScript({
+    statePath: WINDOWS_RUNNER_SERVICE_STATE_ON_WINDOWS,
+  }).trim();
   return `
+try {
 $ErrorActionPreference = 'Stop'
 $cleanupFailures = New-Object System.Collections.Generic.List[string]
 $uninstallPath = 'C:\\OpenPath\\Uninstall-OpenPath.ps1'
@@ -541,6 +552,9 @@ if ($cleanupFailures.Count -gt 0) {
 }
 
 Write-Host 'windows-prepromotion-cleanup complete: OpenPath uninstalled and DNS restored'
+} finally {
+${releaseRunnerScript}
+}
 `.trim();
 }
 
@@ -719,6 +733,14 @@ function resolveExistingWindowsPrepromotionEvidence({
   };
 }
 
+class WindowsRunnerNotAcquiredError extends Error {
+  constructor() {
+    super(
+      'Windows AJAX direct canary did not get the Windows runner VM; another job may be using it, so it was left untouched.'
+    );
+  }
+}
+
 export function runAndPersistWindowsPrepromotionEvidence(options = {}) {
   const { env = process.env, cwd = process.cwd(), spawnCommand = spawnSync } = options;
   const existing = resolveExistingWindowsPrepromotionEvidence({
@@ -745,7 +767,9 @@ export function runAndPersistWindowsPrepromotionEvidence(options = {}) {
     throw error;
   } finally {
     try {
-      runWindowsPrepromotionCleanup({ env, cwd, spawnCommand });
+      if (!(primaryError instanceof WindowsRunnerNotAcquiredError)) {
+        runWindowsPrepromotionCleanup({ env, cwd, spawnCommand });
+      }
     } catch (cleanupError) {
       const cleanupMessage =
         cleanupError instanceof Error ? cleanupError.message : String(cleanupError);
@@ -772,11 +796,14 @@ function runAndPersistWindowsPrepromotionEvidenceUnchecked({
 } = {}) {
   const resolvedArtifactDir =
     artifactDir ?? mkdtempSync(resolve(tmpdir(), 'classroompath-prepromotion-windows-'));
-  const command = buildWindowsPrepromotionCommand({
-    artifactDir: resolvedArtifactDir,
-    openpathRoot,
-  });
+  const command = [
+    ...buildWindowsPrepromotionCommand({ artifactDir: resolvedArtifactDir, openpathRoot }),
+    '--keep-runner-paused',
+  ];
   const runResult = spawnCommand(command[0], command.slice(1), { cwd, env, stdio: 'inherit' });
+  if (runResult.status === WINDOWS_RUNNER_NOT_ACQUIRED_EXIT_CODE) {
+    throw new WindowsRunnerNotAcquiredError();
+  }
   if (runResult.status !== 0) {
     throw new Error(`Windows AJAX direct canary failed with exit code ${runResult.status ?? 1}`);
   }
