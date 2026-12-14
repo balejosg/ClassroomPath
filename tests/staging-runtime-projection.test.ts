@@ -677,3 +677,97 @@ if resolve_pulled_digest ghcr.io/example/gateway:tag >/dev/null; then exit 0; el
     rmSync(resolve(functionPath, '..'), { recursive: true, force: true });
   }
 });
+
+// Disk cleanup runs after the preflight pull and `docker system prune -af`
+// deletes every image without a container, so preparation has to fetch each
+// image it resolves. The fake Docker below starts right after that cleanup.
+test('staging preparation survives a disk cleanup that removed the preflighted images', () => {
+  const tempDir = mkdtempSync(join(tmpdir(), 'classroompath-staging-pruned-'));
+  const functionPath = join(tempDir, 'fn.sh');
+  const source = readFileSync(stagingRemoteScript, 'utf8');
+  writeFileSync(
+    functionPath,
+    ['resolve_pulled_digest', 'deploy_with_release_candidates']
+      .map((name) => extractShellFunction(source, name))
+      .join('\n\n'),
+    'utf8'
+  );
+  try {
+    const result = spawnSync(
+      'bash',
+      [
+        '-c',
+        String.raw`set -u
+source "$1"
+digest="$2"
+PULLED=" "
+for name in GATEWAY MIGRATIONS SPA VERIFIER; do
+  printf -v "CLASSROOMPATH_$name""_IMAGE" '%s' "$name@sha256:$digest"
+done
+OPENPATH_API_IMAGE="API@sha256:$digest"
+OPENPATH_FIREFOX_ASSETS_IMAGE="ASSETS@sha256:$digest"
+RELEASE_ID=r STAGING_RELEASE_RUN_ID=1 OPENPATH_SHA=s OPENPATH_CONTRACT_SHA256=c
+STAGING_RELEASE_SHA=s OPENPATH_VERSION=1 STAGING_USE_RELEASE_CANDIDATE=1
+OPENPATH_LINUX_AGENT_VERSION=1 OPENPATH_LINUX_AGENT_APT_SUITE=stable
+log_info() { :; }
+log_error() { printf '[ERROR] %s\n' "$*"; }
+ensure_staging_release_candidate_runtime_env() { return 0; }
+login_staging_registry() { return 0; }
+activate_openpath_firefox_assets_generation() { return 0; }
+prepare_openpath_firefox_assets_from_image() { docker pull "$1"; }
+write_release_state() { return 0; }
+docker() {
+  case "$1 $2" in
+    'compose pull')
+      PULLED+="$CLASSROOMPATH_GATEWAY_IMAGE $OPENPATH_API_IMAGE $CLASSROOMPATH_SPA_IMAGE " ;;
+    'pull '*) PULLED+="$2 " ;;
+    'image inspect') [[ "$PULLED" == *" $3 "* ]] && printf '%s\n' "$3" ;;
+  esac
+}
+deploy_with_release_candidates || exit 1
+[ "$RESOLVED_VERIFIER_IMAGE" = "$CLASSROOMPATH_VERIFIER_IMAGE" ]
+`,
+        'staging-pruned',
+        functionPath,
+        digest,
+      ],
+      { cwd: projectRoot, encoding: 'utf8' }
+    );
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('an unresolved release image is reported even when the digest is captured', () => {
+  const tempDir = mkdtempSync(join(tmpdir(), 'classroompath-staging-digest-error-'));
+  const functionPath = join(tempDir, 'fn.sh');
+  writeFileSync(
+    functionPath,
+    extractShellFunction(readFileSync(stagingRemoteScript, 'utf8'), 'resolve_pulled_digest'),
+    'utf8'
+  );
+  try {
+    const result = spawnSync(
+      'bash',
+      [
+        '-c',
+        String.raw`set -u
+source "$1"
+log_error() { printf '[ERROR] %s\n' "$*"; }
+docker() { return 1; }
+captured="$(resolve_pulled_digest ghcr.io/example/verifier:tag)"
+`,
+        'staging-digest-error',
+        functionPath,
+      ],
+      { cwd: projectRoot, encoding: 'utf8' }
+    );
+    assert.match(
+      result.stderr,
+      /did not resolve to an immutable digest: ghcr\.io\/example\/verifier:tag/u
+    );
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+});

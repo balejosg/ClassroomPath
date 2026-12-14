@@ -257,7 +257,7 @@ resolve_pulled_digest() {
   local repo_digest=""
   repo_digest="$(docker image inspect "$image_ref" --format '{{index .RepoDigests 0}}' 2>/dev/null || true)"
   if [[ ! "$repo_digest" =~ @sha256:[0-9a-f]{64}$ ]]; then
-    log_error "Pulled image did not resolve to an immutable digest: $image_ref"
+    log_error "Pulled image did not resolve to an immutable digest: $image_ref" >&2
     return 1
   fi
 
@@ -343,6 +343,8 @@ deploy_with_release_candidates() {
 
   log_info "Pulling release candidate images for ${STAGING_RELEASE_SHA:-origin-main}..."
   docker compose pull gateway api windows-offline-installer-provision spa || return 1
+  # The disk cleanup may have pruned the verifier since its preflight pull.
+  docker pull "$CLASSROOMPATH_VERIFIER_IMAGE" || return 1
 
   IMAGE_SOURCE="release-candidate"
   RESOLVED_GATEWAY_IMAGE="$(resolve_pulled_digest "$CLASSROOMPATH_GATEWAY_IMAGE")" || return 1
