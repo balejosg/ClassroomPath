@@ -137,6 +137,45 @@ describe('preflightGhcrImagesOnStaging', () => {
     assert.match(calls[1]?.at(-1) ?? '', /docker login ghcr\.io -u 'balejosg'/);
     assert.match(calls[1]?.at(-1) ?? '', /--password-stdin/);
   });
+
+  it('rejects at startup without running ssh when STAGING_HOST is missing', async () => {
+    const calls: string[][] = [];
+
+    await assert.rejects(
+      () =>
+        preflightGhcrImagesOnStaging(['ghcr.io/balejosg/image@sha256:1'], {
+          env: {
+            STAGING_SSH_KEY: '/tmp/staging.key',
+          },
+          execFile: async (command, args) => {
+            calls.push([command, ...args]);
+            return { stdout: '', stderr: '' };
+          },
+        }),
+      /STAGING_HOST is required for staging GHCR preflight/u
+    );
+    assert.equal(calls.length, 0);
+  });
+
+  it('rejects at startup without running ssh when STAGING_HOST is a placeholder', async () => {
+    const calls: string[][] = [];
+
+    await assert.rejects(
+      () =>
+        preflightGhcrImagesOnStaging(['ghcr.io/balejosg/image@sha256:1'], {
+          env: {
+            STAGING_SSH_KEY: '/tmp/staging.key',
+            STAGING_HOST: 'staging-host.example.invalid',
+          },
+          execFile: async (command, args) => {
+            calls.push([command, ...args]);
+            return { stdout: '', stderr: '' };
+          },
+        }),
+      /STAGING_HOST resolved to placeholder host 'staging-host\.example\.invalid'/u
+    );
+    assert.equal(calls.length, 0);
+  });
 });
 
 describe('ghcr-preflight CLI', () => {

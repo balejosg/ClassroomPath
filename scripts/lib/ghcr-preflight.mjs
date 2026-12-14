@@ -9,8 +9,9 @@ import { execFile as nodeExecFile, spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { promisify } from 'node:util';
 
+import { assertRealOperatorHost, readEnvLocalEntries } from './env-local.mjs';
+
 const execFileAsync = promisify(nodeExecFile);
-const DEFAULT_STAGING_HOST = 'staging-host.example.invalid';
 const DEFAULT_STAGING_USER = 'deploy';
 const DEFAULT_STAGING_PORT = '22';
 const DEFAULT_STAGING_STRICT_HOSTKEY = 'accept-new';
@@ -160,23 +161,10 @@ export async function preflightGhcrImagesOnStaging(images, dependencies = {}) {
 }
 
 export function loadEnvFile(path, env = process.env) {
-  let text = '';
-
-  try {
-    text = readFileSync(path, 'utf8');
-  } catch (error) {
-    if (error?.code === 'ENOENT') {
-      return;
+  for (const [key, value] of Object.entries(readEnvLocalEntries(path))) {
+    if (!Object.prototype.hasOwnProperty.call(env, key)) {
+      env[key] = value;
     }
-    throw error;
-  }
-
-  for (const line of text.split(/\r?\n/)) {
-    const parsed = parseEnvLine(line);
-    if (!parsed || Object.prototype.hasOwnProperty.call(env, parsed.key)) {
-      continue;
-    }
-    env[parsed.key] = parsed.value;
   }
 }
 
@@ -187,7 +175,13 @@ function buildStagingSshArgs(env) {
     throw new Error('STAGING_SSH_KEY is required for staging GHCR preflight');
   }
 
-  const host = String(env.STAGING_HOST ?? DEFAULT_STAGING_HOST).trim() || DEFAULT_STAGING_HOST;
+  const host = assertRealOperatorHost(env.STAGING_HOST, {
+    source: 'STAGING_HOST',
+    missingMessage:
+      'STAGING_HOST is required for staging GHCR preflight. Set STAGING_HOST in .env.local or the environment.',
+    placeholderMessage: (value) =>
+      `STAGING_HOST resolved to placeholder host '${value}' for staging GHCR preflight. Set a real STAGING_HOST in .env.local or the environment.`,
+  });
   const user = String(env.STAGING_USER ?? DEFAULT_STAGING_USER).trim() || DEFAULT_STAGING_USER;
   const port = String(env.STAGING_PORT ?? DEFAULT_STAGING_PORT).trim() || DEFAULT_STAGING_PORT;
   const strictHostKey =

@@ -1,9 +1,19 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 
 import { evaluateOperatorConfig, OPERATOR_CONFIG_VARS } from '../scripts/check-operator-config.mjs';
+import {
+  PLACEHOLDER_HOSTS,
+  assertRealOperatorHost,
+  isPlaceholderConfigValue,
+  isPlaceholderHost,
+  parseEnvText,
+  readEnvFileIfPresent,
+  readEnvLocalEntries,
+} from '../scripts/lib/env-local.mjs';
 
 // Mirrors the real operator vars needed for a full production promotion (staging + production +
 // windows pre-promotion evidence), so tests can start from a known-complete baseline and remove
@@ -93,4 +103,152 @@ test('package.json exposes verify:operator-config script', () => {
     packageJson.scripts['verify:operator-config'],
     'node scripts/check-operator-config.mjs'
   );
+});
+
+test('parseEnvText ignores comments/blank lines, preserves embedded equals, and strips only paired quotes', () => {
+  const parsed = parseEnvText(
+    [
+      '# operator overrides',
+      '',
+      'STAGING_HOST="staging.internal"',
+      "SINGLE_QUOTED='value'",
+      'BASE64_VALUE=YWJjZA==',
+      'URL_WITH_QUERY=https://example.test/path?x=1&y=2',
+      "UNPAIRED_LEADING='foo",
+      'UNPAIRED_TRAILING=foo"',
+      `MISMATCHED='foo"`,
+      '  SPACED_KEY  =  spaced value  ',
+      'EMPTY_VALUE=',
+      'NO_EQUALS_LINE',
+      '',
+    ].join('\n')
+  );
+
+  assert.deepEqual(parsed, {
+    STAGING_HOST: 'staging.internal',
+    SINGLE_QUOTED: 'value',
+    BASE64_VALUE: 'YWJjZA==',
+    URL_WITH_QUERY: 'https://example.test/path?x=1&y=2',
+    UNPAIRED_LEADING: "'foo",
+    UNPAIRED_TRAILING: 'foo"',
+    MISMATCHED: `'foo"`,
+    SPACED_KEY: 'spaced value',
+    EMPTY_VALUE: '',
+  });
+});
+
+test('readEnvLocalEntries returns {} for a missing file and parses an existing .env.local', () => {
+  const tempDir = mkdtempSync(join(tmpdir(), 'classroompath-env-local-'));
+  const missingPath = join(tempDir, 'missing.env');
+  const envPath = join(tempDir, '.env.local');
+  writeFileSync(envPath, 'STAGING_HOST="staging.internal"\nTOKEN=a=b=c\n', 'utf8');
+
+  assert.deepEqual(readEnvLocalEntries(missingPath), {});
+  assert.deepEqual(readEnvLocalEntries(envPath), {
+    STAGING_HOST: 'staging.internal',
+    TOKEN: 'a=b=c',
+  });
+});
+
+test('readEnvFileIfPresent fills only absent keys and preserves existing values, including empty ones', () => {
+  const tempDir = mkdtempSync(join(tmpdir(), 'classroompath-env-local-merge-'));
+  const envPath = join(tempDir, '.env.local');
+  writeFileSync(
+    envPath,
+    [
+      'STAGING_HOST=from-file',
+      'EMPTY_PRESENT=from-file',
+      'ADDED_KEY="from-file"',
+      'COMMENTED=#not-a-comment-strip',
+      '',
+    ].join('\n'),
+    'utf8'
+  );
+  const original = {
+    STAGING_HOST: 'from-env',
+    EMPTY_PRESENT: '',
+  };
+
+  const merged = readEnvFileIfPresent(original, envPath);
+
+  assert.equal(merged.STAGING_HOST, 'from-env');
+  assert.equal(merged.EMPTY_PRESENT, '');
+  assert.equal(merged.ADDED_KEY, 'from-file');
+  assert.equal(merged.COMMENTED, '#not-a-comment-strip');
+  assert.equal('ADDED_KEY' in original, false);
+  assert.equal(
+    readEnvFileIfPresent({ STAGING_HOST: '' }, join(tempDir, 'missing.env')).STAGING_HOST,
+    ''
+  );
+});
+
+test('isPlaceholderHost detects reserved .invalid hosts and accepts real hosts', () => {
+  for (const host of [
+    'staging-host.example.invalid',
+    'X.EXAMPLE.INVALID',
+    'foo.invalid',
+    'invalid',
+    '  foo.invalid  ',
+  ]) {
+    assert.equal(isPlaceholderHost(host), true, host);
+  }
+  for (const host of [
+    '192.0.2.10',
+    'staging.internal',
+    'prod.eu',
+    'staging.example.com',
+    'invalid.example.com',
+    '',
+  ]) {
+    assert.equal(isPlaceholderHost(host), false, host);
+  }
+});
+
+test('isPlaceholderConfigValue also flags .example values but accepts real hosts', () => {
+  for (const value of [
+    'staging-host.example.invalid',
+    'classroompath.example',
+    'foo.example',
+    'bar.invalid',
+    'X.EXAMPLE.INVALID',
+  ]) {
+    assert.equal(isPlaceholderConfigValue(value), true, value);
+  }
+  for (const value of [
+    'staging.internal',
+    'prod.eu',
+    '192.0.2.10',
+    'staging.example.com',
+    'notinvalid',
+    '',
+  ]) {
+    assert.equal(isPlaceholderConfigValue(value), false, value);
+  }
+});
+
+test('assertRealOperatorHost rejects empty and placeholder hosts and trims real hosts', () => {
+  assert.match(PLACEHOLDER_HOSTS.STAGING, /\.example\.invalid$/);
+  assert.throws(() => assertRealOperatorHost(''), /STAGING_HOST is required/u);
+  assert.throws(() => assertRealOperatorHost('   '), /STAGING_HOST is required/u);
+  assert.throws(
+    () => assertRealOperatorHost('staging-host.example.invalid'),
+    /STAGING_HOST resolved to placeholder host 'staging-host\.example\.invalid'/u
+  );
+  assert.throws(
+    () =>
+      assertRealOperatorHost('', {
+        source: 'DEPLOY_HOST',
+        missingMessage: 'DEPLOY_HOST custom missing',
+      }),
+    /DEPLOY_HOST custom missing/u
+  );
+  assert.throws(
+    () =>
+      assertRealOperatorHost('foo.invalid', {
+        source: 'DEPLOY_HOST',
+        placeholderMessage: (value) => `custom placeholder ${value}`,
+      }),
+    /custom placeholder foo\.invalid/u
+  );
+  assert.equal(assertRealOperatorHost('  staging.internal  '), 'staging.internal');
 });

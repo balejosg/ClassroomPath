@@ -15,7 +15,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 
-import { readEnvFileIfPresent } from './env-local.mjs';
+import { PLACEHOLDER_HOSTS, isPlaceholderHost, readEnvFileIfPresent } from './env-local.mjs';
 import {
   normalizeWorkflowRunHeadSha,
   normalizeWorkflowRunId,
@@ -356,21 +356,21 @@ export function detectOperationalTargetPlaceholders(env) {
   const windowsRunnerProxmoxHost = String(env.WINDOWS_RUNNER_PROXMOX_HOST ?? '').trim();
   const proxmoxHost = String(env.PROXMOX_HOST ?? '').trim();
   const proxmoxTarget =
-    proxmoxHost && !/(^|[.])example[.]invalid$/.test(proxmoxHost)
+    proxmoxHost && !isPlaceholderHost(proxmoxHost)
       ? ['PROXMOX_HOST', proxmoxHost]
       : proxmoxAlias
         ? ['PROXMOX_SSH_ALIAS', proxmoxAlias]
         : windowsRunnerProxmoxHost
           ? ['WINDOWS_RUNNER_PROXMOX_HOST', windowsRunnerProxmoxHost]
-          : ['PROXMOX_HOST', proxmoxHost || 'proxmox-host.example.invalid'];
+          : ['PROXMOX_HOST', proxmoxHost || PLACEHOLDER_HOSTS.PROXMOX];
 
   return [
-    ['STAGING_HOST', env.STAGING_HOST ?? 'staging-host.example.invalid'],
-    ['DEPLOY_HOST', env.DEPLOY_HOST ?? 'classroompath.example.invalid'],
+    ['STAGING_HOST', env.STAGING_HOST ?? PLACEHOLDER_HOSTS.STAGING],
+    ['DEPLOY_HOST', env.DEPLOY_HOST ?? PLACEHOLDER_HOSTS.DEPLOY],
     proxmoxTarget,
   ]
     .map(([name, value]) => ({ name, value: String(value ?? '').trim() }))
-    .filter(({ value }) => value && /(^|[.])example[.]invalid$/.test(value));
+    .filter(({ value }) => value && isPlaceholderHost(value));
 }
 
 /** @param {RunCommand} runCommand @param {string[]} args @param {NodeJS.ProcessEnv} env @returns {string} */
@@ -462,7 +462,7 @@ function resolveStagingAccess(env) {
     env.STAGING_SSH_KEY ||
     `${env.HOME}/.ssh/classroompath_staging`;
   return {
-    host: env.STAGING_HOST || 'staging-host.example.invalid',
+    host: env.STAGING_HOST || PLACEHOLDER_HOSTS.STAGING,
     user: env.STAGING_USER || 'deploy',
     port: env.STAGING_PORT || '22',
     key: expandTilde(key, env),
@@ -477,7 +477,7 @@ function resolveProductionAccess(env) {
     env.DEPLOY_SSH_KEY ||
     `${env.HOME}/.ssh/classroompath_deploy`;
   return {
-    host: env.DEPLOY_HOST || 'classroompath.example.invalid',
+    host: env.DEPLOY_HOST || PLACEHOLDER_HOSTS.DEPLOY,
     user: env.DEPLOY_USER || 'deploy',
     port: env.DEPLOY_PORT || '22',
     key: expandTilde(key, env),

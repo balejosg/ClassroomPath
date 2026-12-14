@@ -5,11 +5,13 @@
  * Usage: (library module, not invoked directly)
  * Env: GITHUB_TOKEN, GITHUB_REPOSITORY.
  */
+import { PLACEHOLDER_HOSTS } from './env-local.mjs';
+
 export const DEFAULT_WINDOWS_RUNNER_RECOVERY = Object.freeze({
   repo: 'balejosg/ClassroomPath',
   runnerName: process.env.CLASSROOMPATH_WINDOWS_RUNNER_NAME ?? '<runner-name>',
   vmid: process.env.WINDOWS_RUNNER_VMID ?? '<vmid>',
-  proxmoxHost: 'proxmox-host.example.invalid',
+  proxmoxHost: PLACEHOLDER_HOSTS.PROXMOX,
 });
 
 export const KNOWN_WINDOWS_RUNNER_WORKFLOWS = Object.freeze([

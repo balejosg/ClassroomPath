@@ -8,10 +8,12 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import { PLACEHOLDER_HOSTS, readEnvLocalEntries } from './env-local.mjs';
+
 export const WINDOWS_WORKSPACE = 'C:\\Windows\\Temp\\openpath-ajax-direct';
 export const OPENPATH_ROOT_ON_WINDOWS = 'C:\\OpenPath';
 const DEFAULT_WINDOWS_RUNNER_VMID = '<vmid>';
-const DEFAULT_PROXMOX_HOST = 'proxmox-host.example.invalid';
+const DEFAULT_PROXMOX_HOST = PLACEHOLDER_HOSTS.PROXMOX;
 
 export const WINDOWS_OPENPATH_OVERLAYS = [
   {
@@ -286,30 +288,7 @@ export function validateRunnerDiagnosticPlan(plan) {
 }
 
 export function loadRunnerDiagnosticEnvLocal(projectRoot, fileName = '.env.local') {
-  const envPath = resolve(projectRoot, fileName);
-  if (!existsSync(envPath)) {
-    return {};
-  }
-
-  const env = {};
-  for (const rawLine of readFileSync(envPath, 'utf8').split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('#') || !line.includes('=')) {
-      continue;
-    }
-
-    const [key, ...valueParts] = line.split('=');
-    let value = valueParts.join('=').trim();
-    if (
-      (value.startsWith('"') && value.endsWith('"')) ||
-      (value.startsWith("'") && value.endsWith("'"))
-    ) {
-      value = value.slice(1, -1);
-    }
-    env[key.trim()] = value;
-  }
-
-  return env;
+  return readEnvLocalEntries(resolve(projectRoot, fileName));
 }
 
 export function readRunnerDiagnosticKeyValueFile(path) {

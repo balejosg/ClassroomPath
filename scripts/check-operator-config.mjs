@@ -23,14 +23,10 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { isDirectExecution } from './lib/github-actions.mjs';
-import { readEnvFileIfPresent } from './lib/env-local.mjs';
+import { isPlaceholderConfigValue, readEnvFileIfPresent } from './lib/env-local.mjs';
 
 const currentFilePath = fileURLToPath(import.meta.url);
 const projectRoot = resolve(dirname(currentFilePath), '..');
-
-// Placeholder values used across .env.local.example / config/*.example.json: hostnames ending in
-// `.example` or `.example.invalid`, or any value ending in `.invalid`.
-const PLACEHOLDER_VALUE_PATTERN = /(\.example(\.invalid)?$)|(\.invalid$)/i;
 
 /**
  * Declared table of every operator var the promotion path reads. `required: false` entries are
@@ -169,7 +165,7 @@ function isMissing(value) {
 }
 
 function isPlaceholder(value) {
-  return PLACEHOLDER_VALUE_PATTERN.test(value.trim());
+  return isPlaceholderConfigValue(value);
 }
 
 /**

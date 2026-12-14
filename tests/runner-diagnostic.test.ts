@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { describe, test } from 'node:test';
@@ -18,6 +18,7 @@ import {
   formatRunTimingMarkdown,
   summarizeRunTiming,
 } from '../scripts/lib/github-actions-run-timing.mjs';
+import { loadRunnerDiagnosticEnvLocal } from '../scripts/lib/runner-diagnostic-execution.mjs';
 import {
   classifyReleaseWaitBlocker,
   formatReleaseWaitBlocker,
@@ -62,6 +63,9 @@ function runDirectDiagnostic(args: string[]) {
       ...process.env,
       WINDOWS_AJAX_DIRECT_DRY_RUN: '1',
       WINDOWS_RUNNER_VMID: '<vmid>',
+      // Keep the dry-run plan independent of a real operator .env.local.
+      PROXMOX_SSH_ALIAS: '',
+      WINDOWS_RUNNER_PROXMOX_HOST: '',
     },
   });
 }
@@ -1163,6 +1167,33 @@ describe('runner diagnostic wrapper', () => {
     assert.match(script, /waitForRemoteRuleObservation/);
     assert.match(script, /postSuccessObservation/);
     assert.match(script, /waitForLocalWhitelistObservation\(expectedHosts, remaining/);
+  });
+
+  test('loadRunnerDiagnosticEnvLocal reads .env.local through the shared env-local parser', () => {
+    const tempDir = mkdtempSync(resolve(tmpdir(), 'runner-diagnostic-env-local-'));
+    try {
+      writeFileSync(
+        resolve(tempDir, '.env.local'),
+        [
+          '# operator overrides',
+          '',
+          'STAGING_HOST="staging.internal"',
+          'URL=https://classroompath.internal/path?x=1',
+          "UNPAIRED='kept",
+          '',
+        ].join('\n'),
+        'utf8'
+      );
+
+      assert.deepEqual(loadRunnerDiagnosticEnvLocal(tempDir), {
+        STAGING_HOST: 'staging.internal',
+        URL: 'https://classroompath.internal/path?x=1',
+        UNPAIRED: "'kept",
+      });
+      assert.deepEqual(loadRunnerDiagnosticEnvLocal(tempDir, 'missing.env'), {});
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
   });
 
   test('direct Windows AJAX diagnostic loads .env.local before resolving env vars for proxmoxHost and vmid', () => {

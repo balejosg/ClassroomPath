@@ -7,7 +7,11 @@
  * Env: WINDOWS_RUNNER_PROXMOX_HOST, PROXMOX_SSH_ALIAS (fallback), WINDOWS_RUNNER_VMID.
  */
 
-export const DEFAULT_WINDOWS_RUNNER_PROXMOX_HOST = 'proxmox-host.example.invalid';
+import { PLACEHOLDER_HOSTS, isPlaceholderHost } from './env-local.mjs';
+
+export { isPlaceholderHost };
+
+export const DEFAULT_WINDOWS_RUNNER_PROXMOX_HOST = PLACEHOLDER_HOSTS.PROXMOX;
 
 function firstNonEmpty(...values) {
   for (const value of values) {
@@ -15,16 +19,6 @@ function firstNonEmpty(...values) {
     if (trimmed) return trimmed;
   }
   return '';
-}
-
-/**
- * True for the committed `.invalid` placeholder hosts (RFC 2606 reserved TLD).
- *
- * @param {unknown} host
- * @returns {boolean}
- */
-export function isPlaceholderHost(host) {
-  return /(^|\.)invalid$/iu.test(String(host ?? '').trim());
 }
 
 /**

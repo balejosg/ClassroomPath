@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
 
 import { getDeployTarget } from './deploy-targets.mjs';
+import { assertRealOperatorHost } from './lib/env-local.mjs';
 import {
   OPENPATH_ROOT_ON_WINDOWS,
   WINDOWS_WORKSPACE,
@@ -643,7 +644,7 @@ function redactProvisionOutputs(outputs) {
 function resolveRemoteAccess(environment, env) {
   if (environment === 'staging') {
     return {
-      host: env.STAGING_HOST ?? 'staging-host.example.invalid',
+      host: assertRealOperatorHost(env.STAGING_HOST, { source: 'STAGING_HOST' }),
       user: env.STAGING_USER ?? 'deploy',
       port: env.STAGING_PORT ?? '22',
       key: expandTilde(env.STAGING_SSH_KEY ?? ''),
@@ -652,7 +653,7 @@ function resolveRemoteAccess(environment, env) {
 
   const deployHost = env.DEPLOY_HOST ?? new URL(getDeployTarget('production').publicUrl).hostname;
   return {
-    host: deployHost,
+    host: assertRealOperatorHost(deployHost, { source: 'DEPLOY_HOST' }),
     user: env.DEPLOY_USER ?? 'deploy',
     port: env.DEPLOY_PORT ?? '22',
     key: expandTilde(env.DEPLOY_SSH_KEY ?? `${process.env.HOME}/.ssh/classroompath_deploy`),

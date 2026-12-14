@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { assertRealOperatorHost, isPlaceholderHost, readEnvLocalEntries } from './env-local.mjs';
 import {
   evaluateWindowsBootstrapCanaryEvidence,
   hasSuccessfulPrepromotionRehearsal,
@@ -17,7 +18,6 @@ import {
 import { parseReleaseStateText } from './release-state-contract.mjs';
 import {
   assertWindowsRunnerTargetReady,
-  isPlaceholderHost,
   resolveWindowsRunnerTarget,
 } from './windows-runner-target.mjs';
 import {
@@ -63,29 +63,7 @@ function isTrueFlag(value) {
 }
 
 export function readEnvLocalFile(path) {
-  if (!existsSync(path)) {
-    return {};
-  }
-
-  const env = {};
-  for (const rawLine of readFileSync(path, 'utf8').split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('#') || !line.includes('=')) {
-      continue;
-    }
-
-    const [key, ...valueParts] = line.split('=');
-    let value = valueParts.join('=').trim();
-    if (
-      (value.startsWith('"') && value.endsWith('"')) ||
-      (value.startsWith("'") && value.endsWith("'"))
-    ) {
-      value = value.slice(1, -1);
-    }
-    env[key.trim()] = value;
-  }
-
-  return env;
+  return readEnvLocalEntries(path);
 }
 
 export function buildPrepromotionProcessEnv({
@@ -182,18 +160,12 @@ export function isPlaceholderStagingHost(host) {
  * script must abort here instead of failing later inside `ssh` with getaddrinfo.
  */
 export function assertRealStagingHost(host, { source = 'STAGING_HOST' } = {}) {
-  const value = String(host ?? '').trim();
-  if (!value) {
-    throw new Error(
-      `${source} is required for runs that touch the staging host. Create config/deploy-targets.local.json or set CLASSROOMPATH_DEPLOY_TARGETS_FILE, and set STAGING_HOST in .env.local (or pass --staging-host).`
-    );
-  }
-  if (isPlaceholderStagingHost(value)) {
-    throw new Error(
-      `${source} resolved to placeholder host '${value}'. Create config/deploy-targets.local.json or set CLASSROOMPATH_DEPLOY_TARGETS_FILE, and set STAGING_HOST in .env.local (or pass --staging-host) before touching a real host.`
-    );
-  }
-  return value;
+  return assertRealOperatorHost(host, {
+    source,
+    missingMessage: `${source} is required for runs that touch the staging host. Create config/deploy-targets.local.json or set CLASSROOMPATH_DEPLOY_TARGETS_FILE, and set STAGING_HOST in .env.local (or pass --staging-host).`,
+    placeholderMessage: (value) =>
+      `${source} resolved to placeholder host '${value}'. Create config/deploy-targets.local.json or set CLASSROOMPATH_DEPLOY_TARGETS_FILE, and set STAGING_HOST in .env.local (or pass --staging-host) before touching a real host.`,
+  });
 }
 
 export function readStagingVerificationFromHost({
