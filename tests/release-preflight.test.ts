@@ -54,6 +54,8 @@ const healthyStatus = {
       STAGING_RELEASE_GATE_RESULT: 'success',
       STAGING_PREPROMOTION_REHEARSAL_RESULT: 'success',
       STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT: 'success',
+      STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA: CLASSROOM_SHA,
+      STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID: 'none',
     },
   },
   production: {
@@ -300,6 +302,7 @@ test('release preflight blocks dirty checkout, stale HEAD, missing evidence, and
   assert.ok(result.blockers.includes('checkout-not-clean'));
   assert.ok(result.blockers.includes('classroompath-head-not-origin-main'));
   assert.ok(result.blockers.includes('windows-prepromotion-evidence-missing'));
+  assert.equal(result.checks.windowsPrepromotionEvidence.ok, false);
   assert.ok(result.blockers.includes('next-tag-already-exists'));
 });
 
@@ -349,6 +352,7 @@ test('explicit RC preflight accepts a newer clean operator HEAD and keeps the RC
         STAGING_VERIFIED_RC_RUN_ID: '123456',
         STAGING_VERIFIED_OPENPATH_SHA: OPENPATH_SHA,
         STAGING_VERIFIED_OPENPATH_CONTRACT_SHA256: 'd'.repeat(64),
+        STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA: candidateA,
       },
     },
   };
@@ -433,6 +437,7 @@ test('explicit RC preflight blocks non-canonical operator tooling without changi
         STAGING_VERIFIED_RC_RUN_ID: '123456',
         STAGING_VERIFIED_OPENPATH_SHA: OPENPATH_SHA,
         STAGING_VERIFIED_OPENPATH_CONTRACT_SHA256: 'd'.repeat(64),
+        STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA: candidateA,
       },
     },
   };
@@ -489,6 +494,169 @@ test('release preflight accepts operator tooling that origin/main already contai
 
   assert.equal(result.checks.headAtCandidate.ok, true);
   assert.equal(result.ok, true);
+});
+
+function preflightStatusWithWindowsVerification(verification: Record<string, unknown>) {
+  return {
+    ...healthyStatus,
+    staging: {
+      ...healthyStatus.staging,
+      verification: {
+        ...healthyStatus.staging.verification,
+        ...verification,
+      },
+    },
+  };
+}
+
+async function runPreflightForStatus(
+  status: Record<string, unknown>,
+  env: Record<string, string> = {}
+) {
+  const harness = createHarness();
+  return runReleasePreflight({
+    status: status as typeof healthyStatus,
+    nextTag: 'v1.2.3',
+    env: {
+      STAGING_HOST: 'staging.internal',
+      DEPLOY_HOST: 'prod.internal',
+      PROXMOX_HOST: 'proxmox.internal',
+      ...env,
+    },
+    runCommand: harness.runCommand,
+    projectRootOverride: NO_ENV_LOCAL_PROJECT_ROOT,
+  });
+}
+
+test('release preflight rejects stale Windows canary APP_SHA even when rehearsal succeeded', async () => {
+  const result = await runPreflightForStatus(
+    preflightStatusWithWindowsVerification({
+      STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA: 'old-sha',
+      STAGING_PREPROMOTION_REHEARSAL_RESULT: 'success',
+    })
+  );
+
+  assert.equal(result.ok, false);
+  assert.equal(result.checks.windowsPrepromotionEvidence.ok, false);
+  assert.ok(result.blockers.includes('windows-prepromotion-evidence-missing'));
+  assert.match(
+    result.checks.windowsPrepromotionEvidence.message,
+    /STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA/
+  );
+});
+
+test('release preflight rejects missing or non-none Windows canary failure boundaries', async () => {
+  for (const value of ['', 'firefox-extension-ready']) {
+    const result = await runPreflightForStatus(
+      preflightStatusWithWindowsVerification({
+        STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID: value,
+      })
+    );
+    assert.equal(result.ok, false);
+    assert.equal(result.checks.windowsPrepromotionEvidence.ok, false);
+    assert.match(
+      result.checks.windowsPrepromotionEvidence.message,
+      /STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID/
+    );
+  }
+});
+
+test('release preflight rejects rehearsal or AJAX canary results without bootstrap canary evidence', async () => {
+  const result = await runPreflightForStatus(
+    preflightStatusWithWindowsVerification({
+      STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT: '',
+      STAGING_PREPROMOTION_REHEARSAL_RESULT: 'success',
+      STAGING_WINDOWS_AJAX_CANARY_RESULT: 'success',
+    })
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.checks.windowsPrepromotionEvidence.ok, false);
+});
+
+test('release preflight fails closed when no expected app SHA is available', async () => {
+  const status = preflightStatusWithWindowsVerification({
+    STAGING_VERIFIED_APP_SHA: '',
+    STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA: '',
+  });
+  status.classroompath = { ...status.classroompath, headSha: '' };
+  status.staging.currentImages = { ...status.staging.currentImages, APP_SHA: '' };
+  const result = await runPreflightForStatus(status);
+  assert.equal(result.ok, false);
+  assert.equal(result.checks.windowsPrepromotionEvidence.ok, false);
+});
+
+test('explicit RC preflight checks Windows canary freshness against the candidate SHA', async () => {
+  const candidateA = 'a'.repeat(40);
+  const operatorHeadB = 'b'.repeat(40);
+  const releaseId = 'c'.repeat(64);
+  const status = {
+    ...healthyStatus,
+    classroompath: {
+      ...healthyStatus.classroompath,
+      headSha: operatorHeadB,
+      originMainSha: operatorHeadB,
+    },
+    releaseCandidate: {
+      ...healthyStatus.releaseCandidate,
+      latestRun: {
+        ...healthyStatus.releaseCandidate.latestRun,
+        headSha: candidateA,
+      },
+      manifest: {
+        ...healthyStatus.releaseCandidate.manifest,
+        app_sha: candidateA,
+      },
+    },
+    staging: {
+      ...healthyStatus.staging,
+      currentImages: {
+        ...healthyStatus.staging.currentImages,
+        APP_SHA: candidateA,
+        RELEASE_ID: releaseId,
+        RC_RUN_ID: '123456',
+        OPENPATH_SHA,
+        OPENPATH_CONTRACT_SHA256: 'd'.repeat(64),
+      },
+      verification: {
+        ...healthyStatus.staging.verification,
+        STAGING_VERIFIED_APP_SHA: candidateA,
+        STAGING_VERIFIED_RELEASE_ID: releaseId,
+        STAGING_VERIFIED_RC_RUN_ID: '123456',
+        STAGING_VERIFIED_OPENPATH_SHA: OPENPATH_SHA,
+        STAGING_VERIFIED_OPENPATH_CONTRACT_SHA256: 'd'.repeat(64),
+        STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA: operatorHeadB,
+      },
+    },
+  };
+
+  const harness = createHarness({
+    head: operatorHeadB,
+    originMain: operatorHeadB,
+    candidateOpenpath: OPENPATH_SHA,
+  });
+  const result = await runReleasePreflight({
+    status,
+    nextTag: 'v1.2.3',
+    env: {
+      STAGING_HOST: 'staging.internal',
+      DEPLOY_HOST: 'prod.internal',
+      PROXMOX_HOST: 'proxmox.internal',
+      RELEASE_PREFLIGHT_CANDIDATE_SHA: candidateA,
+      RELEASE_PREFLIGHT_RC_RUN_ID: '123456',
+      RELEASE_PREFLIGHT_RELEASE_ID: releaseId,
+      RELEASE_PREFLIGHT_OPENPATH_SHA: OPENPATH_SHA,
+      RELEASE_PREFLIGHT_CONTRACT_SHA256: 'd'.repeat(64),
+    },
+    runCommand: harness.runCommand,
+    projectRootOverride: NO_ENV_LOCAL_PROJECT_ROOT,
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.checks.windowsPrepromotionEvidence.ok, false);
+  assert.match(
+    result.checks.windowsPrepromotionEvidence.message,
+    new RegExp(`expected=${candidateA}, actual=${operatorHeadB}`)
+  );
 });
 
 test('package.json exposes release:preflight script', () => {

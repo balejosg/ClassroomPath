@@ -20,8 +20,9 @@
  * path retains its own evaluation logic and only imports KEY/LABEL constants
  * from this module for consistent messaging.
  *
- * Invoked by: release-status-evaluator.mjs (advisory) and
- *   release-evidence-snapshot.mjs (label constants only).
+ * Invoked by: release-status-evaluator.mjs (advisory),
+ *   release-evidence-snapshot.mjs, prepromotion-windows-evidence.mjs,
+ *   prepromotion-runner-rehearsal.mjs, and release-preflight.mjs.
  * Usage: (library module, not invoked directly)
  * Tested by tests/promotion-eligibility-contract.test.ts.
  */
@@ -56,6 +57,95 @@ export function hasSuccessfulPrepromotionRehearsal(stagingState, targetSha) {
     verifiedSha === requestedSha &&
     isSuccess(stagingState?.STAGING_PREPROMOTION_REHEARSAL_RESULT)
   );
+}
+
+export const WINDOWS_BOOTSTRAP_CANARY_KEYS = Object.freeze({
+  RESULT: 'STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT',
+  APP_SHA: 'STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA',
+  FAILURE_BOUNDARY_ID: 'STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID',
+});
+
+/**
+ * @typedef {'result-not-success' | 'app-sha-mismatch' | 'failure-boundary-not-none'} WindowsBootstrapCanaryFailureCode
+ *
+ * @typedef {{
+ *   code: WindowsBootstrapCanaryFailureCode;
+ *   field: string;
+ *   expected: string;
+ *   actual: string;
+ * }} WindowsBootstrapCanaryFailure
+ *
+ * @typedef {{
+ *   fresh: boolean;
+ *   expectedAppSha: string;
+ *   actual: {
+ *     result: string;
+ *     appSha: string;
+ *     failureBoundaryId: string;
+ *   };
+ *   failures: WindowsBootstrapCanaryFailure[];
+ * }} WindowsBootstrapCanaryEvaluation
+ */
+
+/**
+ * Evaluates whether staging verification state contains fresh, passing Windows
+ * runtime bootstrap canary evidence for the expected application SHA.
+ *
+ * Fails closed when `stagingState` is empty/nullish or when `expectedAppSha`
+ * resolves to an empty string. Collects all failing fields in canonical order
+ * so both accumulating and first-failure callers share one verdict.
+ *
+ * @param {Record<string, unknown>|null|undefined} stagingState
+ * @param {{ expectedAppSha?: unknown }} [options]
+ * @returns {WindowsBootstrapCanaryEvaluation}
+ */
+export function evaluateWindowsBootstrapCanaryEvidence(stagingState, options = {}) {
+  const result = String(stagingState?.STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT ?? '').trim();
+  const appSha = String(stagingState?.STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA ?? '').trim();
+  const failureBoundaryId = String(
+    stagingState?.STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID ?? ''
+  ).trim();
+  const expectedAppSha =
+    options?.expectedAppSha !== undefined
+      ? String(options.expectedAppSha ?? '').trim()
+      : String(stagingState?.STAGING_VERIFIED_APP_SHA ?? '').trim();
+
+  /** @type {WindowsBootstrapCanaryFailure[]} */
+  const failures = [];
+
+  if (!isSuccess(result)) {
+    failures.push({
+      code: 'result-not-success',
+      field: WINDOWS_BOOTSTRAP_CANARY_KEYS.RESULT,
+      expected: 'success',
+      actual: result || 'unset',
+    });
+  }
+
+  if (!expectedAppSha || !appSha || appSha !== expectedAppSha) {
+    failures.push({
+      code: 'app-sha-mismatch',
+      field: WINDOWS_BOOTSTRAP_CANARY_KEYS.APP_SHA,
+      expected: expectedAppSha || 'unset',
+      actual: appSha || 'unset',
+    });
+  }
+
+  if (failureBoundaryId !== 'none') {
+    failures.push({
+      code: 'failure-boundary-not-none',
+      field: WINDOWS_BOOTSTRAP_CANARY_KEYS.FAILURE_BOUNDARY_ID,
+      expected: 'none',
+      actual: failureBoundaryId || 'unset',
+    });
+  }
+
+  return {
+    fresh: failures.length === 0,
+    expectedAppSha,
+    actual: { result, appSha, failureBoundaryId },
+    failures,
+  };
 }
 
 /**

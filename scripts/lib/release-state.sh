@@ -409,19 +409,6 @@ release_state_assert_equal() {
   fi
 }
 
-release_state_require_nonempty() {
-  local field_name=""
-
-  for field_name in "$@"; do
-    if [ -z "${!field_name:-}" ]; then
-      echo "::error::$field_name is missing from release-state evidence"
-      return 1
-    fi
-  done
-
-  return 0
-}
-
 verify_current_release_state_matches_expected() {
   if [ "${IMAGE_SOURCE:-}" != "release-candidate" ]; then
     echo "::error::Staging is not running release candidate images (IMAGE_SOURCE=${IMAGE_SOURCE:-unset})"
@@ -559,61 +546,6 @@ verify_staging_release_evidence_matches_expected() {
     "Verified OpenPath Linux agent APT suite" \
     "$EXPECTED_OPENPATH_LINUX_AGENT_APT_SUITE" \
     "${STAGING_VERIFIED_OPENPATH_LINUX_AGENT_APT_SUITE:-}" || return 1
-}
-
-verify_high_risk_staging_release_evidence() {
-  if [ "${STAGING_SMOKE_STATUS:-}" = "PASS_WITH_FALLBACK" ]; then
-    echo "::error::PASS_WITH_FALLBACK is not sufficient production evidence for Windows/Firefox delivery changes"
-    return 1
-  fi
-
-  if [ "${STAGING_WINDOWS_BOOTSTRAP_RESULT:-}" != "success" ]; then
-    echo "::error::Windows download/bootstrap-assets evidence is missing or failed (STAGING_WINDOWS_BOOTSTRAP_RESULT=${STAGING_WINDOWS_BOOTSTRAP_RESULT:-unset})"
-    return 1
-  fi
-
-  if [ "${STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT:-}" != "success" ]; then
-    echo "::error::Windows runtime bootstrap canary evidence is missing or failed (STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT=${STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT:-unset})"
-    return 1
-  fi
-
-  if [ -z "${STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA:-}" ] || [ "${STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA:-}" != "${STAGING_VERIFIED_APP_SHA:-}" ]; then
-    echo "::error::Windows runtime bootstrap canary evidence is not fresh for staged APP_SHA (STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA=${STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA:-unset}; STAGING_VERIFIED_APP_SHA=${STAGING_VERIFIED_APP_SHA:-unset})"
-    return 1
-  fi
-
-  if [ "${STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID:-}" != "none" ]; then
-    echo "::error::Windows runtime bootstrap canary did not reach firefox-extension-ready successfully (STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID=${STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID:-unset})"
-    return 1
-  fi
-
-  if [ "${STAGING_FIREFOX_POLICY_RESULT:-}" != "success" ]; then
-    echo "::error::Firefox policy evidence is missing or failed (STAGING_FIREFOX_POLICY_RESULT=${STAGING_FIREFOX_POLICY_RESULT:-unset})"
-    return 1
-  fi
-
-  if [ "${STAGING_VERIFIED_FIREFOX_RELEASE_ARTIFACTS:-}" != "present" ]; then
-    echo "::error::Firefox release artifacts were not marked present in staging verification evidence"
-    return 1
-  fi
-
-  release_state_require_nonempty \
-    STAGING_FIREFOX_EXTENSION_ID \
-    STAGING_FIREFOX_RELEASE_VERSION \
-    STAGING_FIREFOX_SIGNATURE_SOURCE \
-    STAGING_FIREFOX_SIGNATURE_STATE \
-    STAGING_FIREFOX_METADATA_SHA256 \
-    STAGING_FIREFOX_XPI_SHA256
-
-  if [ "${STAGING_FIREFOX_SIGNATURE_SOURCE:-}" != "amo" ]; then
-    echo "::error::STAGING_FIREFOX_SIGNATURE_SOURCE must be amo (actual=${STAGING_FIREFOX_SIGNATURE_SOURCE:-unset})"
-    return 1
-  fi
-
-  if [ "${STAGING_FIREFOX_SIGNATURE_STATE:-}" != "signed" ]; then
-    echo "::error::STAGING_FIREFOX_SIGNATURE_STATE must be signed (actual=${STAGING_FIREFOX_SIGNATURE_STATE:-unset})"
-    return 1
-  fi
 }
 
 emit_staging_release_evidence_outputs() {

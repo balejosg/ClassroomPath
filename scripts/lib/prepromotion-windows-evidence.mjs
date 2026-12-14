@@ -10,7 +10,10 @@ import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { hasSuccessfulPrepromotionRehearsal } from './promotion-eligibility-contract.mjs';
+import {
+  evaluateWindowsBootstrapCanaryEvidence,
+  hasSuccessfulPrepromotionRehearsal,
+} from './promotion-eligibility-contract.mjs';
 import { parseReleaseStateText } from './release-state-contract.mjs';
 import {
   assertWindowsRunnerTargetReady,
@@ -135,11 +138,8 @@ export function applyStagingTargetToEnv({
 
 export function shouldRunWindowsPrepromotionCanary(stagingVerification) {
   return (
-    stagingVerification.STAGING_WINDOWS_FIREFOX_HIGH_RISK === 'true' &&
-    (stagingVerification.STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT !== 'success' ||
-      stagingVerification.STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA !==
-        stagingVerification.STAGING_VERIFIED_APP_SHA ||
-      stagingVerification.STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID !== 'none')
+    isTrueFlag(stagingVerification?.STAGING_WINDOWS_FIREFOX_HIGH_RISK) &&
+    !evaluateWindowsBootstrapCanaryEvidence(stagingVerification).fresh
   );
 }
 
@@ -252,8 +252,6 @@ export function resolveWindowsPrepromotionRequirement({
 } = {}) {
   const stagedSha =
     valueOrNull(targetSha) ?? valueOrNull(stagingVerification?.STAGING_VERIFIED_APP_SHA);
-  const effectiveVerification = { ...stagingVerification };
-  if (stagedSha) effectiveVerification.STAGING_VERIFIED_APP_SHA = stagedSha;
 
   const command = buildWindowsPrepromotionCommandText({ artifactDir, openpathRoot });
   const remediationCommand = [
@@ -274,7 +272,7 @@ export function resolveWindowsPrepromotionRequirement({
     result: 'success',
   });
 
-  if (!isTrueFlag(effectiveVerification.STAGING_WINDOWS_FIREFOX_HIGH_RISK)) {
+  if (!isTrueFlag(stagingVerification?.STAGING_WINDOWS_FIREFOX_HIGH_RISK)) {
     return {
       state: 'not_required',
       required: false,
@@ -285,37 +283,20 @@ export function resolveWindowsPrepromotionRequirement({
     };
   }
 
-  if (effectiveVerification.STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT !== 'success') {
-    return {
-      state: 'failed',
-      required: true,
-      reason: 'missing STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT for staged SHA',
-      command,
-      remediationCommand,
-      persistCommand,
+  const canary = evaluateWindowsBootstrapCanaryEvidence(stagingVerification, {
+    expectedAppSha: stagedSha ?? '',
+  });
+  if (!canary.fresh) {
+    const reasonByCode = {
+      'result-not-success': 'missing STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT for staged SHA',
+      'app-sha-mismatch': 'stale STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA for staged SHA',
+      'failure-boundary-not-none':
+        'STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID is not none',
     };
-  }
-
-  if (
-    !valueOrNull(effectiveVerification.STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA) ||
-    effectiveVerification.STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA !==
-      effectiveVerification.STAGING_VERIFIED_APP_SHA
-  ) {
     return {
       state: 'failed',
       required: true,
-      reason: 'stale STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA for staged SHA',
-      command,
-      remediationCommand,
-      persistCommand,
-    };
-  }
-
-  if (effectiveVerification.STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID !== 'none') {
-    return {
-      state: 'failed',
-      required: true,
-      reason: 'STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID is not none',
+      reason: reasonByCode[canary.failures[0].code],
       command,
       remediationCommand,
       persistCommand,

@@ -215,6 +215,8 @@ function createCommandHarness(
         'STAGING_RELEASE_GATE_RESULT=success',
         'STAGING_PREPROMOTION_REHEARSAL_RESULT=success',
         'STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT=success',
+        `STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA=${CLASSROOM_SHA}`,
+        'STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID=none',
         '',
       ].join('\n');
     }
@@ -687,6 +689,52 @@ test('keeps stale staging as promotion-only blocker when production already runs
   assert.deepEqual(payload.blockers, []);
 });
 
+test('marks Windows prepromotion evidence missing when canary APP_SHA is stale or boundary is not none', async () => {
+  for (const [overrides, expectedDetail] of [
+    [
+      { STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA: 'old-sha' },
+      'STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA',
+    ],
+    [
+      { STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID: 'firefox-extension-ready' },
+      'STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID',
+    ],
+  ] as const) {
+    const harness = createCommandHarness({ originSha: CLASSROOM_SHA });
+    const status = await buildReleaseStatus({
+      argv: ['--sha', CLASSROOM_SHA],
+      env: {
+        ...process.env,
+        RELEASE_STATUS_TEST_MODE: '1',
+        RELEASE_STATUS_STAGING_SSH_KEY: '/tmp/classroompath_staging_key',
+        RELEASE_STATUS_PRODUCTION_SSH_KEY: '/tmp/classroompath_production_key',
+        ...realOperationalTargetEnv(),
+      },
+      runCommand(command, args) {
+        if (command === 'ssh' && args.at(-1)?.includes('staging-verification.env')) {
+          return [
+            `STAGING_VERIFIED_APP_SHA=${CLASSROOM_SHA}`,
+            `STAGING_VERIFIED_OPENPATH_SHA=${OPENPATH_SHA}`,
+            'STAGING_VERIFIED_IMAGE_SOURCE=release-candidate',
+            'STAGING_SMOKE_RESULT=success',
+            'STAGING_RELEASE_GATE_RESULT=success',
+            'STAGING_PREPROMOTION_REHEARSAL_RESULT=success',
+            'STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT=success',
+            `STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA=${CLASSROOM_SHA}`,
+            'STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID=none',
+            ...Object.entries(overrides).map(([key, value]) => `${key}=${value}`),
+          ].join('\n');
+        }
+        return harness.runCommand(command, args);
+      },
+    });
+
+    assert.ok(deriveReleaseBlockers(status).includes('windows-prepromotion-evidence-missing'));
+    const rendered = renderReleaseStatusText(status);
+    assert.match(rendered, new RegExp(`windows-prepromotion-evidence-missing:.*${expectedDetail}`));
+  }
+});
+
 test('detects operational placeholders in status JSON for preflight consumers', async () => {
   const harness = createCommandHarness({ originSha: CLASSROOM_SHA });
   // Uses collectReleaseStatusEvidence directly (rather than buildReleaseStatus) so a
@@ -796,7 +844,9 @@ if (command.includes('staging-verification.env')) {
     'STAGING_SMOKE_RESULT=success',
     'STAGING_RELEASE_GATE_RESULT=success',
     'STAGING_PREPROMOTION_REHEARSAL_RESULT=success',
-    'STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT=success'
+    'STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT=success',
+    'STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA=${CLASSROOM_SHA}',
+    'STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID=none'
   ].join('\\n'));
 } else if (command.includes('current-images.env')) {
   console.log(['APP_SHA=${CLASSROOM_SHA}', 'IMAGE_SOURCE=release-candidate'].join('\\n'));

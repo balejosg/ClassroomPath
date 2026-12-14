@@ -8,15 +8,10 @@
  * Tested by `tests/release-status.test.ts`.
  */
 
-import { evaluateStagingEligibility } from './promotion-eligibility-contract.mjs';
-
-function isSuccess(value) {
-  return (
-    String(value ?? '')
-      .trim()
-      .toLowerCase() === 'success'
-  );
-}
+import {
+  evaluateStagingEligibility,
+  evaluateWindowsBootstrapCanaryEvidence,
+} from './promotion-eligibility-contract.mjs';
 
 export function isReleaseCandidateAvailable(releaseCandidate) {
   return (
@@ -36,8 +31,11 @@ export function isStagingPromotionEligible({ status, stagingState, stagingCurren
   return result.eligible;
 }
 
-export function hasWindowsPrepromotionEvidence(stagingState) {
-  return isSuccess(stagingState.STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT);
+export function hasWindowsPrepromotionEvidence(stagingState, expectedAppSha) {
+  return evaluateWindowsBootstrapCanaryEvidence(
+    stagingState,
+    expectedAppSha === undefined ? {} : { expectedAppSha }
+  ).fresh;
 }
 
 export function isProductionCurrentAtTarget(status) {
@@ -80,7 +78,13 @@ export function deriveReleaseBlockerGroups(status) {
     blockers.push('staging-not-promotion-eligible');
   }
 
-  if (!hasWindowsPrepromotionEvidence(stagingState)) {
+  const expectedAppSha = String(
+    status.classroomPath?.headSha ??
+      status.classroompath?.headSha ??
+      stagingState.STAGING_VERIFIED_APP_SHA ??
+      ''
+  ).trim();
+  if (!hasWindowsPrepromotionEvidence(stagingState, expectedAppSha)) {
     blockers.push('windows-prepromotion-evidence-missing');
   }
 
@@ -107,8 +111,10 @@ export function deriveReleaseBlockerGroups(status) {
  * @returns {Record<string, string>}
  */
 export function deriveBlockerDetails(status) {
-  const stagingState = status.stagingVerification?.state ?? {};
-  const stagingCurrentImages = status.stagingCurrentImages?.state ?? {};
+  const stagingState = status.stagingVerification?.state ?? status.staging?.verification ?? {};
+  const stagingCurrentImages =
+    status.stagingCurrentImages?.state ?? status.staging?.currentImages ?? {};
+  /** @type {Record<string, string>} */
   const details = {};
 
   // classroompath-head-behind-origin
@@ -139,6 +145,18 @@ export function deriveBlockerDetails(status) {
   details['release-candidate-missing'] =
     `run-conclusion=${runConclusion}, manifest-status=${manifestStatus}`;
 
+  const shortSha = (v) =>
+    String(v ?? '').length > 12 ? String(v).slice(0, 12) : String(v ?? '') || 'n/a';
+  const formatFailure = (f) => {
+    const exp =
+      f.expected.length > 12 && /^[0-9a-f]{40}$/.test(f.expected)
+        ? shortSha(f.expected)
+        : f.expected;
+    const act =
+      f.actual.length > 12 && /^[0-9a-f]{40}$/.test(f.actual) ? shortSha(f.actual) : f.actual;
+    return `${f.field} (expected=${exp}, actual=${act})`;
+  };
+
   // staging-not-promotion-eligible
   const eligibility = evaluateStagingEligibility({
     stagingState,
@@ -147,24 +165,22 @@ export function deriveBlockerDetails(status) {
     submoduleSha: status.openPath?.submoduleSha ?? '',
   });
   if (!eligibility.eligible) {
-    const shortSha = (v) =>
-      String(v ?? '').length > 12 ? String(v).slice(0, 12) : String(v ?? '') || 'n/a';
-    const parts = eligibility.failures.map((f) => {
-      const exp =
-        f.expected.length > 12 && /^[0-9a-f]{40}$/.test(f.expected)
-          ? shortSha(f.expected)
-          : f.expected;
-      const act =
-        f.actual.length > 12 && /^[0-9a-f]{40}$/.test(f.actual) ? shortSha(f.actual) : f.actual;
-      return `${f.field} (expected=${exp}, actual=${act})`;
-    });
+    const parts = eligibility.failures.map(formatFailure);
     details['staging-not-promotion-eligible'] = `staging promotion blocked: ${parts.join(', ')}`;
   }
 
   // windows-prepromotion-evidence-missing
-  const canaryResult = String(stagingState.STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT ?? '').trim();
-  details['windows-prepromotion-evidence-missing'] =
-    `STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT=${canaryResult || 'n/a'}`;
+  const expectedAppSha = String(
+    status.classroomPath?.headSha ??
+      status.classroompath?.headSha ??
+      stagingState.STAGING_VERIFIED_APP_SHA ??
+      ''
+  ).trim();
+  const canary = evaluateWindowsBootstrapCanaryEvidence(stagingState, { expectedAppSha });
+  if (!canary.fresh) {
+    const parts = canary.failures.map(formatFailure);
+    details['windows-prepromotion-evidence-missing'] = parts.join(', ');
+  }
 
   // production-deploy-not-success
   const prodConclusion = status.productionDeploy?.latestRun?.conclusion ?? 'none';

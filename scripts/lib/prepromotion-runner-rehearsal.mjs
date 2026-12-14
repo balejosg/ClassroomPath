@@ -7,6 +7,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 
+import { evaluateWindowsBootstrapCanaryEvidence } from './promotion-eligibility-contract.mjs';
 import { parseReleaseStateText } from './release-state-contract.mjs';
 import {
   REDDIT_AUTO_ALLOW_DIAGNOSTIC_HOSTS,
@@ -211,26 +212,21 @@ export function classifyPrepromotionRequirement({ stagingVerification, artifactP
     }
   }
 
-  if (stagingVerification?.STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT !== 'success') {
-    failures.push(
-      `STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT=${stagingVerification?.STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT ?? 'unset'}`
-    );
-  }
-
-  if (
-    !valueOrNull(stagingVerification?.STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA) ||
-    stagingVerification?.STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA !==
-      stagingVerification?.STAGING_VERIFIED_APP_SHA
-  ) {
-    failures.push(
-      `STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA=${stagingVerification?.STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA ?? 'unset'}; STAGING_VERIFIED_APP_SHA=${stagingVerification?.STAGING_VERIFIED_APP_SHA ?? 'unset'}`
-    );
-  }
-
-  if (stagingVerification?.STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID !== 'none') {
-    failures.push(
-      `STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID=${stagingVerification?.STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID ?? 'unset'}`
-    );
+  const canary = evaluateWindowsBootstrapCanaryEvidence(stagingVerification);
+  for (const failure of canary.failures) {
+    if (failure.code === 'result-not-success') {
+      failures.push(
+        `STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT=${stagingVerification?.STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT ?? 'unset'}`
+      );
+    } else if (failure.code === 'app-sha-mismatch') {
+      failures.push(
+        `STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA=${stagingVerification?.STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA ?? 'unset'}; STAGING_VERIFIED_APP_SHA=${stagingVerification?.STAGING_VERIFIED_APP_SHA ?? 'unset'}`
+      );
+    } else if (failure.code === 'failure-boundary-not-none') {
+      failures.push(
+        `STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID=${stagingVerification?.STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID ?? 'unset'}`
+      );
+    }
   }
 
   if (!linuxBootstrapEvidencePassed(stagingVerification)) {

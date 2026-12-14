@@ -19,7 +19,7 @@ import {
 } from '../release-status.mjs';
 import { readEnvFileIfPresent } from './env-local.mjs';
 import { deriveBlockerDetails } from './release-status-evaluator.mjs';
-import { evaluateStagingEligibility } from './promotion-eligibility-contract.mjs';
+import { evaluateWindowsBootstrapCanaryEvidence } from './promotion-eligibility-contract.mjs';
 
 const currentFilePath = fileURLToPath(import.meta.url);
 const projectRoot = resolve(dirname(currentFilePath), '../..');
@@ -32,6 +32,8 @@ const projectRoot = resolve(dirname(currentFilePath), '../..');
  * @property {{currentImages?: ReleaseState; verification?: ReleaseState}} [staging]
  * @property {{state?: ReleaseState|null}} [stagingCurrentImages]
  * @property {{state?: ReleaseState|null}} [stagingVerification]
+ * @property {{headSha?: string|null; originMainSha?: string|null}} [classroomPath]
+ * @property {{headSha?: string|null; originMainSha?: string|null}} [classroompath]
  * @property {string[]} [promotionBlockers]
  * @property {string[]} [productionBlockers]
  */
@@ -79,14 +81,6 @@ function okCheck(message) {
 /** @param {string} blocker @param {string} message @returns {ReleasePreflightCheck} */
 function failedCheck(blocker, message) {
   return { ok: false, blocker, message };
-}
-
-function isSuccess(value) {
-  return (
-    String(value ?? '')
-      .trim()
-      .toLowerCase() === 'success'
-  );
 }
 
 function unique(values) {
@@ -266,22 +260,28 @@ function checkStagingPromotion(status) {
   return failedCheck(stagingBlockers[0], `staging promotion blocked: ${messages.join('; ')}`);
 }
 
-function checkWindowsEvidence(status) {
+function checkWindowsEvidence(status, candidateSha = '') {
   const verification = status.staging?.verification ?? status.stagingVerification?.state ?? {};
-  const hasEvidence =
-    isSuccess(verification.STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT) ||
-    isSuccess(verification.STAGING_WINDOWS_AJAX_CANARY_RESULT) ||
-    isSuccess(verification.STAGING_PREPROMOTION_REHEARSAL_RESULT);
-  if (hasEvidence) {
-    return okCheck('Windows prepromotion evidence is present');
+  const expectedAppSha =
+    String(candidateSha ?? '').trim() ||
+    String(
+      status.classroomPath?.headSha ??
+        status.classroompath?.headSha ??
+        verification.STAGING_VERIFIED_APP_SHA ??
+        status.staging?.currentImages?.APP_SHA ??
+        status.stagingCurrentImages?.state?.APP_SHA ??
+        ''
+    ).trim();
+  const canary = evaluateWindowsBootstrapCanaryEvidence(verification, { expectedAppSha });
+  if (canary.fresh) {
+    return okCheck('Windows prepromotion evidence is fresh for the candidate SHA');
   }
-  const canaryResult =
-    String(verification.STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT ?? '').trim() || 'n/a';
-  const prepromotion =
-    String(verification.STAGING_PREPROMOTION_REHEARSAL_RESULT ?? '').trim() || 'n/a';
+  const failures = canary.failures
+    .map((f) => `${f.field} (expected=${f.expected}, actual=${f.actual})`)
+    .join(', ');
   return failedCheck(
     'windows-prepromotion-evidence-missing',
-    `windows-prepromotion-evidence-missing: STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT=${canaryResult}, STAGING_PREPROMOTION_REHEARSAL_RESULT=${prepromotion}`
+    `windows-prepromotion-evidence-missing: ${failures}`
   );
 }
 
@@ -424,7 +424,7 @@ export async function runReleasePreflight({
       exactIdentity.candidateSha
     ),
     stagingPromotion: checkStagingPromotion(effectiveStatus),
-    windowsPrepromotionEvidence: checkWindowsEvidence(effectiveStatus),
+    windowsPrepromotionEvidence: checkWindowsEvidence(effectiveStatus, exactIdentity.candidateSha),
     nextTag:
       tag && !existingTag
         ? okCheck(`next tag is available: ${tag}`)

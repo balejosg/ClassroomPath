@@ -18,6 +18,7 @@ import {
   buildPrepromotionProcessEnv,
   resolveWindowsPrepromotionRequirement,
   runAndPersistWindowsPrepromotionEvidence,
+  shouldRunWindowsPrepromotionCanary,
 } from '../scripts/lib/prepromotion-windows-evidence.mjs';
 import {
   isPlaceholderHost,
@@ -219,6 +220,46 @@ describe('prepromotion runner rehearsal', () => {
     assert.equal(
       result.command,
       'npm run diagnostics:windows-ajax:direct -- --environment staging'
+    );
+  });
+
+  test('runs the Windows prepromotion canary when both app SHAs are missing', () => {
+    const empty = {
+      STAGING_WINDOWS_FIREFOX_HIGH_RISK: 'true',
+      STAGING_VERIFIED_APP_SHA: undefined,
+      STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA: undefined,
+    };
+    assert.equal(shouldRunWindowsPrepromotionCanary(empty), true);
+    assert.equal(
+      shouldRunWindowsPrepromotionCanary({
+        STAGING_WINDOWS_FIREFOX_HIGH_RISK: 'true',
+        STAGING_VERIFIED_APP_SHA: '',
+        STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA: '',
+      }),
+      true
+    );
+  });
+
+  test('skips the Windows prepromotion canary only when all three freshness fields match', () => {
+    assert.equal(
+      shouldRunWindowsPrepromotionCanary({
+        STAGING_WINDOWS_FIREFOX_HIGH_RISK: 'true',
+        STAGING_VERIFIED_APP_SHA: 'abc123',
+        STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT: 'success',
+        STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA: 'abc123',
+        STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID: 'none',
+      }),
+      false
+    );
+    assert.equal(
+      shouldRunWindowsPrepromotionCanary({
+        STAGING_WINDOWS_FIREFOX_HIGH_RISK: 'true',
+        STAGING_VERIFIED_APP_SHA: 'abc123',
+        STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT: 'success',
+        STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA: 'old',
+        STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID: 'none',
+      }),
+      true
     );
   });
 

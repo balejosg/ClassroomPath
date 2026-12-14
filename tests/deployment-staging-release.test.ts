@@ -1118,6 +1118,10 @@ warn_if_other_release_candidate_run_in_progress target-sha
       resolve(projectRoot, 'scripts/lib/release-state.sh'),
       'utf-8'
     );
+    const releaseEvidenceSnapshotHelper = readFileSync(
+      resolve(projectRoot, 'scripts/lib/release-evidence-snapshot.mjs'),
+      'utf-8'
+    );
 
     assert.ok(
       workflowContent.includes(
@@ -1139,9 +1143,12 @@ warn_if_other_release_candidate_run_in_progress target-sha
         releaseStateHelper.includes('STAGING_ENROLLMENT_DOWNLOAD_RESULT') &&
         releaseStateHelper.includes('STAGING_LINUX_ENROLLMENT_SCRIPT_RESULT') &&
         releaseStateHelper.includes('STAGING_WINDOWS_ENROLLMENT_SCRIPT_RESULT') &&
-        releaseStateHelper.includes('STAGING_FIREFOX_POLICY_RESULT') &&
-        releaseStateHelper.includes('PASS_WITH_FALLBACK')
+        releaseStateHelper.includes('STAGING_FIREFOX_POLICY_RESULT')
     );
+    assert.ok(!releaseStateHelper.includes('verify_high_risk_staging_release_evidence'));
+    assert.ok(releaseStateHelper.includes('STAGING_FIREFOX_POLICY_RESULT'));
+    assert.ok(releaseEvidenceSnapshotHelper.includes('PASS_WITH_FALLBACK'));
+    assert.ok(releaseEvidenceSnapshotHelper.includes('evaluateWindowsBootstrapCanaryEvidence'));
     assert.ok(!workflowContent.includes('name: Release Gate Staging'));
     assert.ok(workflowContent.includes('Verify production release image platforms'));
     assert.ok(workflowContent.includes('verify-release-manifest-platforms.mjs'));

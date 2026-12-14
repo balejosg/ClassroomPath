@@ -4,7 +4,9 @@ import { describe, test } from 'node:test';
 import {
   STAGING_ELIGIBILITY_KEYS,
   STAGING_ELIGIBILITY_LABELS,
+  WINDOWS_BOOTSTRAP_CANARY_KEYS,
   evaluateStagingEligibility,
+  evaluateWindowsBootstrapCanaryEvidence,
   hasSuccessfulPrepromotionRehearsal,
 } from '../scripts/lib/promotion-eligibility-contract.mjs';
 
@@ -99,6 +101,133 @@ describe('promotion-eligibility-contract', () => {
         false
       );
       assert.equal(hasSuccessfulPrepromotionRehearsal({}, ''), false);
+    });
+  });
+
+  describe('evaluateWindowsBootstrapCanaryEvidence', () => {
+    const passing = {
+      STAGING_VERIFIED_APP_SHA: HEAD_SHA,
+      STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT: 'success',
+      STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA: HEAD_SHA,
+      STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID: 'none',
+    };
+
+    test('exports stable key constants', () => {
+      assert.deepEqual(WINDOWS_BOOTSTRAP_CANARY_KEYS, {
+        RESULT: 'STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT',
+        APP_SHA: 'STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA',
+        FAILURE_BOUNDARY_ID: 'STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID',
+      });
+    });
+
+    test('passes for fresh success evidence against the staged or explicit SHA', () => {
+      const result = evaluateWindowsBootstrapCanaryEvidence(passing);
+      assert.equal(result.fresh, true);
+      assert.deepEqual(result.failures, []);
+      assert.equal(result.expectedAppSha, HEAD_SHA);
+      assert.deepEqual(result.actual, {
+        result: 'success',
+        appSha: HEAD_SHA,
+        failureBoundaryId: 'none',
+      });
+
+      const upper = evaluateWindowsBootstrapCanaryEvidence(
+        { ...passing, STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT: ' SUCCESS ' },
+        { expectedAppSha: HEAD_SHA }
+      );
+      assert.equal(upper.fresh, true);
+      assert.deepEqual(upper.failures, []);
+    });
+
+    test('reports result-not-success for missing, empty or failed results', () => {
+      for (const value of ['', undefined, 'failed']) {
+        const result = evaluateWindowsBootstrapCanaryEvidence({
+          ...passing,
+          STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT: value,
+        });
+        assert.equal(result.fresh, false);
+        assert.deepEqual(result.failures[0], {
+          code: 'result-not-success',
+          field: 'STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT',
+          expected: 'success',
+          actual: value || 'unset',
+        });
+      }
+    });
+
+    test('reports app-sha-mismatch for stale, missing or empty expected SHAs', () => {
+      const stale = evaluateWindowsBootstrapCanaryEvidence({
+        ...passing,
+        STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA: OPENPATH_SHA,
+      });
+      assert.equal(stale.fresh, false);
+      assert.deepEqual(stale.failures[0], {
+        code: 'app-sha-mismatch',
+        field: 'STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA',
+        expected: HEAD_SHA,
+        actual: OPENPATH_SHA,
+      });
+
+      const missingCanary = evaluateWindowsBootstrapCanaryEvidence({
+        ...passing,
+        STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA: '',
+      });
+      assert.equal(missingCanary.failures[0].code, 'app-sha-mismatch');
+      assert.equal(missingCanary.failures[0].actual, 'unset');
+
+      const missingVerified = evaluateWindowsBootstrapCanaryEvidence({
+        ...passing,
+        STAGING_VERIFIED_APP_SHA: '',
+        STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA: '',
+      });
+      assert.equal(missingVerified.fresh, false);
+      assert.equal(missingVerified.failures[0].code, 'app-sha-mismatch');
+      assert.equal(missingVerified.failures[0].expected, 'unset');
+
+      for (const expectedAppSha of ['', null]) {
+        const explicit = evaluateWindowsBootstrapCanaryEvidence(passing, { expectedAppSha });
+        assert.equal(explicit.fresh, false);
+        assert.equal(explicit.failures[0].code, 'app-sha-mismatch');
+        assert.equal(explicit.failures[0].expected, 'unset');
+      }
+    });
+
+    test('reports failure-boundary-not-none for missing, empty or non-none boundary ids', () => {
+      for (const value of ['', undefined, 'firefox-extension-ready']) {
+        const result = evaluateWindowsBootstrapCanaryEvidence({
+          ...passing,
+          STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID: value,
+        });
+        assert.equal(result.fresh, false);
+        assert.deepEqual(result.failures[0], {
+          code: 'failure-boundary-not-none',
+          field: 'STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID',
+          expected: 'none',
+          actual: value || 'unset',
+        });
+      }
+    });
+
+    test('accumulates all failures in canonical order and fails closed on nullish state', () => {
+      const result = evaluateWindowsBootstrapCanaryEvidence({
+        STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT: 'failed',
+        STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA: 'old-sha',
+        STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID: 'x',
+        STAGING_VERIFIED_APP_SHA: HEAD_SHA,
+      });
+      assert.deepEqual(
+        result.failures.map((failure: { code: string }) => failure.code),
+        ['result-not-success', 'app-sha-mismatch', 'failure-boundary-not-none']
+      );
+
+      for (const state of [null, undefined]) {
+        const empty = evaluateWindowsBootstrapCanaryEvidence(state);
+        assert.equal(empty.fresh, false);
+        assert.deepEqual(
+          empty.failures.map((failure: { code: string }) => failure.code),
+          ['result-not-success', 'app-sha-mismatch', 'failure-boundary-not-none']
+        );
+      }
     });
   });
 

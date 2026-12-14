@@ -18,6 +18,7 @@ import {
   isTrueFlag,
   valueOrNull,
 } from './release-evidence-contract.mjs';
+import { evaluateWindowsBootstrapCanaryEvidence } from './promotion-eligibility-contract.mjs';
 
 // NOTE: The authoritative live gate checks a STRICTLY BROADER set of conditions
 // than the advisory `evaluateStagingEligibility` (deployment mode, runtime image
@@ -380,24 +381,21 @@ export function validateHighRiskStagingVerification(snapshot) {
     );
   }
 
-  if ((snapshot.STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT ?? '') !== 'success') {
-    errors.push(
-      `::error::Windows runtime bootstrap canary evidence is missing or failed (STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT=${snapshot.STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT ?? 'unset'})`
-    );
-  }
-
-  const expectedAppSha = String(snapshot.STAGING_VERIFIED_APP_SHA ?? '');
-  const canaryAppSha = String(snapshot.STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA ?? '');
-  if (!canaryAppSha || canaryAppSha !== expectedAppSha) {
-    errors.push(
-      `::error::Windows runtime bootstrap canary evidence is not fresh for staged APP_SHA (STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA=${canaryAppSha || 'unset'}; STAGING_VERIFIED_APP_SHA=${expectedAppSha || 'unset'})`
-    );
-  }
-
-  if ((snapshot.STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID ?? '') !== 'none') {
-    errors.push(
-      `::error::Windows runtime bootstrap canary did not reach firefox-extension-ready successfully (STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID=${snapshot.STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID ?? 'unset'})`
-    );
+  const canaryEvaluation = evaluateWindowsBootstrapCanaryEvidence(snapshot);
+  for (const failure of canaryEvaluation.failures) {
+    if (failure.code === 'result-not-success') {
+      errors.push(
+        `::error::Windows runtime bootstrap canary evidence is missing or failed (STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT=${snapshot.STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT ?? 'unset'})`
+      );
+    } else if (failure.code === 'app-sha-mismatch') {
+      errors.push(
+        `::error::Windows runtime bootstrap canary evidence is not fresh for staged APP_SHA (STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA=${String(snapshot.STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA ?? '') || 'unset'}; STAGING_VERIFIED_APP_SHA=${String(snapshot.STAGING_VERIFIED_APP_SHA ?? '') || 'unset'})`
+      );
+    } else if (failure.code === 'failure-boundary-not-none') {
+      errors.push(
+        `::error::Windows runtime bootstrap canary did not reach firefox-extension-ready successfully (STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID=${snapshot.STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID ?? 'unset'})`
+      );
+    }
   }
 
   const linuxBootstrapResult = snapshot.STAGING_LINUX_BOOTSTRAP_RESULT ?? '';
