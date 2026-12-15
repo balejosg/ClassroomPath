@@ -1,5 +1,5 @@
 /**
- * Guards against concurrent destructive Windows runner jobs by querying active workflow runs and blocking if conflicts are found.
+ * Guards against concurrent destructive Windows runner jobs by querying active workflow runs and blocking when another destructive job is executing.
  *
  * Invoked by: Imported by `assert-destructive-runner-available.mjs`; tested by `destructive-runner-guard.test.ts`.
  * Usage: (library module, not invoked directly)
@@ -12,7 +12,11 @@ export const DEFAULT_DESTRUCTIVE_WINDOWS_JOB_NAMES = Object.freeze([
 ]);
 
 const ACTIVE_RUN_STATUSES = Object.freeze(['queued', 'in_progress', 'waiting']);
-const ACTIVE_JOB_STATUSES = Object.freeze(['queued', 'in_progress', 'waiting']);
+// Only a job that is executing holds a runner and can mutate its state. A
+// queued or waiting job has no runner yet: on a single-runner label set it is
+// usually queued because the current job holds that runner, so counting it
+// would fail the job that is actually running.
+const BLOCKING_JOB_STATUSES = Object.freeze(['in_progress']);
 
 function normalizeId(value) {
   return value === undefined || value === null ? '' : String(value);
@@ -49,7 +53,7 @@ export function findBlockingDestructiveRunnerJobs({
 
     return jobs
       .filter((job) => destructiveNames.has(job.name))
-      .filter((job) => ACTIVE_JOB_STATUSES.includes(job.status))
+      .filter((job) => BLOCKING_JOB_STATUSES.includes(job.status))
       .filter((job) => job.conclusion === null || job.conclusion === undefined)
       .filter((job) => jobUsesRequiredLabels(job, requiredLabels))
       .map((job) => ({

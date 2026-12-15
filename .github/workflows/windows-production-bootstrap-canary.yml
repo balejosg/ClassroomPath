@@ -177,6 +177,7 @@ jobs:
           cache-dependency-path: package-lock.json
 
       - name: Assert destructive Windows runner is available
+        id: assert-runner-available
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -805,6 +806,8 @@ jobs:
           FUNCTIONAL_BOUNDARY_MESSAGE: ${{ steps.ajax-summary.outputs.failure_boundary_message || 'Windows AJAX evidence artifact was not written.' }}
           VERIFY_ARTIFACTS_OUTCOME: ${{ steps.verify-artifacts.outcome }}
           PRE_CHECKOUT_DNS_OUTCOME: ${{ steps.pre-checkout-dns.outcome }}
+          ACQUIRE_RUNNER_LOCK_OUTCOME: ${{ steps.acquire-runner-lock.outcome }}
+          RUNNER_AVAILABLE_OUTCOME: ${{ steps.assert-runner-available.outcome }}
           PREFLIGHT_RESET_RUNNER_OUTCOME: ${{ steps.preflight-reset-runner.outcome }}
           RESET_RUNNER_OUTCOME: ${{ steps.reset-runner.outcome }}
           RESTORE_RUNNER_DNS_OUTCOME: ${{ steps.restore-runner-dns.outcome }}
@@ -826,6 +829,11 @@ jobs:
             failure_class=infra
             failure_boundary_id=runner-network
             failure_boundary_message='Persistent Windows runner could not reach GitHub before checkout.'
+          elif [ "$ACQUIRE_RUNNER_LOCK_OUTCOME" = "failure" ] || [ "$RUNNER_AVAILABLE_OUTCOME" = "failure" ]; then
+            result=failure
+            failure_class=infra
+            failure_boundary_id=runner-busy
+            failure_boundary_message='Another destructive Windows runner job held the runner; the canary stopped before touching runner state.'
           elif [ "$PREFLIGHT_RESET_RUNNER_OUTCOME" = "failure" ] || [ "$RESET_RUNNER_OUTCOME" = "failure" ] || [ "$RESTORE_RUNNER_DNS_OUTCOME" = "failure" ]; then
             result=failure
             failure_class=infra

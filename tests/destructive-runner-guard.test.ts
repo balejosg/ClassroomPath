@@ -40,6 +40,53 @@ describe('destructive Windows runner guard', () => {
     );
   });
 
+  test('ignores destructive jobs that are only queued or waiting for a runner', () => {
+    // A queued job holds no runner and has mutated nothing. On a single-runner
+    // label set it is usually queued precisely because the current job holds
+    // the runner, so counting it would fail the job that is actually running.
+    const blockingJobs = findBlockingDestructiveRunnerJobs({
+      currentRunId: '200',
+      runs: [
+        {
+          id: 100,
+          name: 'Production Client Update Canary',
+          run_number: 42,
+          status: 'queued',
+          html_url: 'https://github.example/runs/100',
+        },
+        {
+          id: 101,
+          name: 'Windows Firefox Canary',
+          run_number: 43,
+          status: 'waiting',
+          html_url: 'https://github.example/runs/101',
+        },
+      ],
+      jobsByRunId: {
+        100: [
+          {
+            name: 'Windows Client Self-Update Canary',
+            status: 'queued',
+            conclusion: null,
+            runner_name: null,
+            labels: ['self-hosted', 'Windows', 'classroompath'],
+          },
+        ],
+        101: [
+          {
+            name: 'Windows Firefox Canary',
+            status: 'waiting',
+            conclusion: null,
+            runner_name: null,
+            labels: ['self-hosted', 'Windows', 'classroompath'],
+          },
+        ],
+      },
+    });
+
+    assert.deepEqual(blockingJobs, []);
+  });
+
   test('ignores the current run and non-destructive jobs', () => {
     const blockingJobs = findBlockingDestructiveRunnerJobs({
       currentRunId: '100',

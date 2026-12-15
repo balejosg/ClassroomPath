@@ -2446,6 +2446,28 @@ test('windows bootstrap canary classifies failure_class infra vs product', () =>
   assert.match(text, /echo "failure_class=\$failure_class" >> "\$GITHUB_OUTPUT"/);
 });
 
+test('windows bootstrap canary classifies a busy runner as infra, not as a product failure', () => {
+  // deploy.yml retries an infra failure and treats any other failure as a reason
+  // for production recovery, so a busy runner must never surface as product.
+  const workflow = readProjectWorkflow('.github/workflows/windows-production-bootstrap-canary.yml');
+  const steps = (workflow.jobs?.['windows-production-bootstrap-canary']?.steps ?? []) as Array<
+    Record<string, unknown>
+  >;
+  const guardStep = steps.find(
+    (step) => step.name === 'Assert destructive Windows runner is available'
+  );
+  assert.equal(guardStep?.id, 'assert-runner-available');
+
+  const resultStep = steps.find((step) => step.id === 'result');
+  const env = (resultStep?.env ?? {}) as Record<string, string>;
+  assert.equal(env.ACQUIRE_RUNNER_LOCK_OUTCOME, '${{ steps.acquire-runner-lock.outcome }}');
+  assert.equal(env.RUNNER_AVAILABLE_OUTCOME, '${{ steps.assert-runner-available.outcome }}');
+  assert.match(
+    String(resultStep?.run ?? ''),
+    /"\$ACQUIRE_RUNNER_LOCK_OUTCOME" = "failure" \] \|\| \[ "\$RUNNER_AVAILABLE_OUTCOME" = "failure" \]; then\n\s+result=failure\n\s+failure_class=infra\n\s+failure_boundary_id=runner-busy/
+  );
+});
+
 test('every ClassroomPath workflow job using windows-runner-reset.ps1 holds the shared Windows runner lock', () => {
   const workflows = [
     {
