@@ -270,9 +270,9 @@ describe('Release candidate workflow contracts', () => {
         publishManifestActionText.includes('--metadata-file') &&
         publishManifestActionText.includes('containerimage.descriptor') &&
         publishManifestActionText.includes('containerimage.digest') &&
-        publishManifestActionText.includes('docker buildx imagetools inspect') &&
-        publishManifestActionText.includes('seq 1 36') &&
-        publishManifestActionText.includes('Waiting for manifest digest') &&
+        publishManifestActionText.includes(
+          'bash scripts/wait-for-manifest-digest.sh "$inspect_ref"'
+        ) &&
         publishManifestActionText.includes('amd64-digest') &&
         publishManifestActionText.includes('arm64-digest')
     );
