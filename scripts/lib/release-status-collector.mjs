@@ -25,6 +25,7 @@ import {
 import {
   OPENPATH_PRERELEASE_APT_REQUIRED_CHECK,
   resolveOpenPathRequiredChecks,
+  selectLatestCheckRuns,
 } from './openpath-ci-checks.mjs';
 import {
   buildCanonicalReleaseManifest,
@@ -387,19 +388,8 @@ function parseCheckRuns(payload) {
   return Array.isArray(payload?.check_runs) ? payload.check_runs : [];
 }
 
-function parseCheckRunTimestamp(checkRun) {
-  const timestamp = Date.parse(checkRun?.completed_at ?? checkRun?.started_at ?? '');
-  return Number.isNaN(timestamp) ? 0 : timestamp;
-}
-
 function summarizeRequiredChecks(checkRuns, requiredChecks) {
-  const latestByName = new Map();
-  for (const checkRun of checkRuns) {
-    const previous = latestByName.get(checkRun.name);
-    if (!previous || parseCheckRunTimestamp(checkRun) >= parseCheckRunTimestamp(previous)) {
-      latestByName.set(checkRun.name, checkRun);
-    }
-  }
+  const latestByName = selectLatestCheckRuns(checkRuns);
 
   return requiredChecks.map((name) => {
     const checkRun = latestByName.get(name);

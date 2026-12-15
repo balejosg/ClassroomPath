@@ -962,6 +962,48 @@ describe('OpenPath required check auto-dispatch', () => {
 
 describe('classifyRequiredCheckWaitState', () => {
   const aptCheck = 'Publish Prerelease to APT Repository / Publish to APT Repository (unstable)';
+  const contractCheck =
+    'Publish Promotion Contract v2 / Verify and publish exact-SHA promotion contract';
+
+  it('accepts the exact-SHA v2 contract when OpenPath reused a verified .deb', () => {
+    const contractRun = (overrides = {}) => ({
+      name: contractCheck,
+      status: 'completed',
+      conclusion: 'success',
+      completed_at: '2026-12-14T15:20:00Z',
+      ...overrides,
+    });
+    // A skipped reusable workflow only reports its caller job name.
+    const skippedApt = {
+      name: 'Publish Prerelease to APT Repository',
+      status: 'completed',
+      conclusion: 'skipped',
+      completed_at: '2026-12-14T15:09:47Z',
+    };
+    const classify = (checkRuns: Array<Record<string, unknown>>) =>
+      classifyRequiredCheckWaitState({ checkRuns, requiredChecks: [aptCheck] });
+
+    assert.equal(classify([skippedApt, contractRun()]).kind, 'passed');
+    assert.equal(
+      classify([skippedApt]).kind,
+      'pending',
+      'a skipped APT publish alone is not evidence'
+    );
+    assert.equal(
+      classify([skippedApt, contractRun({ status: 'in_progress', conclusion: null })]).kind,
+      'pending'
+    );
+    assert.equal(
+      classify([skippedApt, contractRun({ conclusion: 'failure' })]).kind,
+      'terminal_failure'
+    );
+    assert.equal(
+      classify([{ name: aptCheck, status: 'completed', conclusion: 'failure' }, contractRun()])
+        .kind,
+      'terminal_failure',
+      'a real APT publish result always wins over the contract'
+    );
+  });
 
   it('classifies missing checks as pending for wait mode', () => {
     const state = classifyRequiredCheckWaitState({

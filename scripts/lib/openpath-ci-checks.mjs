@@ -18,6 +18,12 @@ export const OPENPATH_BASE_REQUIRED_CHECKS = ['CI Success'];
 export const OPENPATH_PRERELEASE_APT_REQUIRED_CHECK =
   'Publish Prerelease to APT Repository / Publish to APT Repository (unstable)';
 
+// OpenPath publishes this check only after its APT publish succeeded or, when the
+// Linux inputs are unchanged, after re-verifying the inherited .deb by hash. In
+// the second case the APT publish job is skipped and its check never exists.
+export const OPENPATH_PROMOTION_CONTRACT_CHECK =
+  'Publish Promotion Contract v2 / Verify and publish exact-SHA promotion contract';
+
 export const OPENPATH_WEDU_CAPTIVE_PORTAL_REQUIRED_CHECK = 'WEDU captive portal lab';
 
 export const OPENPATH_HIGH_RISK_REQUIRED_CHECKS = [
@@ -155,6 +161,11 @@ export function selectLatestCheckRuns(checkRuns) {
     if (nextTime >= previousTime) {
       latestByName.set(checkRun.name, checkRun);
     }
+  }
+
+  const contractRun = latestByName.get(OPENPATH_PROMOTION_CONTRACT_CHECK);
+  if (contractRun && !latestByName.has(OPENPATH_PRERELEASE_APT_REQUIRED_CHECK)) {
+    latestByName.set(OPENPATH_PRERELEASE_APT_REQUIRED_CHECK, contractRun);
   }
 
   return latestByName;
