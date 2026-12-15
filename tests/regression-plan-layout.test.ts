@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
 import { describe, test } from 'node:test';
 
 import { resolveRegressionPlan } from '../scripts/lib/regression-plan.mjs';
+import { REGRESSION_PLAN_EXCLUSIONS } from '../scripts/lib/verification-catalog.mjs';
 
 describe('regression plan layout', () => {
   test('canonical CI commands execute exact release reader and SSH wrapper suites once', () => {
@@ -79,5 +81,24 @@ describe('regression plan layout', () => {
         releaseAutomationPlan.includes('tests/verification-pipeline.test.ts'),
       'release automation regression should compose the sharded workflow suites with the release verification suites'
     );
+  });
+
+  test('every root test suite runs in CI unless it is excluded with a reason', () => {
+    // check-test-files.sh only proves a test file exists. Without this, 64 suites
+    // (including a broken one) sat outside every plan and never ran anywhere.
+    const rootSuites = readdirSync(new URL('.', import.meta.url))
+      .filter((name) => name.endsWith('.test.ts'))
+      .map((name) => `tests/${name}`);
+    const ciSuites = new Set(resolveRegressionPlan('release-automation'));
+    const excluded = new Map(Object.entries(REGRESSION_PLAN_EXCLUSIONS));
+
+    const unplanned = rootSuites.filter((file) => !ciSuites.has(file) && !excluded.has(file));
+    assert.deepEqual(unplanned, [], 'add these suites to a regression plan');
+
+    for (const [file, reason] of excluded) {
+      assert.ok(rootSuites.includes(file), `stale exclusion: ${file} does not exist`);
+      assert.ok(!ciSuites.has(file), `${file} is both excluded and planned`);
+      assert.ok(String(reason).trim().length > 20, `${file} needs a real exclusion reason`);
+    }
   });
 });

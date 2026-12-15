@@ -155,7 +155,7 @@ Tests over CI workflow structure, cache measurement, routing measurement, and si
 | ci-routing-measurement.test.ts              | 58    | `scripts/measure-ci-routing.mjs`: CI routing samples for ClassroomPath (scripts/lib/release-candidate-components.mjs, scripts/deploy-production-remote.sh)                    | CI routing measurement script or sampled file paths change           |
 | ci-signal-policy.test.ts                    | 341   | `scripts/ci-signal-policy.mjs`: freshness windows, scheduled same-SHA suppression, manual dispatch policy, deploy workflow evidence selectors, multiline output normalization | CI signal policy logic changes                                       |
 | ci-workflow-hygiene.test.ts                 | 188   | `scripts/ci-workflow-hygiene.mjs`: stale-run detection, dry-run default, explicit cancel opt-in                                                                               | CI workflow hygiene script changes                                   |
-| regression-plan-layout.test.ts              | 40    | `scripts/lib/regression-plan.mjs`: sharded ops suites instead of monolith regression plans                                                                                    | Regression plan layout or sharding changes                           |
+| regression-plan-layout.test.ts              | 40    | `scripts/lib/regression-plan.mjs`: sharded ops suites instead of monolith regression plans; every root suite is planned or in `REGRESSION_PLAN_EXCLUSIONS`                    | Regression plan layout or sharding changes                           |
 
 ---
 
