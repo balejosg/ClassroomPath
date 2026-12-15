@@ -62,17 +62,20 @@ vi.mock('../openpath/public-shell', () => ({
     initialSelectedClassroomId,
     onInitialSelectedClassroomIdConsumed,
     renderWindowsInstallAction,
+    renderEnrollmentPinPanel,
   }: {
     canDeleteClassroom?: boolean;
     initialSelectedClassroomId?: string | null;
     onInitialSelectedClassroomIdConsumed?: () => void;
     renderWindowsInstallAction?: (classroomId: string) => React.ReactNode;
+    renderEnrollmentPinPanel?: (classroomId: string, variant: 'bar' | 'modal') => React.ReactNode;
   }) => (
     <div>
       <div>Classrooms View</div>
       <div>Can delete classrooms: {String(canDeleteClassroom)}</div>
       <div>Initial classroom: {initialSelectedClassroomId ?? 'none'}</div>
       {renderWindowsInstallAction?.('classroom-selected')}
+      {renderEnrollmentPinPanel?.('classroom-selected', 'bar')}
       <button onClick={() => onInitialSelectedClassroomIdConsumed?.()}>
         Consumir selección inicial
       </button>
@@ -134,6 +137,14 @@ vi.mock('../components/WindowsOfflineInstallerAction', () => ({
   ),
 }));
 
+vi.mock('../components/EnrollmentPinPanel', () => ({
+  default: ({ classroomId, variant }: { classroomId: string; variant?: string }) => (
+    <span data-testid="enrollment-pin-panel-shell">
+      PIN {classroomId} {variant}
+    </span>
+  ),
+}));
+
 import ClassroomPathShell from '../ClassroomPathShell';
 
 function renderShell(props?: React.ComponentProps<typeof ClassroomPathShell>) {
@@ -190,7 +201,7 @@ describe('ClassroomPathShell', () => {
     );
   });
 
-  it('passes the selected classroom id to the Windows action through the public callback', () => {
+  it('passes the selected classroom id to the Windows action through the public callback for admins', () => {
     window.history.pushState({}, '', '/classrooms');
 
     renderShell({ userRole: 'admin' });
@@ -198,6 +209,19 @@ describe('ClassroomPathShell', () => {
     expect(screen.getByTestId('windows-install-action')).toHaveTextContent(
       'Installer classroom-selected'
     );
+    expect(screen.getByTestId('enrollment-pin-panel-shell')).toHaveTextContent(
+      'PIN classroom-selected bar'
+    );
+  });
+
+  it('hides the Windows installer action and PIN panel for teachers', () => {
+    mockIsAdmin.mockReturnValue(false);
+    window.history.pushState({}, '', '/classrooms');
+
+    renderShell({ userRole: 'teacher' });
+
+    expect(screen.queryByTestId('windows-install-action')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('enrollment-pin-panel-shell')).not.toBeInTheDocument();
   });
 
   it('keeps non-classrooms routes outside desktop viewport containment', () => {

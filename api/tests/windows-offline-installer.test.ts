@@ -19,8 +19,10 @@ describe('windows-offline-installer tRPC router', () => {
     assert.equal(typeof routerModule.windowsOfflineInstallerRouter.generate, 'function');
   });
 
-  test('generate is a teacher/admin-guarded mutation with a bounded classroomId input', () => {
-    assert.match(ROUTER_SOURCE, /teacherOrAdminProcedure/);
+  test('generate is an admin-guarded mutation with a bounded classroomId input', () => {
+    assert.match(ROUTER_SOURCE, /tenantAdminProcedure/);
+    assert.match(ROUTER_SOURCE, /adminProcedure/);
+    assert.doesNotMatch(ROUTER_SOURCE, /teacherOrAdminProcedure/);
     assert.match(ROUTER_SOURCE, /\.mutation\(/);
     assert.match(ROUTER_SOURCE, /classroomId: z\.string\(\)\.min\(1\)\.max\(128\)/);
     assert.match(ROUTER_SOURCE, /generateClassroomPathWindowsOfflineInstaller/);

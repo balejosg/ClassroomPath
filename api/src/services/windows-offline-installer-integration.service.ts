@@ -34,11 +34,13 @@ export async function generateClassroomPathWindowsOfflineInstaller(
   const assertClassroomAccess = dependencies.assertClassroomAccess ?? assertOrgClassroomAccess;
   const gateway = dependencies.gateway ?? openPathGateway;
 
-  await assertClassroomAccess(input.organizationId, input.classroomId);
+  if (input.classroomId.trim().length > 0) {
+    await assertClassroomAccess(input.organizationId, input.classroomId);
+  }
 
   return gateway.generateWindowsOfflineInstaller({
     req: input.req,
     token: input.token,
-    input: { classroomId: input.classroomId },
+    input: input.classroomId.trim().length > 0 ? { classroomId: input.classroomId } : {},
   });
 }

@@ -12,16 +12,16 @@ interface InstallerResult {
   fileName: string;
   version: string;
   sha256: string;
-  tokenExpiresAt: string;
   downloadUrl: string;
   downloadExpiresAt: string;
+  reusable: boolean;
 }
 
 interface InstallerMetadata {
   fileName: string;
   version: string;
   sha256: string;
-  tokenExpiresAt: string;
+  reusable: boolean;
 }
 
 export default function WindowsOfflineInstallerAction({ classroomId }: Props): React.ReactElement {
@@ -46,7 +46,7 @@ export default function WindowsOfflineInstallerAction({ classroomId }: Props): R
         fileName: nextResult.fileName,
         version: nextResult.version,
         sha256: nextResult.sha256,
-        tokenExpiresAt: nextResult.tokenExpiresAt,
+        reusable: nextResult.reusable,
       });
       setDownloadHref(nextResult.downloadUrl);
       setProgress('ready');
@@ -141,8 +141,8 @@ export default function WindowsOfflineInstallerAction({ classroomId }: Props): R
           {t('cp.offlineInstaller.metadata', {
             version: result.version,
             sha256: result.sha256.slice(0, 12),
-            expiresAt: result.tokenExpiresAt,
           })}
+          {result.reusable ? ` · ${t('cp.offlineInstaller.reusable')}` : null}
         </span>
       ) : null}
     </div>

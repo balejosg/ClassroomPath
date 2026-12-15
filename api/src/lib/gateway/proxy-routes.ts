@@ -2,7 +2,7 @@ import type { Express, Request, RequestHandler } from 'express';
 import { createProxyMiddleware } from 'http-proxy-middleware';
 
 import { createGatewayErrorBody } from '../gateway-hardening.js';
-import { injectEnrollTicketAuth } from '../enroll-ticket-proxy.js';
+import { injectEnrollTicketAuth, preserveClientIpHeader } from '../enroll-ticket-proxy.js';
 import {
   OPENPATH_PROXY_MANIFEST,
   findBlockedOpenPathPassthroughPath,
@@ -34,7 +34,13 @@ export function registerGatewayProxyRoutes(app: Express, options: GatewayProxyRo
       pathRewrite: (_path: string, req: Request) =>
         rewriteOpenPathProxyUrl(req.originalUrl || req.url),
       on: {
-        proxyReq: injectEnrollTicketAuth,
+        proxyReq: (
+          proxyReq: Parameters<typeof injectEnrollTicketAuth>[0],
+          req: Parameters<typeof preserveClientIpHeader>[1]
+        ) => {
+          injectEnrollTicketAuth(proxyReq, req);
+          preserveClientIpHeader(proxyReq, req);
+        },
       },
       ...('proxyTimeout' in route ? { proxyTimeout: route.proxyTimeout } : {}),
       ...('timeout' in route ? { timeout: route.timeout } : {}),

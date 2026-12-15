@@ -8,9 +8,9 @@ type InstallerResult = {
   fileName: string;
   version: string;
   sha256: string;
-  tokenExpiresAt: string;
   downloadUrl: string;
   downloadExpiresAt: string;
+  reusable: boolean;
 };
 
 type MutationOptions = {
@@ -45,7 +45,8 @@ const t = (key: string, params?: Record<string, string>) => {
     'cp.offlineInstaller.generating': 'Generating installer…',
     'cp.offlineInstaller.retryAction': 'Retry download',
     'cp.offlineInstaller.error': 'Could not generate the installer.',
-    'cp.offlineInstaller.metadata': `v${params?.version} · SHA-256 ${params?.sha256}… · token expires ${params?.expiresAt}`,
+    'cp.offlineInstaller.metadata': `v${params?.version} · SHA-256 ${params?.sha256}…`,
+    'cp.offlineInstaller.reusable': 'Reusable · works for any classroom and does not expire',
   };
   return catalog[key] ?? key;
 };
@@ -58,12 +59,12 @@ function buildResult(
   downloadUrl = '/api/windows-offline-installer/download?ref=opaque-reference'
 ): InstallerResult {
   return {
-    fileName: 'OpenPath-Offline-Setup.exe',
+    fileName: 'OpenPath-Windows-Setup.exe',
     version: '4.1.0',
     sha256: 'a'.repeat(64),
-    tokenExpiresAt: '2026-08-22T00:00:00.000Z',
     downloadUrl,
     downloadExpiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+    reusable: true,
   };
 }
 

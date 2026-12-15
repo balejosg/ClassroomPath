@@ -87,7 +87,6 @@ const WINDOWS_OFFLINE_INSTALLER_METADATA_SCHEMA = z
       .regex(/^[A-Za-z0-9][A-Za-z0-9 ._-]*\.exe$/i),
     version: z.string().min(1).max(128),
     sha256: z.string().regex(/^[0-9a-f]{64}$/),
-    tokenExpiresAt: z.string().min(1),
     downloadUrl: z
       .string()
       .url()
@@ -110,16 +109,45 @@ const WINDOWS_OFFLINE_INSTALLER_METADATA_SCHEMA = z
         }
       }),
     downloadExpiresAt: z.string().min(1),
+    reusable: z.literal(true),
   })
   .strict();
+
+const ENROLLMENT_PIN_FORMATTED_PATTERN =
+  /^[23456789ABCDEFGHJKMNPQRSTVWXYZ]{4}-[23456789ABCDEFGHJKMNPQRSTVWXYZ]{4}$/;
+
+const ENROLLMENT_PIN_STATE_SCHEMA = z
+  .object({
+    active: z.boolean(),
+    pin: z.string().regex(ENROLLMENT_PIN_FORMATTED_PATTERN).nullable(),
+    expiresAt: z.string().min(1).nullable(),
+    useCount: z.number().int().min(0),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.active && (value.pin === null || value.expiresAt === null)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Active enrollment PIN requires pin and expiresAt',
+      });
+    }
+    if (!value.active && (value.pin !== null || value.expiresAt !== null)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Inactive enrollment PIN must not contain pin or expiresAt',
+      });
+    }
+  });
 
 export type OpenPathWindowsOfflineInstallerMetadata = z.infer<
   typeof WINDOWS_OFFLINE_INSTALLER_METADATA_SCHEMA
 >;
 
 export type OpenPathWindowsOfflineInstallerInput = {
-  classroomId: string;
+  classroomId?: string;
 };
+
+export type OpenPathClassroomEnrollmentPinState = z.infer<typeof ENROLLMENT_PIN_STATE_SCHEMA>;
 
 export interface OpenPathGateway {
   healthLive(): Promise<unknown>;
@@ -140,6 +168,21 @@ export interface OpenPathGateway {
       input: OpenPathWindowsOfflineInstallerInput;
     }
   ): Promise<OpenPathWindowsOfflineInstallerMetadata>;
+  getActiveClassroomEnrollmentPin(
+    params: AuthenticatedOpenPathGatewayParams & {
+      input: OpenPathWindowsOfflineInstallerInput;
+    }
+  ): Promise<OpenPathClassroomEnrollmentPinState>;
+  generateClassroomEnrollmentPin(
+    params: AuthenticatedOpenPathGatewayParams & {
+      input: OpenPathWindowsOfflineInstallerInput;
+    }
+  ): Promise<OpenPathClassroomEnrollmentPinState>;
+  revokeClassroomEnrollmentPin(
+    params: AuthenticatedOpenPathGatewayParams & {
+      input: OpenPathWindowsOfflineInstallerInput;
+    }
+  ): Promise<OpenPathClassroomEnrollmentPinState>;
 }
 
 export interface OpenPathGatewayOptions {
@@ -226,6 +269,38 @@ function throwSafeWindowsOfflineInstallerError(error: unknown): never {
   throw new TRPCError({
     code: 'INTERNAL_SERVER_ERROR',
     message: 'Failed to generate offline installer',
+  });
+}
+
+function throwSafeEnrollmentPinError(error: unknown): never {
+  if (error instanceof TRPCError) {
+    if (error.message === 'OpenPath returned invalid enrollment PIN metadata') {
+      throw error;
+    }
+
+    switch (error.code) {
+      case 'UNAUTHORIZED':
+        throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Authentication required' });
+      case 'FORBIDDEN':
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'Admin access required' });
+      case 'NOT_FOUND':
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Classroom not found' });
+      case 'SERVICE_UNAVAILABLE':
+      case 'BAD_GATEWAY':
+      case 'GATEWAY_TIMEOUT':
+      case 'TIMEOUT':
+        throw new TRPCError({
+          code: 'SERVICE_UNAVAILABLE',
+          message: 'Enrollment PIN capability unavailable',
+        });
+      default:
+        break;
+    }
+  }
+
+  throw new TRPCError({
+    code: 'INTERNAL_SERVER_ERROR',
+    message: 'Failed to manage enrollment PIN',
   });
 }
 
@@ -321,6 +396,90 @@ export function createOpenPathGateway(options: OpenPathGatewayOptions = {}): Ope
         };
       } catch (error) {
         throwSafeWindowsOfflineInstallerError(error);
+      }
+    },
+
+    getActiveClassroomEnrollmentPin: async (params) => {
+      try {
+        const payload = await callOpenPathTrpc(
+          buildCallOptions(
+            {
+              procedure: 'enrollmentPin.getActivePin',
+              req: params.req,
+              token: params.token,
+              includeAuth: true,
+              input: params.input,
+              defaultErrorCode: 'INTERNAL_SERVER_ERROR',
+              upstreamFailureMessage: 'Failed to read enrollment PIN',
+              unavailableMessage: 'Enrollment PIN capability unavailable',
+              unavailableCode: 'SERVICE_UNAVAILABLE',
+            },
+            fetchImpl
+          )
+        );
+        return parseOpenPathPayload(
+          payload,
+          ENROLLMENT_PIN_STATE_SCHEMA,
+          'OpenPath returned invalid enrollment PIN metadata'
+        );
+      } catch (error) {
+        throwSafeEnrollmentPinError(error);
+      }
+    },
+
+    generateClassroomEnrollmentPin: async (params) => {
+      try {
+        const payload = await callOpenPathTrpc(
+          buildCallOptions(
+            {
+              procedure: 'enrollmentPin.generatePin',
+              req: params.req,
+              token: params.token,
+              includeAuth: true,
+              input: params.input,
+              defaultErrorCode: 'INTERNAL_SERVER_ERROR',
+              upstreamFailureMessage: 'Failed to generate enrollment PIN',
+              unavailableMessage: 'Enrollment PIN capability unavailable',
+              unavailableCode: 'SERVICE_UNAVAILABLE',
+            },
+            fetchImpl
+          )
+        );
+        return parseOpenPathPayload(
+          payload,
+          ENROLLMENT_PIN_STATE_SCHEMA,
+          'OpenPath returned invalid enrollment PIN metadata'
+        );
+      } catch (error) {
+        throwSafeEnrollmentPinError(error);
+      }
+    },
+
+    revokeClassroomEnrollmentPin: async (params) => {
+      try {
+        const payload = await callOpenPathTrpc(
+          buildCallOptions(
+            {
+              procedure: 'enrollmentPin.revokePin',
+              req: params.req,
+              token: params.token,
+              includeAuth: true,
+              input: params.input,
+              defaultErrorCode: 'INTERNAL_SERVER_ERROR',
+              upstreamFailureMessage: 'Failed to revoke enrollment PIN',
+              unavailableMessage: 'Enrollment PIN capability unavailable',
+              unavailableCode: 'SERVICE_UNAVAILABLE',
+            },
+            fetchImpl
+          )
+        );
+        return parseOpenPathPayload(
+          payload,
+          ENROLLMENT_PIN_STATE_SCHEMA,
+          'OpenPath returned invalid enrollment PIN metadata'
+        );
+      } catch (error) {
+        throwSafeEnrollmentPinError(error);
       }
     },
 

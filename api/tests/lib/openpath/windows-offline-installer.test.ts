@@ -19,12 +19,12 @@ function errorResponse(status: number, message: string): Response {
 }
 
 const metadata = {
-  fileName: 'OpenPath-Aula-1-Windows-Setup.exe',
+  fileName: 'OpenPath-Windows-Setup.exe',
   version: '4.1.0',
   sha256: 'a'.repeat(64),
-  tokenExpiresAt: '2026-08-28T10:00:00.000Z',
   downloadUrl: 'https://classroompath.example/api/windows-offline-installer/download?ref=opaque-A',
   downloadExpiresAt: '2026-08-28T08:10:00.000Z',
+  reusable: true,
 };
 
 describe('OpenPathGateway Windows offline installer adapter', () => {
@@ -213,6 +213,94 @@ describe('OpenPathGateway Windows offline installer adapter', () => {
         error instanceof TRPCError &&
         error.code === 'INTERNAL_SERVER_ERROR' &&
         error.message === 'OpenPath returned invalid offline installer metadata'
+    );
+  });
+
+  it('connects PIN query and mutation contracts with auth and tenant headers', async () => {
+    const requests: Array<{
+      url: string;
+      method: string;
+      headers: Record<string, string>;
+      body: string;
+    }> = [];
+    const activePin = {
+      active: true,
+      pin: 'A7K9-3M2P',
+      expiresAt: '2026-08-28T10:00:00.000Z',
+      useCount: 1,
+    };
+    const inactivePin = { active: false, pin: null, expiresAt: null, useCount: 0 };
+    const responses = [activePin, activePin, inactivePin];
+    const gateway = createOpenPathGateway({
+      fetchImpl: async (input, init) => {
+        requests.push({
+          url: String(input),
+          method: String(init?.method),
+          headers: init?.headers as Record<string, string>,
+          body: String(init?.body),
+        });
+        return trpcResponse(responses[requests.length - 1]);
+      },
+    });
+
+    const active = await gateway.getActiveClassroomEnrollmentPin({
+      req: { headers: { 'x-forwarded-for': '203.0.113.7' } },
+      token: 'admin-token',
+      input: { classroomId: 'classroom-7' },
+    });
+    const generated = await gateway.generateClassroomEnrollmentPin({
+      token: 'admin-token',
+      input: { classroomId: 'classroom-7' },
+    });
+    const revoked = await gateway.revokeClassroomEnrollmentPin({
+      token: 'admin-token',
+      input: { classroomId: 'classroom-7' },
+    });
+
+    assert.deepEqual(active, activePin);
+    assert.deepEqual(generated, activePin);
+    assert.deepEqual(revoked, inactivePin);
+    assert.deepEqual(
+      requests.map((request) => request.url.replace(/^https?:\/\/[^/]+/, '')),
+      [
+        '/trpc/enrollmentPin.getActivePin',
+        '/trpc/enrollmentPin.generatePin',
+        '/trpc/enrollmentPin.revokePin',
+      ]
+    );
+    assert.equal(requests[0]?.headers.Authorization, 'Bearer admin-token');
+    assert.equal(requests[0]?.headers['X-Forwarded-For'], '203.0.113.7');
+    assert.deepEqual(JSON.parse(requests[0]?.body ?? '{}'), { classroomId: 'classroom-7' });
+  });
+
+  it('maps invalid PIN metadata and authorization failures to safe wrapper errors', async () => {
+    const invalidGateway = createOpenPathGateway({
+      fetchImpl: async () =>
+        trpcResponse({ active: true, pin: 'plaintext-pin', expiresAt: null, useCount: 0 }),
+    });
+    await assert.rejects(
+      invalidGateway.getActiveClassroomEnrollmentPin({
+        token: 'admin-token',
+        input: { classroomId: 'classroom-7' },
+      }),
+      (error: unknown) =>
+        error instanceof TRPCError &&
+        error.code === 'INTERNAL_SERVER_ERROR' &&
+        error.message === 'OpenPath returned invalid enrollment PIN metadata'
+    );
+
+    const forbiddenGateway = createOpenPathGateway({
+      fetchImpl: async () => errorResponse(403, 'internal'),
+    });
+    await assert.rejects(
+      forbiddenGateway.generateClassroomEnrollmentPin({
+        token: 'teacher-token',
+        input: { classroomId: 'classroom-7' },
+      }),
+      (error: unknown) =>
+        error instanceof TRPCError &&
+        error.code === 'FORBIDDEN' &&
+        error.message === 'Admin access required'
     );
   });
 

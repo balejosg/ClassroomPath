@@ -126,6 +126,9 @@ export const CROSS_TENANT_CASES: Record<string, CrossTenantCase> = {
     favorite: true,
   })),
   'windowsOfflineInstaller.generate': reject('NOT_FOUND', (a) => ({ classroomId: a.classroomId })),
+  'enrollmentPin.getActivePin': reject('NOT_FOUND', (a) => ({ classroomId: a.classroomId })),
+  'enrollmentPin.generatePin': reject('NOT_FOUND', (a) => ({ classroomId: a.classroomId })),
+  'enrollmentPin.revokePin': reject('NOT_FOUND', (a) => ({ classroomId: a.classroomId })),
   // listTenantClassroomMachines (classroom-machine-access.service.ts)
   // short-circuits to `[]` when the caller org owns zero classrooms, before
   // the specific-classroomId membership check runs. Tenant B is seeded with

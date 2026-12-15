@@ -25,6 +25,7 @@ import {
 import { isAdmin } from './openpath/public-auth';
 
 import { GroupLibrary } from './components/GroupLibrary';
+import EnrollmentPinPanel from './components/EnrollmentPinPanel';
 import WindowsOfflineInstallerAction from './components/WindowsOfflineInstallerAction';
 import { PolicyLibraryButton } from './components/PolicyLibraryButton';
 import { OrganizationUsers } from './views/OrganizationUsers';
@@ -68,6 +69,11 @@ function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellPr
   const libraryAction = canUseLibrary ? (
     <PolicyLibraryButton onClick={() => setLibraryOpen(true)} />
   ) : undefined;
+  const ClassroomsWithEnrollmentPin = Classrooms as React.ComponentType<
+    React.ComponentProps<typeof Classrooms> & {
+      renderEnrollmentPinPanel?: (classroomId: string, variant: 'bar' | 'modal') => React.ReactNode;
+    }
+  >;
 
   const shellClassName = cx(
     'flex min-h-screen bg-slate-50 font-sans text-slate-900',
@@ -173,14 +179,21 @@ function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellPr
               <Route
                 path="/classrooms"
                 element={
-                  <Classrooms
+                  <ClassroomsWithEnrollmentPin
                     canDeleteClassroom={userRole === 'admin' || userRole === 'teacher'}
                     initialSelectedClassroomId={pendingSelectedClassroomId}
                     onInitialSelectedClassroomIdConsumed={handlePendingSelectedClassroomIdConsumed}
                     renderWindowsInstallAction={
-                      canUseLibrary
+                      admin
                         ? (classroomId) => (
                             <WindowsOfflineInstallerAction classroomId={classroomId} />
+                          )
+                        : undefined
+                    }
+                    renderEnrollmentPinPanel={
+                      admin
+                        ? (classroomId, variant) => (
+                            <EnrollmentPinPanel classroomId={classroomId} variant={variant} />
                           )
                         : undefined
                     }
