@@ -67,7 +67,7 @@ function createLinuxCanaryRuntimeHarness(
   shim('tee', `if [ "$1" = "-a" ]; then shift; fi; cat >> "$1"`);
   shim(
     'node',
-    `echo "node $* firefox-extension-path=\${LINUX_AJAX_AUTO_ALLOW_FIREFOX_EXTENSION_PATH:-}" >> "${nodeCallsPath}"; if [ "$1" = "-e" ]; then exec /usr/bin/node "$@"; fi; echo '{"ok":false,"failureBoundary":{"id":"node-rich","message":"rich artifact"}}' > production-linux-ajax-auto-allow-canary.json; exit ${options.nodeCanaryExitCode ?? 0}`
+    `echo "node $* firefox-extension-path=\${LINUX_AJAX_AUTO_ALLOW_FIREFOX_EXTENSION_PATH:-}" >> "${nodeCallsPath}"; if [ "$1" = "-e" ]; then exec ${JSON.stringify(process.execPath)} "$@"; fi; echo '{"ok":false,"failureBoundary":{"id":"node-rich","message":"rich artifact"}}' > production-linux-ajax-auto-allow-canary.json; exit ${options.nodeCanaryExitCode ?? 0}`
   );
   shim(
     'curl',
