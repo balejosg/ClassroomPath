@@ -417,6 +417,7 @@ export const REGRESSION_PLAN_DEFINITIONS = {
       'tests/destructive-runner-guard.test.ts',
       'tests/failure-brief.test.ts',
       'tests/firefox-release-assets-cache.test.ts',
+      'tests/generate-staging-windows-installer.test.ts',
       'tests/ghcr-preflight.test.ts',
       'tests/git-process.test.ts',
       'tests/github-actions-chronic-failures.test.ts',
