@@ -50,6 +50,7 @@ export async function runCreateOrganizationGroupFromRulesWorkflow(params: {
         name: params.name,
         displayName: params.displayName,
         enabled: params.enabled,
+        ownerUserId: params.actorUserId,
         rules: params.rules,
       });
 

@@ -23,5 +23,13 @@ describe('api content copy', () => {
       'example.com is requesting access'
     );
     assert.equal(spanish.push.newDomainRequestBody('example.com'), 'example.com solicita acceso');
+    assert.equal(
+      english.push.newDomainRequestGroupBody('example.com', 'Math', english.push.groupOwnLabel),
+      'example.com is requesting access - Your group: Math'
+    );
+    assert.equal(
+      spanish.push.newDomainRequestGroupBody('example.com', 'Mate', spanish.push.groupCenterLabel),
+      'example.com solicita acceso - Centro: Mate'
+    );
   });
 });

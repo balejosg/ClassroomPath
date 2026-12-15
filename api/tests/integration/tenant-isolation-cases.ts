@@ -286,6 +286,10 @@ export const CROSS_TENANT_CASES: Record<string, CrossTenantCase> = {
     'unsubscribe is scoped to caller user.sub; deleting tenant A endpoint is a no-op',
     true
   ),
+  'push.updateScope': reject('NOT_FOUND', (a) => ({
+    endpoint: a.pushEndpoint,
+    scope: 'own',
+  })),
 
   // ---- auth (tenant-scoped recovery) ----
   'auth.generateResetToken': reject('FORBIDDEN', (a) => ({ email: a.userEmail })),

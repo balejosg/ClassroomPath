@@ -13,18 +13,20 @@ import {
 } from '../src/services/presenters.js';
 
 describe('presenters', () => {
-  it('presents tenant group summaries with boolean enabled and counts', () => {
+  it('presents tenant group summaries with boolean enabled, counts and ownership', () => {
     const group = {
       id: 'group_1',
       name: 'opaque-name',
       displayName: 'Visible Group',
       enabled: 1,
+      ownerUserId: 'owner_1',
       createdAt: new Date('2026-03-01T10:00:00.000Z'),
       updatedAt: new Date('2026-03-02T10:00:00.000Z'),
     } as any;
 
     const presented = presentTenantGroupSummary({
       group,
+      ownerName: 'Owner One',
       publicName: 'visible-group',
       visibility: 'instance_public',
       counts: {
@@ -37,6 +39,8 @@ describe('presenters', () => {
     assert.strictEqual(presented.name, 'visible-group');
     assert.strictEqual(presented.enabled, true);
     assert.strictEqual(presented.visibility, 'instance_public');
+    assert.strictEqual(presented.ownerUserId, 'owner_1');
+    assert.strictEqual(presented.ownerName, 'Owner One');
     assert.strictEqual(presented.whitelistCount, 2);
     assert.strictEqual(presented.blockedSubdomainCount, 1);
     assert.strictEqual(presented.blockedPathCount, 3);
@@ -66,6 +70,8 @@ describe('presenters', () => {
       },
       EMPTY_RULE_COUNTS
     );
+    assert.strictEqual(summary.ownerUserId, null);
+    assert.strictEqual(summary.ownerName, null);
     assert.strictEqual(lookup.enabled, 0);
     assert.strictEqual(mutation.enabled, false);
   });

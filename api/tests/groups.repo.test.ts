@@ -5,6 +5,7 @@ import { eq, inArray } from 'drizzle-orm';
 import {
   classrooms,
   openpathDb,
+  pushSubscriptions,
   schedules,
   users,
   whitelistGroups,
@@ -15,6 +16,7 @@ import {
   deleteGroupCascade,
   getGroupById,
   getGroupDisplayNamesByIds,
+  getOwnerNamesByIds,
   listGroupClassroomUsageRows,
   updateGroupAndNotify,
 } from '../src/db/openpath-repos/groups.repo.js';
@@ -31,6 +33,94 @@ after(async () => {
 });
 
 describe('groups.repo', () => {
+  it('persists ownerUserId and resolves owner names in batch', async () => {
+    const ownerId = `grepo_owner_${RUN_ID}`;
+    await openpathDb.insert(users).values({
+      id: ownerId,
+      email: `${ownerId}@test.local`,
+      name: 'Group Owner Name',
+      passwordHash: 'hashed',
+      isActive: true,
+      emailVerified: true,
+    });
+
+    try {
+      const created = await createGroupWithRules({
+        name: `grepo-${RUN_ID}-owned`,
+        displayName: 'Owned Group',
+        enabled: 1,
+        ownerUserId: ownerId,
+        rules: [],
+      });
+      createdGroupIds.add(created.id);
+
+      assert.equal(created.ownerUserId, ownerId);
+      const stored = await getGroupById(created.id);
+      assert.equal(stored?.ownerUserId, ownerId);
+
+      const names = await getOwnerNamesByIds([ownerId, ownerId, '', 'missing-owner']);
+      assert.equal(names.get(ownerId), 'Group Owner Name');
+      assert.equal(names.size, 1);
+    } finally {
+      const created = await openpathDb
+        .select({ id: whitelistGroups.id })
+        .from(whitelistGroups)
+        .where(eq(whitelistGroups.ownerUserId, ownerId));
+      for (const group of created) {
+        createdGroupIds.delete(group.id);
+        await openpathDb.delete(whitelistGroups).where(eq(whitelistGroups.id, group.id));
+      }
+      await openpathDb.delete(users).where(eq(users.id, ownerId));
+    }
+  });
+
+  it('deleteGroupCascade removes the deleted group id from push subscriptions', async () => {
+    const ownerId = `grepo_push_${RUN_ID}`;
+    const subscriptionId = `push_${RUN_ID}`;
+    await openpathDb.insert(users).values({
+      id: ownerId,
+      email: `${ownerId}@test.local`,
+      name: 'Push Cleanup User',
+      passwordHash: 'hashed',
+      isActive: true,
+      emailVerified: true,
+    });
+    const created = await createGroupWithRules({
+      name: `grepo-${RUN_ID}-push`,
+      displayName: 'Push Group',
+      enabled: 1,
+      ownerUserId: ownerId,
+      rules: [],
+    });
+    createdGroupIds.add(created.id);
+
+    await openpathDb.insert(pushSubscriptions).values({
+      id: subscriptionId,
+      userId: ownerId,
+      groupIds: [created.id, 'grp-keep'],
+      scope: 'all',
+      endpoint: `https://push.groups-repo.test/${RUN_ID}`,
+      p256dh: 'key',
+      auth: 'auth',
+    });
+
+    try {
+      await deleteGroupCascade(created.id);
+      createdGroupIds.delete(created.id);
+
+      const [row] = await openpathDb
+        .select()
+        .from(pushSubscriptions)
+        .where(eq(pushSubscriptions.id, subscriptionId));
+      assert.deepEqual(row?.groupIds, ['grp-keep']);
+      assert.equal(await getGroupById(created.id), undefined);
+    } finally {
+      await openpathDb.delete(pushSubscriptions).where(eq(pushSubscriptions.id, subscriptionId));
+      await openpathDb.delete(whitelistGroups).where(eq(whitelistGroups.id, created.id));
+      await openpathDb.delete(users).where(eq(users.id, ownerId));
+    }
+  });
+
   it('createGroupWithRules seeds group + rules in one transaction WITHOUT publishing (workflow publishes)', async () => {
     const capture = await startOpenPathNotifyCapture();
     try {
@@ -38,6 +128,7 @@ describe('groups.repo', () => {
         name: `grepo-${RUN_ID}-seeded`,
         displayName: 'Groups Repo Seeded',
         enabled: 1,
+        ownerUserId: null,
         rules: [
           { type: 'whitelist', value: 'seed-a.com', comment: null },
           { type: 'whitelist', value: 'seed-b.com', comment: 'second' },
@@ -67,6 +158,7 @@ describe('groups.repo', () => {
       name: `grepo-${RUN_ID}-upd`,
       displayName: 'Before',
       enabled: 1,
+      ownerUserId: null,
       rules: [],
     });
     createdGroupIds.add(created.id);
@@ -108,6 +200,7 @@ describe('groups.repo', () => {
       name: `grepo-${RUN_ID}-del`,
       displayName: 'Cascade Me',
       enabled: 1,
+      ownerUserId: null,
       rules: [{ type: 'whitelist', value: 'cascade.com', comment: null }],
     });
     createdGroupIds.add(created.id);
@@ -128,6 +221,7 @@ describe('groups.repo', () => {
       name: `grepo-${RUN_ID}-disp`,
       displayName: 'Pretty Name',
       enabled: 1,
+      ownerUserId: null,
       rules: [],
     });
     createdGroupIds.add(withDisplay.id);
@@ -149,6 +243,7 @@ describe('groups.repo', () => {
       name: `grepo-${RUN_ID}-usage`,
       displayName: 'Groups Repo Usage',
       enabled: 1,
+      ownerUserId: null,
       rules: [],
     });
     createdGroupIds.add(group.id);

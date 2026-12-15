@@ -129,6 +129,8 @@ const classroomPathI18nEn = {
   'domainApproval.pending.title': 'Approve domain',
   'domainApproval.domain.label': 'Domain',
   'domainApproval.group.label': 'Group',
+  'domainApproval.group.yours': 'Your group',
+  'domainApproval.group.noAuthor': 'No author',
   'domainApproval.machine.label': 'Machine',
   'domainApproval.origin.label': 'Origin',
   'domainApproval.reason.label': 'Reason',
@@ -433,6 +435,12 @@ const classroomPathI18nEn = {
   'pwa.iosBody':
     'In Safari, open Share and tap Add to Home Screen. Then open ClassroomPath from the icon and enable notifications.',
   'pwa.requestAlerts': 'Request alerts',
+  'pwa.scope.label': 'Notification scope',
+  'pwa.scope.own': 'My groups only',
+  'pwa.scope.all': 'Whole center',
+  'pwa.scope.saving': 'Saving...',
+  'pwa.scope.saved': 'Notification scope updated',
+  'pwa.scope.saveFailed': 'Could not update the notification scope',
   // --- Section: public.nav + public.faq + public.contact (public marketing pages shared navigation) ---
   'public.landing.title': 'Classroom web filtering | ClassroomPath',
   'public.landing.description':
@@ -856,6 +864,8 @@ const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'domainApproval.pending.title': 'Aprobar dominio',
   'domainApproval.domain.label': 'Dominio',
   'domainApproval.group.label': 'Grupo',
+  'domainApproval.group.yours': 'Tu grupo',
+  'domainApproval.group.noAuthor': 'Sin autor',
   'domainApproval.machine.label': 'Equipo',
   'domainApproval.origin.label': 'Origen',
   'domainApproval.reason.label': 'Motivo',
@@ -1164,6 +1174,12 @@ const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'pwa.iosBody':
     'En Safari, abre compartir y pulsa Añadir a pantalla de inicio. Después abre ClassroomPath desde el icono y activa las notificaciones.',
   'pwa.requestAlerts': 'Avisos de solicitudes',
+  'pwa.scope.label': 'Alcance de las notificaciones',
+  'pwa.scope.own': 'Solo mis grupos',
+  'pwa.scope.all': 'Todo el centro',
+  'pwa.scope.saving': 'Guardando...',
+  'pwa.scope.saved': 'Alcance de notificaciones actualizado',
+  'pwa.scope.saveFailed': 'No se pudo actualizar el alcance de las notificaciones',
   'public.landing.title': 'Filtrado web escolar por aula | ClassroomPath',
   'public.landing.description':
     'Controla qué se abre y qué se bloquea en cada aula. Servicio gestionado sobre OpenPath, precio por aula y activación remota con el IT del centro.',

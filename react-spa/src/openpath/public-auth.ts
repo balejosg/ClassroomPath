@@ -8,4 +8,10 @@
  *
  * Boundary doc: docs/contracts/openpath-public-surface.md
  */
+import { getStoredUser, type StoredSessionUser } from '../lib/auth-storage';
+
 export { isAdmin, setUnauthorizedResponseHandler } from '@openpath/public-auth';
+
+export function getCurrentUser(): StoredSessionUser | null {
+  return getStoredUser();
+}

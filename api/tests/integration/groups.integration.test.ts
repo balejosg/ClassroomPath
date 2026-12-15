@@ -197,6 +197,12 @@ describe('ClassroomPath groups integration (/cp/trpc)', async () => {
       displayName: 'Library Source Group',
     });
 
+    const [sourceRow] = await openpathDb
+      .select({ ownerUserId: openpathSchema.whitelistGroups.ownerUserId })
+      .from(openpathSchema.whitelistGroups)
+      .where(eq(openpathSchema.whitelistGroups.id, source.id));
+    assert.strictEqual(sourceRow?.ownerUserId, admin.userId);
+
     await scenario.updateGroup({
       token: admin.token,
       id: source.id,
@@ -245,6 +251,11 @@ describe('ClassroomPath groups integration (/cp/trpc)', async () => {
     const { data: cloneData } = (await parseTRPC(cloneResp)) as { data: any };
     assert.ok(cloneData?.id, 'clone should return new group id');
     const clonedGroupId = String(cloneData.id);
+    const [clonedRow] = await openpathDb
+      .select({ ownerUserId: openpathSchema.whitelistGroups.ownerUserId })
+      .from(openpathSchema.whitelistGroups)
+      .where(eq(openpathSchema.whitelistGroups.id, clonedGroupId));
+    assert.strictEqual(clonedRow?.ownerUserId, teacher.userId);
 
     // Exercise list/get endpoints on the cloned group.
     const listTeacher = await trpcQuery(
@@ -382,6 +393,11 @@ describe('ClassroomPath groups integration (/cp/trpc)', async () => {
     assertStatus(importTpl, 200);
     const { data: importedData } = (await parseTRPC(importTpl)) as { data: any };
     assert.ok(importedData?.id, 'templates.import should return group id');
+    const [importedRow] = await openpathDb
+      .select({ ownerUserId: openpathSchema.whitelistGroups.ownerUserId })
+      .from(openpathSchema.whitelistGroups)
+      .where(eq(openpathSchema.whitelistGroups.id, String(importedData.id)));
+    assert.strictEqual(importedRow?.ownerUserId, teacher.userId);
 
     // Disable the original source group and ensure cloning now fails with CONFLICT.
     await scenario.updateGroup({ token: admin.token, id: source.id, enabled: false });

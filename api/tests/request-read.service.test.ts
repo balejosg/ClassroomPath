@@ -90,6 +90,7 @@ describe('request-read.service', () => {
         name: `request-read-visible-${RUN_ID}`.slice(0, 100),
         displayName: 'Visible Request Group',
         enabled: 1,
+        ownerUserId: TEACHER_ID,
       },
       {
         id: HIDDEN_GROUP_ID,
@@ -187,8 +188,11 @@ describe('request-read.service', () => {
 
     assert.deepStrictEqual(groups, [
       {
+        id: VISIBLE_GROUP_ID,
         name: 'Visible Request Group',
         path: VISIBLE_GROUP_ID,
+        ownerUserId: TEACHER_ID,
+        ownerName: 'Request Read Teacher',
       },
     ]);
 

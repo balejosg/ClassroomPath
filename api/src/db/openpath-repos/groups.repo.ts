@@ -1,8 +1,16 @@
 import { and, eq, gt, inArray, isNull, or } from 'drizzle-orm';
 import { nanoid } from 'nanoid';
 
-import { classrooms, openpathDb, schedules, whitelistGroups, whitelistRules } from '../openpath.js';
+import {
+  classrooms,
+  openpathDb,
+  schedules,
+  users,
+  whitelistGroups,
+  whitelistRules,
+} from '../openpath.js';
 import { notifyOpenPathGroupChanged } from './publish.js';
+import { removeGroupIdFromAllSubscriptions } from './push-subscriptions.repo.js';
 import { removeGroupFromAllRoles } from './roles.repo.js';
 
 // Owning module for whitelist_groups writes (and the group display-name read
@@ -42,6 +50,7 @@ export async function createGroupWithRules(params: {
   name: string;
   displayName: string;
   enabled: 0 | 1;
+  ownerUserId: string | null;
   rules: GroupRuleSeed[];
 }): Promise<WhitelistGroupRow> {
   const groupId = nanoid();
@@ -54,6 +63,7 @@ export async function createGroupWithRules(params: {
         name: params.name,
         displayName: params.displayName,
         enabled: params.enabled,
+        ownerUserId: params.ownerUserId,
       })
       .returning();
 
@@ -76,6 +86,7 @@ export async function createGroupWithRules(params: {
 export async function deleteGroupCascade(groupId: string): Promise<void> {
   await openpathDb.transaction(async (tx) => {
     await removeGroupFromAllRoles(groupId, tx);
+    await removeGroupIdFromAllSubscriptions(groupId, tx);
     await tx.delete(whitelistRules).where(eq(whitelistRules.groupId, groupId));
     await tx.delete(whitelistGroups).where(eq(whitelistGroups.id, groupId));
   });
@@ -99,6 +110,28 @@ export async function getGroupsByIds(groupIds: readonly string[]): Promise<White
     .select()
     .from(whitelistGroups)
     .where(inArray(whitelistGroups.id, [...groupIds]));
+}
+
+export async function getOwnerNamesByIds(userIds: readonly string[]): Promise<Map<string, string>> {
+  const uniqueIds = [
+    ...new Set(userIds.filter((userId) => typeof userId === 'string' && userId.trim().length > 0)),
+  ];
+  const map = new Map<string, string>();
+
+  if (uniqueIds.length === 0) {
+    return map;
+  }
+
+  const rows = await openpathDb
+    .select({ id: users.id, name: users.name })
+    .from(users)
+    .where(inArray(users.id, uniqueIds));
+
+  for (const row of rows) {
+    map.set(row.id, row.name);
+  }
+
+  return map;
 }
 
 export async function getGroupDisplayNamesByIds(

@@ -108,6 +108,7 @@ export const whitelistGroups = pgTable('whitelist_groups', {
   name: varchar('name', { length: 100 }).notNull().unique(),
   displayName: varchar('display_name', { length: 255 }).notNull(),
   enabled: integer('enabled').default(1).notNull(),
+  ownerUserId: varchar('owner_user_id', { length: 50 }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
 });
@@ -275,6 +276,7 @@ export const pushSubscriptions = pgTable('push_subscriptions', {
   id: varchar('id', { length: 50 }).primaryKey(),
   userId: varchar('user_id', { length: 50 }).notNull(),
   groupIds: text('group_ids').array().notNull(),
+  scope: varchar('scope', { length: 20 }).default('groups').notNull(),
   endpoint: text('endpoint').notNull().unique(),
   p256dh: text('p256dh').notNull(),
   auth: text('auth').notNull(),

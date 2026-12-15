@@ -3,6 +3,7 @@ import { nanoid } from 'nanoid';
 
 import { db } from '../db/index.js';
 import * as schema from '../db/schema.js';
+import { appendGroupIdToAllScopeSubscriptionsForUsers } from '../db/openpath-repos/push-subscriptions.repo.js';
 import { addGroupToTeacherRole } from './group-role-membership.service.js';
 
 export async function linkOrganizationGroup(params: {
@@ -41,4 +42,19 @@ export async function linkOrganizationGroup(params: {
       createdBy: params.actorUserId,
     });
   }
+
+  const adminRows = await db
+    .select({ userId: schema.cpMemberships.userId })
+    .from(schema.cpMemberships)
+    .where(
+      and(
+        eq(schema.cpMemberships.organizationId, params.organizationId),
+        eq(schema.cpMemberships.role, 'admin')
+      )
+    );
+
+  await appendGroupIdToAllScopeSubscriptionsForUsers({
+    userIds: adminRows.map((row) => row.userId),
+    groupId: params.groupId,
+  });
 }

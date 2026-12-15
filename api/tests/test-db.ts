@@ -320,6 +320,13 @@ async function runResetTransaction(client: pg.Client): Promise<void> {
     $$;
   `);
 
+  await client.query(
+    'ALTER TABLE "whitelist_groups" ADD COLUMN IF NOT EXISTS "owner_user_id" varchar(50);'
+  );
+  await client.query(
+    'ALTER TABLE "push_subscriptions" ADD COLUMN IF NOT EXISTS "scope" varchar(20) DEFAULT \'groups\' NOT NULL;'
+  );
+
   await client.query(truncateStatement(CLASSROOMPATH_TEST_RESET_TABLES));
   await client.query(truncateStatement(OPENPATH_TEST_RESET_TABLES));
 

@@ -1,4 +1,4 @@
-import { getGroupsByIds } from '../db/openpath-repos/groups.repo.js';
+import { getGroupsByIds, getOwnerNamesByIds } from '../db/openpath-repos/groups.repo.js';
 import {
   getRequestsByGroupIds,
   listRequestsByGroupIds,
@@ -88,10 +88,18 @@ export async function listAccessibleRequestGroups(ctx: TenantProcedureContext) {
   if (groupIds.length === 0) return [];
 
   const groups = await getGroupsByIds(groupIds);
+  const ownerNames = await getOwnerNamesByIds(
+    groups
+      .map((group) => group.ownerUserId)
+      .filter((ownerUserId): ownerUserId is string => Boolean(ownerUserId))
+  );
 
   return groups.map((group) => ({
+    id: group.id,
     name: group.displayName ?? group.name,
     path: group.id,
+    ownerUserId: group.ownerUserId ?? null,
+    ownerName: group.ownerUserId ? (ownerNames.get(group.ownerUserId) ?? null) : null,
   }));
 }
 

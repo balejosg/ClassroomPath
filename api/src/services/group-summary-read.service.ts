@@ -9,6 +9,7 @@ import {
   getTeacherVisibleGroupIds,
   type GroupActor,
 } from './group-read-shared.service.js';
+import { getOwnerNamesByIds } from '../db/openpath-repos/groups.repo.js';
 import { presentTenantGroupSummary } from './presenters.js';
 
 type OrganizationGroupMeta = Pick<
@@ -30,11 +31,17 @@ async function presentOrganizationGroups(orgGroups: readonly OrganizationGroupMe
     fetchTenantGroupsByIds(groupIds),
     fetchRuleCountsForGroupIds(groupIds),
   ]);
+  const ownerNames = await getOwnerNamesByIds(
+    groups
+      .map((group) => group.ownerUserId)
+      .filter((ownerUserId): ownerUserId is string => Boolean(ownerUserId))
+  );
   const orgGroupMetaById = indexOrgGroupMeta(orgGroups);
 
   return groups.map((group) =>
     presentTenantGroupSummary({
       group,
+      ownerName: group.ownerUserId ? (ownerNames.get(group.ownerUserId) ?? null) : null,
       publicName: orgGroupMetaById.get(group.id)?.publicName ?? undefined,
       visibility: orgGroupMetaById.get(group.id)?.visibility ?? 'private',
       counts: ruleCounts.get(group.id),

@@ -20,16 +20,22 @@ import { nanoid } from 'nanoid';
 import webPush from 'web-push';
 
 import { config } from '../config.js';
-import type { PushSubscriptionRow } from '../db/openpath-repos/push-subscriptions.repo.js';
+import type {
+  PushSubscriptionRow,
+  PushSubscriptionScope,
+} from '../db/openpath-repos/push-subscriptions.repo.js';
 import {
   deleteSubscriptionByEndpoint,
   deleteSubscriptionOwnedBy,
   getSubscriptionsByUserId,
   getSubscriptionsForGroup,
   replaceSubscriptionByEndpoint,
+  updateSubscriptionScopeOwnedBy,
 } from '../db/openpath-repos/push-subscriptions.repo.js';
+import { getGroupById } from '../db/openpath-repos/groups.repo.js';
 import { getApiCopy } from '../lib/api-content.js';
 import { logger } from '../lib/logger.js';
+import { isOrgAdmin } from '../lib/tenant-access.js';
 import type { TenantProcedureContext } from '../trpc/tenant-procedure-helpers.js';
 import { getAccessibleRequestGroupIds } from './request-shared.service.js';
 
@@ -46,6 +52,7 @@ export interface TenantPushSubscriptionRecord {
   id: string;
   userId: string;
   groupIds: string[];
+  scope: PushSubscriptionScope;
   endpoint: string;
   userAgent: string;
   createdAt: string;
@@ -120,36 +127,118 @@ async function normalizeTenantSubscriptionGroupIds(
   return normalized;
 }
 
-function serializePushSubscription(row: PushSubscriptionRow): TenantPushSubscriptionRecord {
+function normalizeStoredScope(scope: unknown): PushSubscriptionScope {
+  return scope === 'own' || scope === 'all' || scope === 'groups' ? scope : 'groups';
+}
+
+function presentSubscriptionScope(
+  row: Pick<PushSubscriptionRow, 'scope'>,
+  userRole?: string | null
+): PushSubscriptionScope {
+  const scope = normalizeStoredScope(row.scope);
+  if (isOrgAdmin({ userRole: userRole ?? undefined }) && scope === 'groups') {
+    return 'all';
+  }
+  return scope;
+}
+
+function serializePushSubscription(
+  row: PushSubscriptionRow,
+  userRole?: string | null
+): TenantPushSubscriptionRecord {
   return {
     id: row.id,
     userId: row.userId,
     groupIds: row.groupIds,
+    scope: presentSubscriptionScope(row, userRole),
     endpoint: row.endpoint,
     userAgent: row.userAgent ?? '',
     createdAt: row.createdAt?.toISOString() ?? new Date().toISOString(),
   };
 }
 
+async function getAllTenantGroupIds(ctx: TenantProcedureContext): Promise<string[]> {
+  const accessible = await getAccessibleRequestGroupIds(ctx);
+  return [...new Set(accessible.map((groupId) => groupId.trim()).filter(Boolean))];
+}
+
 export async function saveTenantPushSubscription(params: {
   ctx: TenantProcedureContext;
   subscription: PushSubscriptionData;
   groupIds?: string[];
-}): Promise<{ success: true; subscriptionId: string; groupIds: string[] }> {
-  const groupIds = await normalizeTenantSubscriptionGroupIds(params.ctx, params.groupIds);
+  scope?: 'own' | 'all';
+}): Promise<{
+  success: true;
+  subscriptionId: string;
+  groupIds: string[];
+  scope: PushSubscriptionScope;
+}> {
+  const admin = isOrgAdmin(params.ctx);
+  let scope: PushSubscriptionScope;
+  let groupIds: string[];
+
+  if (admin) {
+    if (params.groupIds !== undefined && params.groupIds.length > 0) {
+      // Validate explicit group ids even though admin scope storage is derived
+      // from the caller's organization, preserving cross-tenant rejection.
+      await normalizeTenantSubscriptionGroupIds(params.ctx, params.groupIds);
+    }
+
+    scope = params.scope ?? 'own';
+    groupIds = scope === 'all' ? await getAllTenantGroupIds(params.ctx) : [];
+  } else {
+    if (params.scope !== undefined) {
+      throw new TRPCError({
+        code: 'FORBIDDEN',
+        message: 'Only administrators can choose a push notification scope',
+      });
+    }
+
+    scope = 'groups';
+    groupIds = await normalizeTenantSubscriptionGroupIds(params.ctx, params.groupIds);
+  }
 
   const subscriptionId = `push_${nanoid(8)}`;
   await replaceSubscriptionByEndpoint({
     id: subscriptionId,
     userId: params.ctx.user.sub,
     groupIds,
+    scope,
     endpoint: params.subscription.endpoint,
     p256dh: params.subscription.keys.p256dh,
     auth: params.subscription.keys.auth,
     userAgent: params.ctx.req.get('user-agent') ?? '',
   });
 
-  return { success: true, subscriptionId, groupIds };
+  return { success: true, subscriptionId, groupIds, scope };
+}
+
+export async function updateTenantPushSubscriptionScope(params: {
+  ctx: TenantProcedureContext;
+  endpoint: string;
+  scope: 'own' | 'all';
+}): Promise<{ success: true; scope: 'own' | 'all'; groupIds: string[] }> {
+  if (!isOrgAdmin(params.ctx)) {
+    throw new TRPCError({
+      code: 'FORBIDDEN',
+      message: 'Only administrators can change a push notification scope',
+    });
+  }
+
+  const groupIds = params.scope === 'all' ? await getAllTenantGroupIds(params.ctx) : [];
+
+  const updated = await updateSubscriptionScopeOwnedBy({
+    userId: params.ctx.user.sub,
+    endpoint: params.endpoint,
+    scope: params.scope,
+    groupIds,
+  });
+
+  if (!updated) {
+    throw new TRPCError({ code: 'NOT_FOUND', message: 'Subscription not found' });
+  }
+
+  return { success: true, scope: params.scope, groupIds: updated.groupIds };
 }
 
 export async function getTenantPushStatus(ctx: TenantProcedureContext): Promise<{
@@ -162,7 +251,7 @@ export async function getTenantPushStatus(ctx: TenantProcedureContext): Promise<
   return {
     pushEnabled: getTenantVapidPublicKey().enabled,
     subscriptionCount: rows.length,
-    subscriptions: rows.map(serializePushSubscription),
+    subscriptions: rows.map((row) => serializePushSubscription(row, ctx.userRole)),
   };
 }
 
@@ -199,30 +288,38 @@ export async function notifyTenantTeachersOfNewRequest(
     return { sent: 0, failed: 0, disabled: true };
   }
 
-  const subscriptions = await getSubscriptionsForGroup(request.groupId);
+  const group = await getGroupById(request.groupId);
+  const groupName = group?.displayName?.trim() || group?.name || request.groupId;
+  const ownerUserId = group?.ownerUserId ?? null;
+  const subscriptions = await getSubscriptionsForGroup(request.groupId, ownerUserId);
   if (subscriptions.length === 0) {
     return { sent: 0, failed: 0, noSubscriptions: true };
   }
 
   const copy = getApiCopy(options.locale).push;
-  const payload = {
-    title: copy.newDomainRequestTitle,
-    body: copy.newDomainRequestBody(request.domain),
-    icon: '/icons/android-chrome-192x192.png',
-    badge: '/icons/badge-96x96.png',
-    data: {
-      requestId: request.id,
-      domain: request.domain,
-      groupId: request.groupId,
-      approvalUrl: `/domain-requests/approve/${encodeURIComponent(request.id)}`,
-      url: `/domain-requests?highlight=${encodeURIComponent(request.id)}`,
-    },
-    actions: [{ action: 'approve', title: copy.approveAction }],
-  };
-
   const results = await Promise.allSettled(
-    subscriptions.map((subscription) =>
-      webPush.sendNotification(
+    subscriptions.map((subscription) => {
+      const scope = normalizeStoredScope(subscription.scope);
+      const isOwnGroup = Boolean(ownerUserId && subscription.userId === ownerUserId);
+      const scopeLabel =
+        scope === 'all' ? (isOwnGroup ? copy.groupOwnLabel : copy.groupCenterLabel) : null;
+      const payload = {
+        title: copy.newDomainRequestTitle,
+        body: copy.newDomainRequestGroupBody(request.domain, groupName, scopeLabel),
+        icon: '/icons/android-chrome-192x192.png',
+        badge: '/icons/badge-96x96.png',
+        data: {
+          requestId: request.id,
+          domain: request.domain,
+          groupId: request.groupId,
+          groupName,
+          approvalUrl: `/domain-requests/approve/${encodeURIComponent(request.id)}`,
+          url: `/domain-requests?highlight=${encodeURIComponent(request.id)}`,
+        },
+        actions: [{ action: 'approve', title: copy.approveAction }],
+      };
+
+      return webPush.sendNotification(
         {
           endpoint: subscription.endpoint,
           expirationTime: null,
@@ -232,8 +329,8 @@ export async function notifyTenantTeachersOfNewRequest(
           },
         },
         JSON.stringify(payload)
-      )
-    )
+      );
+    })
   );
 
   let sent = 0;

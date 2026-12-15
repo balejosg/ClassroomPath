@@ -42,12 +42,36 @@ function removeItem(key: string): void {
   }
 }
 
+export interface StoredSessionUser {
+  id?: string;
+  email?: string;
+  name?: string;
+}
+
 export function getAccessToken(): string | null {
   const token = getItem(ACCESS_TOKEN_KEY);
   if (token && token !== COOKIE_SESSION_MARKER) {
     return token;
   }
   return null;
+}
+
+export function getStoredUser(): StoredSessionUser | null {
+  const raw = getItem(USER_KEY);
+  if (!raw) return null;
+
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const user = parsed as StoredSessionUser;
+    return {
+      ...(typeof user.id === 'string' ? { id: user.id } : {}),
+      ...(typeof user.email === 'string' ? { email: user.email } : {}),
+      ...(typeof user.name === 'string' ? { name: user.name } : {}),
+    };
+  } catch {
+    return null;
+  }
 }
 
 export function hasSessionMarker(): boolean {

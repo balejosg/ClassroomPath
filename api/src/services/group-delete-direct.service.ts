@@ -5,6 +5,7 @@ import { db } from '../db/index.js';
 import * as schema from '../db/schema.js';
 import {
   deleteGroupCascade,
+  getGroupById,
   listGroupClassroomUsageRows,
 } from '../db/openpath-repos/groups.repo.js';
 import { notifyOpenPathGroupChanged } from '../db/openpath-repos/publish.js';
@@ -48,6 +49,11 @@ export async function findOrganizationGroupCreatorUserId(
   organizationId: string,
   groupId: string
 ): Promise<string | null> {
+  const group = await getGroupById(groupId);
+  if (group?.ownerUserId) {
+    return group.ownerUserId;
+  }
+
   const rows = await db
     .select({ userId: schema.cpMutationOperations.userId })
     .from(schema.cpMutationOperations)

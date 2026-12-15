@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 
 import { cpTrpc } from '../lib/cp-trpc';
 import { useClassroomPathT } from '../i18n/classroompath-i18n';
+import { isAdmin } from '../openpath/public-auth';
 
 type PushState =
   | 'idle'
@@ -12,6 +13,8 @@ type PushState =
   | 'install-ios'
   | 'disabled'
   | 'error';
+
+type PushScope = 'own' | 'all';
 
 function urlBase64ToArrayBuffer(value: string): ArrayBuffer {
   const padding = '='.repeat((4 - (value.length % 4)) % 4);
@@ -108,10 +111,19 @@ function subscriptionToInput(subscription: PushSubscription) {
   };
 }
 
+function scopeFromServer(scope: unknown): PushScope {
+  return scope === 'all' ? 'all' : 'own';
+}
+
 export function PushNotificationControl() {
   const t = useClassroomPathT();
+  const admin = isAdmin();
   const [state, setState] = useState<PushState>(getInitialPushState);
   const [message, setMessage] = useState('');
+  const [scope, setScope] = useState<PushScope>('own');
+  const [currentEndpoint, setCurrentEndpoint] = useState<string | null>(null);
+  const [scopeSaving, setScopeSaving] = useState(false);
+  const [scopeMessage, setScopeMessage] = useState('');
   const buttonLabel = useMemo(
     () => (state === 'enabling' ? t('pwa.enabling') : t('pwa.enable')),
     [state, t]
@@ -135,11 +147,15 @@ export function PushNotificationControl() {
         // The server lists every device of this user; only this browser's own
         // stored subscription means notifications are active here.
         const localEndpoint = localSubscription?.endpoint;
-        if (
-          localEndpoint &&
-          status.subscriptions.some((subscription) => subscription.endpoint === localEndpoint)
-        ) {
+        const storedSubscription = localEndpoint
+          ? status.subscriptions.find((subscription) => subscription.endpoint === localEndpoint)
+          : undefined;
+        if (localEndpoint && storedSubscription) {
           setState('enabled');
+          setCurrentEndpoint(localEndpoint);
+          if (admin) {
+            setScope(scopeFromServer(storedSubscription.scope));
+          }
         }
       })
       .catch(() => {
@@ -150,7 +166,7 @@ export function PushNotificationControl() {
     return () => {
       active = false;
     };
-  }, [state, t]);
+  }, [state, t, admin]);
 
   const enableNotifications = async () => {
     if (state === 'install-ios') {
@@ -192,11 +208,19 @@ export function PushNotificationControl() {
           applicationServerKey: urlBase64ToArrayBuffer(vapid.publicKey),
         }));
 
-      await cpTrpc.push.subscribe.mutate({
-        subscription: subscriptionToInput(subscription),
-      });
+      if (admin) {
+        await cpTrpc.push.subscribe.mutate({
+          subscription: subscriptionToInput(subscription),
+          scope,
+        });
+      } else {
+        await cpTrpc.push.subscribe.mutate({
+          subscription: subscriptionToInput(subscription),
+        });
+      }
 
       setState('enabled');
+      setCurrentEndpoint(subscription.endpoint);
       setMessage(t('pwa.enabled'));
     } catch (error) {
       setState('error');
@@ -205,6 +229,27 @@ export function PushNotificationControl() {
         return;
       }
       setMessage(error instanceof Error ? error.message : t('pwa.enableFailed'));
+    }
+  };
+
+  const changeScope = async (nextScope: PushScope) => {
+    const previousScope = scope;
+    setScope(nextScope);
+    setScopeMessage('');
+
+    if (state !== 'enabled' || !currentEndpoint) {
+      return;
+    }
+
+    setScopeSaving(true);
+    try {
+      await cpTrpc.push.updateScope.mutate({ endpoint: currentEndpoint, scope: nextScope });
+      setScopeMessage(t('pwa.scope.saved'));
+    } catch {
+      setScope(previousScope);
+      setScopeMessage(t('pwa.scope.saveFailed'));
+    } finally {
+      setScopeSaving(false);
     }
   };
 
@@ -226,6 +271,34 @@ export function PushNotificationControl() {
       <div>
         <p className="text-sm font-semibold">{t('pwa.requestAlerts')}</p>
         {message ? <p className="mt-1 text-sm text-slate-700">{message}</p> : null}
+        {admin ? (
+          <div className="mt-2">
+            <label
+              className="block text-xs font-medium text-slate-600"
+              htmlFor="push-notification-scope"
+            >
+              {t('pwa.scope.label')}
+            </label>
+            <select
+              id="push-notification-scope"
+              value={scope}
+              disabled={scopeSaving}
+              onChange={(event) => {
+                void changeScope(event.target.value === 'all' ? 'all' : 'own');
+              }}
+              className="mt-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 disabled:opacity-60"
+            >
+              <option value="own">{t('pwa.scope.own')}</option>
+              <option value="all">{t('pwa.scope.all')}</option>
+            </select>
+            {scopeSaving ? (
+              <p className="mt-1 text-xs text-slate-600">{t('pwa.scope.saving')}</p>
+            ) : null}
+            {!scopeSaving && scopeMessage ? (
+              <p className="mt-1 text-xs text-slate-600">{scopeMessage}</p>
+            ) : null}
+          </div>
+        ) : null}
       </div>
       <button
         className="inline-flex min-h-10 items-center justify-center rounded-md bg-sky-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-sky-800 disabled:cursor-not-allowed disabled:bg-slate-400"

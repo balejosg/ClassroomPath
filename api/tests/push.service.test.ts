@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
 import webPush from 'web-push';
 
-import { openpathDb } from '../src/db/openpath.js';
+import { openpathDb, whitelistGroups } from '../src/db/openpath.js';
 import {
   deleteTenantPushSubscription,
   getTenantPushStatus,
@@ -64,6 +64,7 @@ describe('push service', () => {
         id: 'push_123',
         userId: 'teacher_1',
         groupIds: ['grp-1'],
+        scope: 'groups',
         endpoint: 'https://push.example.test/device',
         p256dh: 'p256dh',
         auth: 'auth',
@@ -80,6 +81,7 @@ describe('push service', () => {
     try {
       const status = await getTenantPushStatus({
         user: { sub: 'teacher_1' },
+        userRole: 'teacher',
       } as TenantProcedureContext);
 
       assert.deepStrictEqual(status, {
@@ -90,12 +92,49 @@ describe('push service', () => {
             id: 'push_123',
             userId: 'teacher_1',
             groupIds: ['grp-1'],
+            scope: 'groups',
             endpoint: 'https://push.example.test/device',
             userAgent: 'Test Browser',
             createdAt: '2026-01-02T03:04:05.000Z',
           },
         ],
       });
+    } finally {
+      selectMock.mock.restore();
+    }
+  });
+
+  it('presents legacy admin groups-scope rows as all in status', async () => {
+    process.env.VAPID_PUBLIC_KEY = 'public-key';
+    process.env.VAPID_PRIVATE_KEY = 'private-key';
+    process.env.VAPID_CONTACT = 'mailto:admin@example.test';
+
+    const rows = [
+      {
+        id: 'push_admin_legacy',
+        userId: 'admin_1',
+        groupIds: ['grp-1'],
+        scope: 'groups',
+        endpoint: 'https://push.example.test/admin-legacy',
+        p256dh: 'p256dh',
+        auth: 'auth',
+        userAgent: 'Test Browser',
+        createdAt: new Date('2026-01-02T03:04:05.000Z'),
+      },
+    ];
+    const selectMock = mock.method(openpathDb, 'select', () => ({
+      from: () => ({
+        where: async () => rows,
+      }),
+    }));
+
+    try {
+      const status = await getTenantPushStatus({
+        user: { sub: 'admin_1' },
+        userRole: 'admin',
+      } as TenantProcedureContext);
+
+      assert.equal(status.subscriptions[0]?.scope, 'all');
     } finally {
       selectMock.mock.restore();
     }
@@ -121,6 +160,7 @@ describe('push service', () => {
         id: 'push_ok',
         userId: 'teacher_1',
         groupIds: ['grp-1'],
+        scope: 'groups',
         endpoint: 'https://push.example.test/ok',
         p256dh: 'p256dh-ok',
         auth: 'auth-ok',
@@ -131,6 +171,7 @@ describe('push service', () => {
         id: 'push_gone',
         userId: 'teacher_2',
         groupIds: ['grp-1'],
+        scope: 'groups',
         endpoint: 'https://push.example.test/gone',
         p256dh: 'p256dh-gone',
         auth: 'auth-gone',
@@ -141,6 +182,7 @@ describe('push service', () => {
         id: 'push_failed',
         userId: 'teacher_3',
         groupIds: ['grp-1'],
+        scope: 'groups',
         endpoint: 'https://push.example.test/failed',
         p256dh: 'p256dh-failed',
         auth: 'auth-failed',
@@ -148,9 +190,19 @@ describe('push service', () => {
         createdAt: new Date('2026-01-02T03:04:05.000Z'),
       },
     ];
+    const groupRow = {
+      id: 'grp-1',
+      name: 'opaque-grp-1',
+      displayName: 'Science Group',
+      enabled: 1,
+      ownerUserId: null,
+      createdAt: null,
+      updatedAt: null,
+    };
     const selectMock = mock.method(openpathDb, 'select', () => ({
-      from: () => ({
-        where: async () => rows,
+      from: (table: unknown) => ({
+        where: () =>
+          table === whitelistGroups ? { limit: async () => [groupRow] } : Promise.resolve(rows),
       }),
     }));
     const deleteMock = mock.method(openpathDb, 'delete', () => ({
@@ -190,7 +242,7 @@ describe('push service', () => {
         title?: string;
       };
       assert.strictEqual(payload.title, 'New domain request');
-      assert.strictEqual(payload.body, 'science.example is requesting access');
+      assert.strictEqual(payload.body, 'science.example is requesting access - Science Group');
       assert.deepStrictEqual(payload.actions, [{ action: 'approve', title: 'Approve' }]);
       assert.strictEqual(payload.data?.approvalUrl, '/domain-requests/approve/req_push');
       assert.strictEqual(payload.data?.url, '/domain-requests?highlight=req_push');
@@ -213,6 +265,7 @@ describe('push service', () => {
         id: 'push_es',
         userId: 'teacher_1',
         groupIds: ['grp-1'],
+        scope: 'groups',
         endpoint: 'https://push.example.test/es',
         p256dh: 'p256dh-es',
         auth: 'auth-es',
@@ -220,9 +273,19 @@ describe('push service', () => {
         createdAt: new Date('2026-01-02T03:04:05.000Z'),
       },
     ];
+    const groupRow = {
+      id: 'grp-1',
+      name: 'opaque-grp-1',
+      displayName: 'Grupo Ciencia',
+      enabled: 1,
+      ownerUserId: null,
+      createdAt: null,
+      updatedAt: null,
+    };
     const selectMock = mock.method(openpathDb, 'select', () => ({
-      from: () => ({
-        where: async () => rows,
+      from: (table: unknown) => ({
+        where: () =>
+          table === whitelistGroups ? { limit: async () => [groupRow] } : Promise.resolve(rows),
       }),
     }));
     const setVapidMock = mock.method(webPush, 'setVapidDetails', () => undefined);
@@ -248,7 +311,7 @@ describe('push service', () => {
         title?: string;
       };
       assert.strictEqual(payload.title, 'Nueva solicitud de dominio');
-      assert.strictEqual(payload.body, 'science.example solicita acceso');
+      assert.strictEqual(payload.body, 'science.example solicita acceso - Grupo Ciencia');
       assert.deepStrictEqual(payload.actions, [{ action: 'approve', title: 'Aprobar' }]);
     } finally {
       selectMock.mock.restore();

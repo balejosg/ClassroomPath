@@ -5,6 +5,13 @@ const pushMocks = vi.hoisted(() => ({
   getVapidPublicKey: vi.fn(),
   getStatus: vi.fn(),
   subscribe: vi.fn(),
+  updateScope: vi.fn(),
+}));
+
+const isAdminMock = vi.hoisted(() => vi.fn(() => false));
+
+vi.mock('../../openpath/public-auth', () => ({
+  isAdmin: () => isAdminMock(),
 }));
 
 vi.mock('../../lib/cp-trpc', () => ({
@@ -18,6 +25,9 @@ vi.mock('../../lib/cp-trpc', () => ({
       },
       subscribe: {
         mutate: pushMocks.subscribe,
+      },
+      updateScope: {
+        mutate: pushMocks.updateScope,
       },
     },
   },
@@ -74,6 +84,7 @@ function installPushBrowserMocks(
 describe('PushNotificationControl', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    isAdminMock.mockReturnValue(false);
     Object.defineProperty(navigator, 'userAgent', {
       configurable: true,
       value: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36',
@@ -95,6 +106,11 @@ describe('PushNotificationControl', () => {
     pushMocks.subscribe.mockResolvedValue({
       success: true,
       subscriptionId: 'push_123',
+      groupIds: ['grp-1'],
+    });
+    pushMocks.updateScope.mockResolvedValue({
+      success: true,
+      scope: 'all',
       groupIds: ['grp-1'],
     });
     installPushBrowserMocks();
@@ -226,5 +242,79 @@ describe('PushNotificationControl', () => {
 
     expect(await screen.findByText('Notifications are not configured')).toBeInTheDocument();
     expect(pushMocks.subscribe).not.toHaveBeenCalled();
+  });
+
+  it('shows the scope selector to admins, defaults to own, and updates it after enabling', async () => {
+    isAdminMock.mockReturnValue(true);
+
+    render(<PushNotificationControl />);
+
+    const scopeSelect = await screen.findByLabelText('Notification scope');
+    expect(scopeSelect).toHaveValue('own');
+    expect(screen.getByRole('option', { name: 'My groups only' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Whole center' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Enable notifications' }));
+
+    await waitFor(() => {
+      expect(pushMocks.subscribe).toHaveBeenCalledWith({
+        subscription: {
+          endpoint: 'https://push.example.test/device',
+          expirationTime: null,
+          keys: {
+            p256dh: 'p256dh',
+            auth: 'auth',
+          },
+        },
+        scope: 'own',
+      });
+    });
+
+    expect(scopeSelect).toBeEnabled();
+    fireEvent.change(scopeSelect, { target: { value: 'all' } });
+
+    await waitFor(() => {
+      expect(pushMocks.updateScope).toHaveBeenCalledWith({
+        endpoint: 'https://push.example.test/device',
+        scope: 'all',
+      });
+    });
+    expect(await screen.findByText('Notification scope updated')).toBeInTheDocument();
+  });
+
+  it('syncs the displayed admin scope from the stored browser subscription', async () => {
+    isAdminMock.mockReturnValue(true);
+    installPushBrowserMocks({ localSubscription: true });
+    pushMocks.getStatus.mockResolvedValue({
+      pushEnabled: true,
+      subscriptionCount: 1,
+      subscriptions: [
+        {
+          id: 'push_123',
+          userId: 'admin_1',
+          groupIds: ['grp-1'],
+          scope: 'all',
+          endpoint: 'https://push.example.test/device',
+          userAgent: 'Test Browser',
+          createdAt: '2026-01-02T03:04:05.000Z',
+        },
+      ],
+    });
+
+    render(<PushNotificationControl />);
+
+    expect(await screen.findByRole('button', { name: 'Notifications active' })).toBeDisabled();
+    await waitFor(() => {
+      expect(screen.getByLabelText('Notification scope')).toHaveValue('all');
+    });
+  });
+
+  it('does not show the scope selector to teachers', async () => {
+    render(<PushNotificationControl />);
+
+    await waitFor(() => {
+      expect(pushMocks.getStatus).toHaveBeenCalled();
+    });
+    expect(screen.queryByLabelText('Notification scope')).not.toBeInTheDocument();
   });
 });

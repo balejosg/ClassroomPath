@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
@@ -29,6 +29,28 @@ vi.mock('../../lib/dual-trpc-provider', () => ({
 
 import { DomainRequestApprovalPage } from '../DomainRequestApprovalPage';
 
+const storage = new Map<string, string>();
+const localStorageMock: Storage = {
+  get length() {
+    return storage.size;
+  },
+  clear() {
+    storage.clear();
+  },
+  getItem(key) {
+    return storage.get(key) ?? null;
+  },
+  key(index) {
+    return Array.from(storage.keys())[index] ?? null;
+  },
+  removeItem(key) {
+    storage.delete(key);
+  },
+  setItem(key, value) {
+    storage.set(key, value);
+  },
+};
+
 function renderApprovalPage(path = '/domain-requests/approve/req_123') {
   render(
     <MemoryRouter initialEntries={[path]}>
@@ -41,8 +63,17 @@ function renderApprovalPage(path = '/domain-requests/approve/req_123') {
 }
 
 describe('DomainRequestApprovalPage', () => {
+  afterEach(() => {
+    storage.delete('openpath_user');
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
+    Object.defineProperty(window, 'localStorage', {
+      value: localStorageMock,
+      configurable: true,
+    });
+    storage.delete('openpath_user');
     requestsMocks.list.mockReturnValue({
       data: [
         {
@@ -136,5 +167,67 @@ describe('DomainRequestApprovalPage', () => {
     expect(screen.getByText('firefox-extension (2.4.0)')).toBeInTheDocument();
     expect(screen.getByText('dns_blocked')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /javascript:/i })).not.toBeInTheDocument();
+  });
+
+  it('shows the own group badge for the current admin owner', () => {
+    storage.set('openpath_user', JSON.stringify({ id: 'admin-1' }));
+    requestsMocks.listGroups.mockReturnValue({
+      data: [
+        {
+          id: 'grp-1',
+          name: 'Grupo A',
+          path: 'grp-1',
+          ownerUserId: 'admin-1',
+          ownerName: 'Admin One',
+        },
+      ],
+      isLoading: false,
+    });
+
+    renderApprovalPage();
+
+    expect(screen.getByText('Grupo A')).toBeInTheDocument();
+    expect(screen.getByText('Your group')).toBeInTheDocument();
+  });
+
+  it('shows the author name when the group belongs to another teacher', () => {
+    storage.set('openpath_user', JSON.stringify({ id: 'admin-1' }));
+    requestsMocks.listGroups.mockReturnValue({
+      data: [
+        {
+          id: 'grp-1',
+          name: 'Grupo A',
+          path: 'grp-1',
+          ownerUserId: 'teacher-2',
+          ownerName: 'Teacher Two',
+        },
+      ],
+      isLoading: false,
+    });
+
+    renderApprovalPage();
+
+    expect(screen.getByText('Grupo A')).toBeInTheDocument();
+    expect(screen.getByText('Teacher Two')).toBeInTheDocument();
+    expect(screen.queryByText('Your group')).not.toBeInTheDocument();
+  });
+
+  it('shows the no-author label for a group without an author', () => {
+    requestsMocks.listGroups.mockReturnValue({
+      data: [
+        {
+          id: 'grp-1',
+          name: 'Grupo A',
+          path: 'grp-1',
+          ownerUserId: null,
+          ownerName: null,
+        },
+      ],
+      isLoading: false,
+    });
+
+    renderApprovalPage();
+
+    expect(screen.getByText('No author')).toBeInTheDocument();
   });
 });

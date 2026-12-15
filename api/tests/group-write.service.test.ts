@@ -227,6 +227,7 @@ describe('group-write.service', { concurrency: 1 }, () => {
     assert.strictEqual(created.enabled, true);
     assert.ok(orgGroup);
     assert.ok(openPathGroup);
+    assert.strictEqual(openPathGroup?.ownerUserId, adminUserId);
     assert.notStrictEqual(openPathGroup?.name, created.name);
   });
 

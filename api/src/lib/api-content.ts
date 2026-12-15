@@ -44,6 +44,12 @@ export const apiCopy = {
     push: {
       newDomainRequestTitle: 'New domain request',
       newDomainRequestBody: (domain: string) => `${domain} is requesting access`,
+      newDomainRequestGroupBody: (domain: string, groupName: string, scopeLabel?: string | null) =>
+        scopeLabel
+          ? `${domain} is requesting access - ${scopeLabel}: ${groupName}`
+          : `${domain} is requesting access - ${groupName}`,
+      groupOwnLabel: 'Your group',
+      groupCenterLabel: 'Center',
       approveAction: 'Approve',
     },
   },
@@ -86,6 +92,12 @@ export const apiCopy = {
     push: {
       newDomainRequestTitle: 'Nueva solicitud de dominio',
       newDomainRequestBody: (domain: string) => `${domain} solicita acceso`,
+      newDomainRequestGroupBody: (domain: string, groupName: string, scopeLabel?: string | null) =>
+        scopeLabel
+          ? `${domain} solicita acceso - ${scopeLabel}: ${groupName}`
+          : `${domain} solicita acceso - ${groupName}`,
+      groupOwnLabel: 'Tu grupo',
+      groupCenterLabel: 'Centro',
       approveAction: 'Aprobar',
     },
   },

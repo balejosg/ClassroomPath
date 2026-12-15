@@ -4,6 +4,7 @@ import { CheckCircle2, Loader2 } from 'lucide-react';
 
 import { cpTrpcReact } from '../lib/dual-trpc-provider';
 import { useClassroomPathT } from '../i18n/classroompath-i18n';
+import { getCurrentUser } from '../openpath/public-auth';
 
 export function DomainRequestApprovalPage() {
   const { requestId = '' } = useParams();
@@ -17,13 +18,18 @@ export function DomainRequestApprovalPage() {
     () => requestsQuery.data?.find((candidate) => candidate.id === requestId),
     [requestId, requestsQuery.data]
   );
+  const requestGroup = useMemo(() => {
+    if (!request?.groupId) return undefined;
+    return groupsQuery.data?.find((candidate) => candidate.path === request.groupId);
+  }, [groupsQuery.data, request?.groupId]);
   const groupName = useMemo(() => {
     if (!request?.groupId) return null;
-    return (
-      groupsQuery.data?.find((candidate) => candidate.path === request.groupId)?.name ??
-      request.groupId
-    );
-  }, [groupsQuery.data, request?.groupId]);
+    return requestGroup?.name ?? request.groupId;
+  }, [requestGroup, request?.groupId]);
+  const currentUserId = getCurrentUser()?.id ?? null;
+  const isOwnGroup = Boolean(
+    requestGroup?.ownerUserId && currentUserId && requestGroup.ownerUserId === currentUserId
+  );
 
   const approveRequest = async () => {
     if (!request) return;
@@ -92,7 +98,19 @@ export function DomainRequestApprovalPage() {
         {groupName ? (
           <>
             <p className="mt-4 text-sm text-slate-500">{t('domainApproval.group.label')}</p>
-            <p className="mt-1 font-medium">{groupName}</p>
+            <p className="mt-1 flex flex-wrap items-center gap-2 font-medium">
+              <span>{groupName}</span>
+              {isOwnGroup ? (
+                <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-700">
+                  {t('domainApproval.group.yours')}
+                </span>
+              ) : null}
+            </p>
+            {requestGroup && !isOwnGroup ? (
+              <p className="mt-1 text-xs text-slate-500">
+                {requestGroup.ownerName ?? t('domainApproval.group.noAuthor')}
+              </p>
+            ) : null}
           </>
         ) : null}
         {request.machineHostname ? (

@@ -156,12 +156,6 @@ const ALLOWLISTED_MISSING_COLUMNS: SchemaMirrorAllowlist = {
         '(api/src/db/schema.ts:207, organization-scoped), not via OpenPath single-tenant ' +
         'whitelist_groups.visibility. Two different visibility models for two different sharing scopes.',
     },
-    {
-      column: 'owner_user_id',
-      reason:
-        'Same rationale as visibility above: CP does not use OpenPath single-tenant group-ownership. ' +
-        'Ownership within a CP organization is derived from cp_organization_groups plus role membership.',
-    },
   ],
 };
 

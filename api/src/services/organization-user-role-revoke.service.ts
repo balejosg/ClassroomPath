@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm';
 
 import { db } from '../db/index.js';
 import * as schema from '../db/schema.js';
+import { deleteAllSubscriptionsOwnedBy } from '../db/openpath-repos/push-subscriptions.repo.js';
 import { getOrCreateOrganizationMutationOperation } from '../lib/organization-mutation-workflow/operations.js';
 import { runLocalFirstMutationWorkflow } from '../lib/cross-system-workflow-engine.js';
 import { synchronizeOpenPathRole } from '../lib/openpath-roles.js';
@@ -72,6 +73,8 @@ export async function revokeOrganizationUserRole(params: {
       if (!result) {
         return;
       }
+
+      await deleteAllSubscriptionsOwnedBy(params.userId);
 
       await recordUserRoleRevokedAuditEvent({
         organizationId: params.organizationId,

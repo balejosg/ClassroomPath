@@ -3,9 +3,11 @@ import { and, eq } from 'drizzle-orm';
 
 import { db } from '../db/index.js';
 import * as schema from '../db/schema.js';
+import { reconcileSubscriptionsForUserRoleChange } from '../db/openpath-repos/push-subscriptions.repo.js';
 import { getOrCreateOrganizationMutationOperation } from '../lib/organization-mutation-workflow/operations.js';
 import { runLocalFirstMutationWorkflow } from '../lib/cross-system-workflow-engine.js';
 import { getMutationResult } from '../lib/cross-system-mutations.js';
+import { getAccessibleTenantGroupIds } from '../lib/tenant-access.js';
 import { synchronizeOpenPathRole } from '../lib/openpath-roles.js';
 import { recordUserRoleAssignedAuditEvent } from './audit.service.js';
 
@@ -96,6 +98,24 @@ export async function assignOrganizationUserRoleWorkflow(
     complete: async ({ result }) => {
       if (!result) {
         return;
+      }
+
+      if (params.role === 'admin') {
+        await reconcileSubscriptionsForUserRoleChange({
+          userId: params.userId,
+          role: 'admin',
+        });
+      } else {
+        const accessibleGroupIds = await getAccessibleTenantGroupIds({
+          organizationId: params.organizationId,
+          userId: params.userId,
+          userRole: 'teacher',
+        });
+        await reconcileSubscriptionsForUserRoleChange({
+          userId: params.userId,
+          role: 'teacher',
+          groupIds: accessibleGroupIds,
+        });
       }
 
       await recordUserRoleAssignedAuditEvent({

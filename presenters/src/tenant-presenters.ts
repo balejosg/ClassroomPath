@@ -20,6 +20,7 @@ export type TenantGroupPresenterSource = {
   name: string;
   displayName: string | null;
   enabled: number | boolean;
+  ownerUserId?: string | null;
   createdAt: Date | null;
   updatedAt: Date | null;
 };
@@ -95,6 +96,7 @@ function presentGroupBase(params: {
 
 export function presentTenantGroupSummary(params: {
   group: TenantGroupPresenterSource;
+  ownerName?: string | null;
   publicName?: string;
   visibility?: string;
   counts?: RuleCounts;
@@ -108,6 +110,8 @@ export function presentTenantGroupSummary(params: {
       enabled: isEnabled(params.group.enabled),
     }),
     visibility: params.visibility ?? 'private',
+    ownerUserId: params.group.ownerUserId ?? null,
+    ownerName: params.ownerName ?? null,
     whitelistCount: counts.whitelistCount,
     blockedSubdomainCount: counts.blockedSubdomainCount,
     blockedPathCount: counts.blockedPathCount,
