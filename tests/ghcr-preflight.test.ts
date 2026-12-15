@@ -42,6 +42,14 @@ describe('classifyGhcrPreflightFailure', () => {
     assert.equal(result.kind, 'network');
     assert.match(result.message, /network/);
   });
+
+  it('classifies a dropped registry token request as a network failure', () => {
+    const result = classifyGhcrPreflightFailure(
+      'failed to resolve reference "ghcr.io/example/migrations@sha256:abc": failed to authorize: failed to fetch oauth token: Post "https://ghcr.io/token": EOF'
+    );
+
+    assert.equal(result.kind, 'network');
+  });
 });
 
 describe('collectGhcrImagesFromManifest', () => {

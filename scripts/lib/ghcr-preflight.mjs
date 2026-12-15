@@ -42,7 +42,7 @@ export function classifyGhcrPreflightFailure(input) {
   }
 
   if (
-    /(lookup .* no such host|temporary failure in name resolution|i\/o timeout|tls handshake timeout|connection refused|connection timed out|network is unreachable|no route to host|could not resolve|proxyconnect tcp|dial tcp)/i.test(
+    /(lookup .* no such host|temporary failure in name resolution|i\/o timeout|tls handshake timeout|connection refused|connection timed out|connection reset|network is unreachable|no route to host|could not resolve|proxyconnect tcp|dial tcp|failed to fetch oauth token|unexpected EOF|": EOF\b)/i.test(
       raw
     )
   ) {

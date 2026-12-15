@@ -570,16 +570,38 @@ preflight_staging_release_candidate_image() {
     return 1
   fi
 
+  # GHCR's token endpoint and blob CDN occasionally drop a connection (seen as
+  # `Post "https://ghcr.io/token": EOF`). Retry only those transient network
+  # errors, a bounded number of times; denied access or a missing manifest fails
+  # on the first attempt because waiting cannot fix it.
+  local max_attempts="${STAGING_GHCR_PREFLIGHT_ATTEMPTS:-4}"
+  local attempt=1
+  local transient_pattern='EOF|i/o timeout|TLS handshake timeout|connection reset|connection refused|request canceled|context deadline exceeded|failed to fetch oauth token|50[0-9] |Bad Gateway|Service Unavailable|Gateway Timeout'
+  local permanent_pattern='denied|unauthorized|forbidden|manifest unknown|no such manifest|not found'
+
   pull_log="$(mktemp)"
   log_info "Preflighting ${label} image from GHCR: ${image_ref}"
-  if docker pull "$image_ref" >"$pull_log" 2>&1; then
-    rm -f "$pull_log"
-    return 0
-  fi
+  while :; do
+    if docker pull "$image_ref" >"$pull_log" 2>&1; then
+      rm -f "$pull_log"
+      return 0
+    fi
+    if grep -qiE "$permanent_pattern" "$pull_log" || ! grep -qiE "$transient_pattern" "$pull_log"; then
+      break
+    fi
+    if [ "$attempt" -ge "$max_attempts" ]; then
+      break
+    fi
+    log_warn "GHCR preflight hit a transient registry error for ${label} image (attempt ${attempt}/${max_attempts}): $(tail -n 1 "$pull_log")"
+    sleep $((attempt * 5))
+    attempt=$((attempt + 1))
+  done
 
   log_error "GHCR preflight failed for ${label} image: ${image_ref}"
-  if grep -qiE 'denied|unauthorized|forbidden|manifest unknown|not found|digest|failed to resolve' "$pull_log"; then
+  if grep -qiE "$permanent_pattern" "$pull_log"; then
     log_error "Registry access or digest resolution failed for ${label} image: ${image_ref}"
+  elif grep -qiE "$transient_pattern" "$pull_log"; then
+    log_error "Registry network error persisted after ${attempt} attempts for ${label} image: ${image_ref}"
   fi
   cat "$pull_log" >&2
   rm -f "$pull_log"

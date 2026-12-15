@@ -460,6 +460,7 @@ export const REGRESSION_PLAN_DEFINITIONS = {
       'tests/runtime-environment-policy.test.ts',
       'tests/smoke-trpc-envelope.test.ts',
       'tests/staging-equivalent-harness.test.ts',
+      'tests/staging-ghcr-preflight-retry.test.ts',
       'tests/staging-linux-bootstrap-gate.test.ts',
       'tests/stripe-billing-setup.test.ts',
       'tests/tenant-group-rules.test.ts',
