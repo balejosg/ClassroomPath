@@ -1,8 +1,15 @@
 set -e
 
-bash scripts/require-main-branch.sh pre-push ClassroomPath
+# Git gives the pushed refs on stdin once; every check below reads its own copy.
+PUSH_REFS="$(cat)"
+
+printf '%s\n' "$PUSH_REFS" | bash scripts/require-main-branch.sh pre-push ClassroomPath
 
 echo "Pre-push: trunk policy verified"
+
+# Release Candidate Images needs the promotion contract of the exact pinned OpenPath SHA; a SHA
+# without its own successful or running release run turns main red right after the push.
+printf '%s\n' "$PUSH_REFS" | node scripts/check-openpath-pointer-push.mjs
 
 # Root scripts/ and tests/ are typechecked by no workspace gate; without this the
 # ratchet only fails in CI, after the push, and blocks the release candidate.

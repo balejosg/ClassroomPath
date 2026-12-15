@@ -428,6 +428,7 @@ export const REGRESSION_PLAN_DEFINITIONS = {
       'tests/nightly-watchdog.test.ts',
       'tests/npm-audit-critical.test.ts',
       'tests/openpath-linux-agent-version.test.ts',
+      'tests/openpath-pointer-publishability.test.ts',
       'tests/openpath-prerelease-recovery.test.ts',
       'tests/openpath-promotion-contract.test.ts',
       'tests/openpath-promotion-verifier.test.ts',
