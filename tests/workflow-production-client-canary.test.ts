@@ -1073,7 +1073,7 @@ describe('Production client update canary workflow contracts', () => {
     );
   });
 
-  test('Windows canary workflows empty the submodule folder before their recursive checkout', () => {
+  test('Windows canary workflows empty the submodule folder and fetch it after checkout', () => {
     for (const [file, jobId] of [
       [
         '.github/workflows/production-client-update-canary.yml',
@@ -1094,9 +1094,23 @@ describe('Production client update canary workflow contracts', () => {
       );
       const checkoutStep = findWorkflowStepByName(job, 'Checkout');
 
-      // Both workflows share the persistent Windows workspace and use recursive submodules;
-      // emptying the folder first avoids npm workspace leftovers and partial submodule state.
-      assert.equal(checkoutStep.with?.submodules, 'recursive', `${file}: recursive checkout`);
+      const submoduleStep = findWorkflowStepByName(job, 'Initialize OpenPath submodule');
+
+      // Both workflows share the persistent Windows workspace; emptying the folder first
+      // avoids npm workspace leftovers and partial submodule state. The submodule is fetched
+      // after checkout because actions/checkout's submodule credential cleanup fails there.
+      assert.equal(checkoutStep.with?.submodules, false, `${file}: checkout must skip submodules`);
+      assert.equal(
+        steps.indexOf(submoduleStep),
+        steps.indexOf(checkoutStep) + 1,
+        `${file}: submodule init must run immediately after checkout`
+      );
+      assert.match(
+        String(submoduleStep.run ?? ''),
+        /git submodule update --init --depth=1 upstream\/openpath/,
+        `${file}: submodule init command`
+      );
+      assert.match(String(submoduleStep.run ?? ''), /\$LASTEXITCODE -ne 0/);
       assert.equal(
         checkoutStep.with?.['persist-credentials'],
         false,
@@ -1312,7 +1326,6 @@ describe('Production client update canary workflow contracts', () => {
     const workflowText = readProjectText('.github/workflows/production-client-update-canary.yml');
     const job = workflow.jobs?.['windows-client-self-update-canary'];
     const steps = job?.steps ?? [];
-    const checkoutStep = steps.find((step) => step.name === 'Checkout');
     const setupNodeStepIndex = steps.findIndex((step) => step.name === 'Setup Node.js');
     const restoreDependencyDnsStepIndex = steps.findIndex(
       (step) => step.name === 'Restore Windows runner DNS before dependency install'
@@ -1347,9 +1360,11 @@ describe('Production client update canary workflow contracts', () => {
         dependencyStepIndex < ajaxStepIndex,
       'Windows production client canary should install Selenium after Node setup and before the Firefox unblock probe'
     );
-    assert.equal(
-      checkoutStep?.with?.submodules,
-      'recursive',
+    const submoduleStepIndex = steps.findIndex(
+      (step) => step.name === 'Initialize OpenPath submodule'
+    );
+    assert.ok(
+      submoduleStepIndex >= 0 && submoduleStepIndex < setupNodeStepIndex,
       'Windows production client canary must initialize the OpenPath submodule before npm ci'
     );
     assert.equal(
