@@ -1,24 +1,25 @@
+import type { ClassroomPathI18nKey } from '../i18n/classroompath-i18n-catalog';
 import type { ClassroomPathT } from '../i18n/classroompath-i18n';
 import type { ProductLocale } from '../openpath/public-i18n';
 
 export type PricingTier = {
-  nameKey: Parameters<ClassroomPathT>[0];
-  rangeLabelKey: Parameters<ClassroomPathT>[0];
+  nameKey: ClassroomPathI18nKey;
+  rangeLabelKey: ClassroomPathI18nKey;
   minClassrooms: number;
   maxClassrooms: number | null;
   pricePerClassroomPerYear: number;
   approxPricePerDevicePerYear: number;
-  taglineKey: Parameters<ClassroomPathT>[0];
-  bestForKey: Parameters<ClassroomPathT>[0];
+  taglineKey: ClassroomPathI18nKey;
+  bestForKey: ClassroomPathI18nKey;
   recommended?: boolean;
 };
 
 export type OnboardingTier = {
-  rangeLabelKey: Parameters<ClassroomPathT>[0];
+  rangeLabelKey: ClassroomPathI18nKey;
   minClassrooms: number;
   maxClassrooms: number | null;
   oneTimeFee: number | null;
-  labelKey?: Parameters<ClassroomPathT>[0];
+  labelKey?: ClassroomPathI18nKey;
 };
 
 export const PILOT = {

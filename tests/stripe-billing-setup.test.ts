@@ -26,6 +26,18 @@ describe('setup-stripe-billing', () => {
     assert.equal(onboarding125.unitAmountCents, 49000);
     assert.equal(onboarding125.recurringInterval, null);
 
+    // Stripe shows these strings to customers: they must carry the Spanish
+    // tier labels, never an unresolved i18n key or "undefined".
+    assert.equal(annual1125.productName, 'ClassroomPath cuota anual 11-25 aulas');
+    assert.equal(annual1125.priceNickname, 'Cuota anual 11-25 aulas');
+    assert.equal(onboarding125.productName, 'ClassroomPath onboarding Hasta 25 aulas');
+    assert.match(onboarding125.productDescription, /para hasta 25 aulas\. IVA no incluido\.$/u);
+    for (const item of catalog) {
+      for (const text of [item.productName, item.productDescription, item.priceNickname]) {
+        assert.doesNotMatch(text, /undefined|pricing\./u, `${item.envKey}: ${text}`);
+      }
+    }
+
     const pilot = catalog.find((item) => item.envKey === 'STRIPE_PILOT_PRICE');
     assert.ok(pilot);
     assert.equal(pilot.unitAmountCents, 29000);
@@ -55,7 +67,7 @@ describe('setup-stripe-billing', () => {
       envValues
     );
 
-    assert.match(updated, /PUBLIC_URL=https:\/\/classroompath\.eu/);
+    assert.match(updated, /PUBLIC_URL=https:\/\/classroompath\.example\.invalid\n/);
     assert.match(updated, /STRIPE_ANNUAL_PRICE_1_10=price_1/);
     assert.match(updated, /STRIPE_PILOT_PRICE=price_pilot/);
     assert.match(updated, /STRIPE_WEBHOOK_SECRET=whsec_123/);

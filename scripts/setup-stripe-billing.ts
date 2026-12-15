@@ -5,6 +5,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { ONBOARDING_TIERS, PILOT, PRICING_TIERS } from '../react-spa/src/data/pricing-data.ts';
+import { translateClassroomPathText } from '../react-spa/src/i18n/classroompath-i18n-catalog.ts';
 
 type StripeMode = 'live' | 'test';
 
@@ -87,19 +88,25 @@ const WEBHOOK_METADATA_VALUE = 'billing_checkout_completed_v1';
 const MANAGED_BY_KEY = 'cp_managed_by';
 const MANAGED_BY_VALUE = 'classroompath';
 
+// Stripe product names and descriptions are customer-facing and in Spanish.
+// The pricing tiers carry i18n keys, so resolve them from the Spanish catalog.
+const STRIPE_CATALOG_LOCALE = 'es';
+
 function buildStripeCatalog(): CatalogItem[] {
   const annualItems = PRICING_TIERS.filter(
     (tier) => tier.maxClassrooms !== null && tier.maxClassrooms <= 100
   ).map<CatalogItem>((tier) => {
     const rangeKey = `${tier.minClassrooms}_${tier.maxClassrooms}`.replace(/-/g, '_');
+    const rangeLabel = translateClassroomPathText(STRIPE_CATALOG_LOCALE, tier.rangeLabelKey);
+    const tagline = translateClassroomPathText(STRIPE_CATALOG_LOCALE, tier.taglineKey);
     return {
       kind: 'annual',
       envKey: `STRIPE_ANNUAL_PRICE_${rangeKey}`,
       catalogKey: `annual_${rangeKey}`,
       lookupKey: `classroompath_annual_${rangeKey}`,
-      productName: `ClassroomPath cuota anual ${tier.rangeLabel}`,
-      productDescription: `${tier.tagline} Cobro anual por aula. IVA no incluido.`,
-      priceNickname: `Cuota anual ${tier.rangeLabel}`,
+      productName: `ClassroomPath cuota anual ${rangeLabel}`,
+      productDescription: `${tagline} Cobro anual por aula. IVA no incluido.`,
+      priceNickname: `Cuota anual ${rangeLabel}`,
       unitAmountCents: tier.pricePerClassroomPerYear * 100,
       recurringInterval: 'year',
     };
@@ -109,14 +116,15 @@ function buildStripeCatalog(): CatalogItem[] {
     (tier) => tier.oneTimeFee !== null && tier.maxClassrooms !== null && tier.maxClassrooms <= 100
   ).map<CatalogItem>((tier) => {
     const rangeKey = `${tier.minClassrooms}_${tier.maxClassrooms}`.replace(/-/g, '_');
+    const rangeLabel = translateClassroomPathText(STRIPE_CATALOG_LOCALE, tier.rangeLabelKey);
     return {
       kind: 'onboarding',
       envKey: `STRIPE_ONBOARDING_PRICE_${rangeKey}`,
       catalogKey: `onboarding_${rangeKey}`,
       lookupKey: `classroompath_onboarding_${rangeKey}`,
-      productName: `ClassroomPath onboarding ${tier.rangeLabel}`,
-      productDescription: `Alta inicial y puesta en marcha para ${tier.rangeLabel.toLowerCase()}. IVA no incluido.`,
-      priceNickname: `Onboarding ${tier.rangeLabel}`,
+      productName: `ClassroomPath onboarding ${rangeLabel}`,
+      productDescription: `Alta inicial y puesta en marcha para ${rangeLabel.toLowerCase()}. IVA no incluido.`,
+      priceNickname: `Onboarding ${rangeLabel}`,
       unitAmountCents: (tier.oneTimeFee ?? 0) * 100,
       recurringInterval: null,
     };
