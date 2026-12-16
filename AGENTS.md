@@ -2,12 +2,32 @@
 
 > Status: maintained
 > Applies to: agent workflow inside the ClassroomPath repository
-> Last verified: 2026-05-18
+> Last verified: 2026-12-16
 > Source of truth: `AGENTS.md`
 
 ClassroomPath is the source-available managed service layer built on OpenPath. Keep public repo work
 focused on transparency, auditability, security review, interoperability assessment, and local
 private evaluation.
+
+## Repo Map
+
+| Path                          | Purpose                                                                                           |
+| ----------------------------- | ------------------------------------------------------------------------------------------------- |
+| `contracts/`                  | `@classroompath/contracts` workspace package: shared contract definitions                         |
+| `presenters/`                 | `@classroompath/presenters` workspace package: tenant and onboarding presenters                   |
+| `testkit/`                    | `@classroompath/testkit` workspace package: test actors, API harness, email sink, and E2E helpers |
+| `trpc-contract/`              | `@classroompath/trpc-contract` workspace package: shared tRPC contract surface                    |
+| `api/`                        | `@classroompath/api` Express + tRPC service, schema/migrations, and integration tests             |
+| `react-spa/`                  | `@classroompath/react-spa` wrapper SPA over the OpenPath public SPA surface                       |
+| `upstream/openpath/shared`    | vendored OpenPath shared workspace (submodule; do not edit here)                                  |
+| `upstream/openpath/domain-db` | vendored OpenPath domain-db workspace (submodule; do not edit here)                               |
+| `upstream/openpath/api`       | vendored OpenPath API workspace (submodule; do not edit here)                                     |
+| `upstream/openpath/react-spa` | vendored OpenPath SPA workspace (submodule; do not edit here)                                     |
+| `scripts/`                    | deployment, release, verification, and brief automation scripts                                   |
+| `docker/`                     | Compose files and Dockerfiles for API, gateway, SPA, migrations, and verifier images              |
+| `config/`                     | public deploy-target placeholders, runtime environment policy, and QA fixture config              |
+| `tests/`                      | ClassroomPath regression, workflow-contract, and deployment test suites                           |
+| `upstream/openpath/`          | OpenPath submodule checkout; never edit directly (see `.aiignore`)                                |
 
 ## Workflow Proportionality
 
@@ -64,6 +84,11 @@ Verify:
 - `verify:static`: turbo typecheck + lint for the api, contracts, presenters, react-spa and testkit workspaces; no tests, no build.
 - `verify:public-surface`: scans all tracked files for private hostnames, internal IPs and secrets. Run after any content change, before push.
 - `verify:docs`: dead links, non-ASCII, `docs/` structure. Run after editing any markdown doc.
+- `verify:operator-config`: validates `.env.local` operator variables in one pass (missing or placeholder values); read-only.
+- `verify:scripts-types`: typechecks `scripts/` against the compiler/error ratchet; read-only.
+- `verify:migrations:metadata`: verifies API migration metadata in the `@classroompath/api` workspace; read-only.
+- `verify:production-host`: **read-only SSH preflight** of a production host candidate (architecture, SSH/Docker/Compose readiness) before updating `DEPLOY_HOST` or tagging; writes nothing on the host.
+- `verify:staging-exact`: read-only SSH preflight of current staging state and exact RC identity before promotion.
 - `verify:promotion-ready`: checks staging is promotion-eligible; exit 0 ready, 10 blocked (expected steady state), 1+ genuine gate error.
 
 Test and build:
@@ -72,6 +97,10 @@ Test and build:
 - `test:ci-regression`: run after editing CI workflow files.
 - `test:deployment`: run after editing deploy scripts or Docker config.
 - `test:windows-bootstrap-gate`: run after editing Windows bootstrap or enrollment scripts.
+- `test:release-automation`: runs the local release-automation regression plan (Node test files; no deploy or remote mutation).
+- `ops:change-brief`: prints the compact verification/context brief for the current diff.
+- `ops:deploy-brief`: builds a compact deploy/promotion brief from release evidence or a GitHub run; writes local output under `.opencode/tmp/deploy-brief` unless `--output` is set.
+- `ops:failure-brief`: builds a compact canary/diagnostic failure brief from an artifact; prints to stdout unless `--output` is set.
 - `test:smoke`: every describe is skipped unless `SMOKE_TEST_URL` is set. `test:smoke:staging` and `test:smoke:production` **make live HTTP requests** to the deployed host.
 - `build`: turbo build of `@classroompath/api` and `@classroompath/react-spa` in dependency order; required before docker image builds or e2e tests.
 - `db:test:reset`: **destroys the local test DB containers and volumes**, then starts postgres again; data loss is expected. It listens on `TEST_DB_PORT` (default 5435, which `api` `test:coverage` also defaults to); 5433 belongs to the OpenPath test DB, which the OpenPath pre-push hook starts.
