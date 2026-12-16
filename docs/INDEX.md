@@ -58,6 +58,7 @@ Rules:
 - Windows offline installer legacy retirement: [`docs/runbooks/windows-offline-installer-legacy-retirement.md`](runbooks/windows-offline-installer-legacy-retirement.md)
 - Deploy target example: [`config/deploy-targets.example.json`](../config/deploy-targets.example.json)
 - Backfill group ownership and admin push scope: [`docs/runbooks/backfill-group-ownership.md`](runbooks/backfill-group-ownership.md)
+- Add a data task: [`docs/runbooks/add-data-task.md`](runbooks/add-data-task.md)
 - Update OpenPath submodule boundary: [`docs/runbooks/update-openpath-submodule.md`](runbooks/update-openpath-submodule.md)
 - Add a cross-system mutation: [`docs/runbooks/add-cross-system-mutation.md`](runbooks/add-cross-system-mutation.md)
 - Add a database table: [`docs/runbooks/add-database-table.md`](runbooks/add-database-table.md)

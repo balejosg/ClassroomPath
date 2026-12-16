@@ -138,7 +138,7 @@ export const VERIFY_DOMAIN_POLICY_DEFINITIONS = [
   {
     name: 'release-contract-test',
     patterns: [
-      '^tests/(?:production-readiness|release-candidate-resolution|release-orchestration|release-promote-rc-first|release-promote-resume|release-preflight|release-status|candidate-tooling-provenance|check-scripts-typecheck|regression-plan-layout)\\.test\\.ts$',
+      '^tests/(?:production-readiness|release-candidate-resolution|release-orchestration|release-promote-rc-first|release-promote-resume|release-preflight|release-status|candidate-tooling-provenance|check-scripts-typecheck|data-tasks-registry|regression-plan-layout)\\.test\\.ts$',
       '^tests/(?:ajax-auto-allow-canary-harness|ci-cache-measurement|ci-routing-measurement|deploy-intent|deployed-release-state|deployment(?:-foundation|-staging-release|-runtime-contracts)?|firefox-release-assets-cache|firefox-release-version|github-actions-artifacts|github-actions-remote|linux-auto-allow-canary|linux-ajax-auto-allow-canary|npm-audit-critical|openpath-required-checks|prepromotion-runner-rehearsal|production-enrollment-download-canary|production-executor-fault-injection|production-executor-hermetic|production-executor-state|production-executor-workflow|production-remote-regressions|promotion-eligibility|release-candidate-components|release-candidate-diff-base|release-candidate-timings|release-cli|release-evidence|release-images|release-manifest-platforms|release-risk|release-risk-policy|release-state-cli|resolve-latest-verifier-image|rollback-executor|smoke-release-state-workflow|staging-gates|verification-pipeline|verify-cache|verify-plan|verify-report|verify-runtime|wait-for-release-candidate|windows-ajax-auto-allow-runtime|workflow(?:-core|-deploy|-production-client-canary|-release-candidate|-config|-production-executor)?)\\.test\\.ts$',
     ],
     capabilities: {
@@ -352,6 +352,7 @@ export const REGRESSION_PLAN_DEFINITIONS = {
       'tests/production-recovery-authority.test.ts',
       'tests/check-scripts-typecheck.test.ts',
       'tests/regression-plan-layout.test.ts',
+      'tests/data-tasks-registry.test.ts',
       'tests/docs-verification.test.ts',
       'tests/agent-docs-consistency.test.ts',
       'tests/deployment-foundation.test.ts',

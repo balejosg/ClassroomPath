@@ -27,11 +27,12 @@ MIGRATIONS_NODE_IMAGE_FALLBACK="node:20-alpine"
 usage() {
   cat <<'EOF'
 Usage:
-  scripts/run-migrations-docker.sh [--cp] [--openpath] [--app-dir <dir>] [--env-file <path>] [--node-image <image>] [--runner-image <image>] [--confirm-windows-offline-installer-legacy-retirement]
+  scripts/run-migrations-docker.sh [--cp] [--openpath] [--check-data-tasks] [--app-dir <dir>] [--env-file <path>] [--node-image <image>] [--runner-image <image>] [--confirm-windows-offline-installer-legacy-retirement]
 
 Options:
   --cp                 Run ClassroomPath gateway API migrations (@classroompath/api)
   --openpath           Run OpenPath core API migrations (@openpath/api)
+  --check-data-tasks   Only check pending data tasks (read-only); do not run schema migrations
   --app-dir <dir>      Root directory (default: repo root)
   --env-file <path>    Env file to pass to containers (default: <app-dir>/config/.env)
   --node-image <img>   Node image to use (default: pinned digest)
@@ -41,6 +42,7 @@ Options:
 
 Notes:
   - If no schema flags are provided, both --cp and --openpath are run.
+  - Registered data tasks run automatically after both schema pushes succeed.
   - Without --runner-image, this script installs dependencies via npm workspaces at the workspace root.
 EOF
 }
@@ -48,6 +50,7 @@ EOF
 APP_DIR="$APP_DIR_DEFAULT"
 RUN_CP=0
 RUN_OPENPATH=0
+CHECK_DATA_TASKS=0
 ENV_FILE=""
 NODE_IMAGE="${MIGRATIONS_NODE_IMAGE:-$MIGRATIONS_NODE_IMAGE_DEFAULT}"
 RUNNER_IMAGE=""
@@ -61,6 +64,10 @@ while [ "$#" -gt 0 ]; do
       ;;
     --openpath)
       RUN_OPENPATH=1
+      shift
+      ;;
+    --check-data-tasks)
+      CHECK_DATA_TASKS=1
       shift
       ;;
     --app-dir)
@@ -95,13 +102,19 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-if [ "$RUN_CP" = "0" ] && [ "$RUN_OPENPATH" = "0" ]; then
-  RUN_CP=1
-  RUN_OPENPATH=1
-fi
+if [ "$CHECK_DATA_TASKS" = "1" ]; then
+  if [ "$RUN_CP" = "1" ] || [ "$RUN_OPENPATH" = "1" ] || [ "$CONFIRM_WINDOWS_OFFLINE_INSTALLER_LEGACY_RETIREMENT" = "1" ]; then
+    die "--check-data-tasks cannot be combined with schema migration options" 2
+  fi
+else
+  if [ "$RUN_CP" = "0" ] && [ "$RUN_OPENPATH" = "0" ]; then
+    RUN_CP=1
+    RUN_OPENPATH=1
+  fi
 
-if [ "$CONFIRM_WINDOWS_OFFLINE_INSTALLER_LEGACY_RETIREMENT" = "1" ] && [ "$RUN_CP" = "0" ]; then
-  die "The Windows offline installer legacy retirement confirmation requires --cp" 1
+  if [ "$CONFIRM_WINDOWS_OFFLINE_INSTALLER_LEGACY_RETIREMENT" = "1" ] && [ "$RUN_CP" = "0" ]; then
+    die "The Windows offline installer legacy retirement confirmation requires --cp" 1
+  fi
 fi
 
 if [ -z "$ENV_FILE" ]; then
@@ -131,14 +144,18 @@ run_prebuilt_runner_image() {
   log_info "[MIGRATIONS] Using prebuilt migration runner image: $RUNNER_IMAGE"
 
   local args=()
-  if [ "$RUN_CP" = "1" ]; then
-    args+=("--cp")
-  fi
-  if [ "$RUN_OPENPATH" = "1" ]; then
-    args+=("--openpath")
-  fi
-  if [ "$CONFIRM_WINDOWS_OFFLINE_INSTALLER_LEGACY_RETIREMENT" = "1" ]; then
-    args+=("--confirm-windows-offline-installer-legacy-retirement")
+  if [ "$CHECK_DATA_TASKS" = "1" ]; then
+    args+=("--check-data-tasks")
+  else
+    if [ "$RUN_CP" = "1" ]; then
+      args+=("--cp")
+    fi
+    if [ "$RUN_OPENPATH" = "1" ]; then
+      args+=("--openpath")
+    fi
+    if [ "$CONFIRM_WINDOWS_OFFLINE_INSTALLER_LEGACY_RETIREMENT" = "1" ]; then
+      args+=("--confirm-windows-offline-installer-legacy-retirement")
+    fi
   fi
 
   docker_prepare_required_image "$RUNNER_IMAGE" "migration runner image" || return 1
@@ -161,6 +178,31 @@ docker_select_image_with_fallback \
   "$NODE_IMAGE" \
   "$MIGRATIONS_NODE_IMAGE_FALLBACK" \
   "node image" || exit 1
+
+run_data_tasks_container() {
+  local mode_flag="$1"
+  local log
+  log=$(mktemp)
+
+  if docker run --rm \
+    --add-host host.docker.internal:host-gateway \
+    -v "$APP_DIR:/app" \
+    -v "$ENV_FILE:/app/.env:ro" \
+    -w /app \
+    --env-file "$ENV_FILE" \
+    "${migration_confirmation_env_args[@]}" \
+    "$NODE_IMAGE" \
+    sh -c "npm ci --silent -w @classroompath/api && node --import tsx api/scripts/run-data-tasks.ts $mode_flag" \
+    >"$log" 2>&1; then
+    tail -5 "$log"
+  else
+    cat "$log"
+    rm -f "$log"
+    return 1
+  fi
+
+  rm -f "$log"
+}
 
 run_cp_migrations() {
   log_info "[MIGRATIONS] - ClassroomPath API schema..."
@@ -218,10 +260,23 @@ run_openpath_migrations() {
   rm -f "$log"
 }
 
+if [ "$CHECK_DATA_TASKS" = "1" ]; then
+  log_info "[MIGRATIONS] - Checking pending data tasks..."
+  run_data_tasks_container --check
+  exit 0
+fi
+
 if [ "$RUN_CP" = "1" ]; then
   run_cp_migrations
 fi
 
 if [ "$RUN_OPENPATH" = "1" ]; then
   run_openpath_migrations
+fi
+
+if [ "$RUN_CP" = "1" ] && [ "$RUN_OPENPATH" = "1" ]; then
+  log_info "[MIGRATIONS] - Applying pending data tasks..."
+  run_data_tasks_container --apply
+else
+  log_info "[MIGRATIONS] - Skipping data tasks because they require both --cp and --openpath"
 fi

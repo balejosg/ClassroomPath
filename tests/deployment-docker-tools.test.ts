@@ -107,8 +107,8 @@ void describe('Deploy Docker Tool Helpers', () => {
       migrationsContent.match(/--add-host host\.docker\.internal:host-gateway/g)?.length ?? 0;
     assert.equal(
       addHostCount,
-      3,
-      'every docker run in run-migrations-docker.sh (prebuilt runner, ClassroomPath workspace, OpenPath workspace) must map host.docker.internal'
+      4,
+      'every docker run in run-migrations-docker.sh (prebuilt runner, ClassroomPath workspace, OpenPath workspace, data tasks) must map host.docker.internal'
     );
   });
 

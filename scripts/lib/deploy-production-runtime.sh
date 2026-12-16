@@ -279,6 +279,41 @@ production_runtime_activate_prepared_files() {
   activate_openpath_firefox_assets_generation || return 1
 }
 
+production_runtime_check_data_tasks() {
+  local log_file=""
+  local pending_line=""
+
+  if [ -z "${CLASSROOMPATH_MIGRATIONS_IMAGE:-}" ] || [ -z "${PRODUCTION_CANDIDATE_ENV_FILE:-}" ]; then
+    log_error "Production data task check requires the migrations image and candidate env file"
+    return 1
+  fi
+
+  log_info "Checking pending data tasks..."
+  log_file="$(mktemp)" || return 1
+
+  if bash "$APP_DIR/scripts/run-migrations-docker.sh" \
+    --check-data-tasks \
+    --app-dir "$APP_DIR" \
+    --env-file "$PRODUCTION_CANDIDATE_ENV_FILE" \
+    --runner-image "$CLASSROOMPATH_MIGRATIONS_IMAGE" >"$log_file" 2>&1; then
+    cat "$log_file"
+    rm -f "$log_file"
+    return 0
+  fi
+
+  cat "$log_file" >&2
+  pending_line="$(grep -E '\[data-tasks\].*pending' "$log_file" | tail -n 1 || true)"
+  rm -f "$log_file"
+  if [ -n "$pending_line" ]; then
+    FAILURE_MESSAGE="$pending_line"
+  else
+    FAILURE_MESSAGE="data task check failed after production startup"
+  fi
+  export FAILURE_MESSAGE
+  log_error "$FAILURE_MESSAGE"
+  return 1
+}
+
 production_runtime_adapter_switch() {
   FAILURE_POINT="container-switch"
   FAILURE_CATEGORY="container-switch"
@@ -299,7 +334,12 @@ production_runtime_adapter_validate_live() {
   FAILURE_CATEGORY="runtime-attestation"
   FAILURE_MESSAGE="live production runtime projection does not match the verified release"
   export FAILURE_POINT FAILURE_CATEGORY FAILURE_MESSAGE
-  validate_production_runtime_projection_live
+  validate_production_runtime_projection_live || return 1
+  FAILURE_POINT="data-tasks-check"
+  FAILURE_CATEGORY="runtime-attestation"
+  FAILURE_MESSAGE="pending data tasks after production startup"
+  export FAILURE_POINT FAILURE_CATEGORY FAILURE_MESSAGE
+  production_runtime_check_data_tasks
 }
 
 production_runtime_adapter_fault_barrier() {

@@ -933,6 +933,39 @@ activate_staging_release_candidate_runtime() {
   activate_openpath_firefox_assets_generation || return 1
 }
 
+run_staging_data_tasks_check() {
+  local env_file="$1"
+  local runner_image="${2:-}"
+  local log_file=""
+  local pending_line=""
+  local -a args=(--check-data-tasks --app-dir "$APP_DIR" --env-file "$env_file")
+
+  if [ -n "$runner_image" ]; then
+    args+=(--runner-image "$runner_image")
+  fi
+
+  log_info "Checking pending data tasks..."
+  log_file="$(mktemp)" || return 1
+
+  if bash "$APP_DIR/scripts/run-migrations-docker.sh" "${args[@]}" >"$log_file" 2>&1; then
+    cat "$log_file"
+    rm -f "$log_file"
+    return 0
+  fi
+
+  cat "$log_file" >&2
+  pending_line="$(grep -E '\[data-tasks\].*pending' "$log_file" | tail -n 1 || true)"
+  rm -f "$log_file"
+  if [ -n "$pending_line" ]; then
+    FAILURE_MESSAGE="$pending_line"
+  else
+    FAILURE_MESSAGE="data task check failed after staging startup"
+  fi
+  export FAILURE_MESSAGE
+  log_error "$FAILURE_MESSAGE"
+  return 1
+}
+
 staging_runtime_adapter_validate_live() {
   FAILURE_POINT="runtime-projection-live"
   FAILURE_CATEGORY="runtime-attestation"
@@ -944,6 +977,15 @@ staging_runtime_adapter_validate_live() {
   export DEPLOY_RUNTIME_PROJECTION_FILE DEPLOY_RUNTIME_PROJECTION_SERVICES
   export DEPLOY_RUNTIME_EXPECTED_COMPOSE_PROJECT
   deploy_runtime_validate_live_projection || return 1
+  FAILURE_POINT="data-tasks-check"
+  FAILURE_CATEGORY="runtime-attestation"
+  FAILURE_MESSAGE="pending data tasks after staging startup"
+  export FAILURE_POINT FAILURE_CATEGORY FAILURE_MESSAGE
+  if [ -z "${STAGING_CANDIDATE_ENV_FILE:-}" ] || [ -z "${CLASSROOMPATH_MIGRATIONS_IMAGE:-}" ]; then
+    log_error "Staging data task check requires the migrations image and candidate env file"
+    return 1
+  fi
+  run_staging_data_tasks_check "$STAGING_CANDIDATE_ENV_FILE" "$CLASSROOMPATH_MIGRATIONS_IMAGE"
 }
 
 staging_runtime_adapter_fault_barrier() {
@@ -995,7 +1037,12 @@ execute_staging_runtime() {
 
   run_staging_database_migrations || return 1
   start_staging_runtime || return 1
-  wait_for_staging_runtime_readiness
+  wait_for_staging_runtime_readiness || return 1
+  FAILURE_POINT="data-tasks-check"
+  FAILURE_CATEGORY="runtime-attestation"
+  FAILURE_MESSAGE="pending data tasks after staging startup"
+  export FAILURE_POINT FAILURE_CATEGORY FAILURE_MESSAGE
+  run_staging_data_tasks_check "$APP_DIR/config/.env"
 }
 
 start_staging_runtime() {

@@ -1,9 +1,20 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert';
-import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { extractShellFunction } from './helpers/ops-contracts.ts';
 
 const currentFilePath = fileURLToPath(import.meta.url);
 const testDir = dirname(currentFilePath);
@@ -11,6 +22,7 @@ const projectRoot = resolve(testDir, '..');
 
 describe('Deployment runtime contracts', () => {
   const migrationsImageScriptPath = resolve(projectRoot, 'scripts/run-migrations-image.sh');
+  const migrationsDockerScriptPath = resolve(projectRoot, 'scripts/run-migrations-docker.sh');
   const gatewayDockerfilePath = resolve(projectRoot, 'docker/Dockerfile.cp-api');
   const gatewayDockerignorePath = resolve(projectRoot, 'docker/Dockerfile.cp-api.dockerignore');
   const spaDockerfilePath = resolve(projectRoot, 'docker/Dockerfile.spa');
@@ -263,6 +275,147 @@ describe('Deployment runtime contracts', () => {
         verifierDockerfile.includes('tests/smoke.test.ts') ||
         verifierDockerfile.includes('WORKDIR /app')
     );
+  });
+
+  test('migration entrypoint applies data tasks after both schema lanes and skips single-lane runs', () => {
+    const migrationsImageScript = readFileSync(migrationsImageScriptPath, 'utf-8');
+    const migrationsDockerScript = readFileSync(migrationsDockerScriptPath, 'utf-8');
+    const cpIndex = migrationsImageScript.indexOf(
+      'echo "[MIGRATIONS] - ClassroomPath API schema..."'
+    );
+    const openpathIndex = migrationsImageScript.indexOf(
+      'echo "[MIGRATIONS] - OpenPath API schema..."'
+    );
+    const applyIndex = migrationsImageScript.indexOf(
+      'node --import tsx api/scripts/run-data-tasks.ts --apply'
+    );
+
+    assert.ok(cpIndex >= 0, 'the image entrypoint must run the ClassroomPath lane');
+    assert.ok(openpathIndex > cpIndex, 'the image entrypoint must run the OpenPath lane after CP');
+    assert.ok(applyIndex > openpathIndex, 'data tasks must run after both schema lanes');
+    assert.ok(
+      migrationsImageScript.includes('--check-data-tasks') &&
+        migrationsImageScript.includes('node --import tsx api/scripts/run-data-tasks.ts --check'),
+      'the image entrypoint must expose the read-only data task check mode'
+    );
+    assert.match(
+      migrationsImageScript,
+      /if \[ "\$RUN_CP" = "1" \] && \[ "\$RUN_OPENPATH" = "1" \]; then[\s\S]*run-data-tasks\.ts --apply[\s\S]*else[\s\S]*Skipping data tasks because they require both --cp and --openpath/u
+    );
+    assert.ok(
+      migrationsDockerScript.includes('run-data-tasks.ts $mode_flag') &&
+        migrationsDockerScript.includes('run_data_tasks_container --apply') &&
+        migrationsDockerScript.includes('run_data_tasks_container --check') &&
+        migrationsDockerScript.includes(
+          'Skipping data tasks because they require both --cp and --openpath'
+        ),
+      'the non-image migration wrapper must keep data task apply and check parity'
+    );
+  });
+
+  test('post-start staging and production validation check pending data tasks with the migrations image and env file', () => {
+    const productionRuntime = readFileSync(deployProductionRuntimeHelperPath, 'utf-8');
+    const stagingRemote = readFileSync(stagingDeployRemoteScriptPath, 'utf-8');
+    const productionValidate = extractShellFunction(
+      productionRuntime,
+      'production_runtime_adapter_validate_live'
+    );
+    const productionCheck = extractShellFunction(
+      productionRuntime,
+      'production_runtime_check_data_tasks'
+    );
+    const stagingValidate = extractShellFunction(
+      stagingRemote,
+      'staging_runtime_adapter_validate_live'
+    );
+    const stagingCheck = extractShellFunction(stagingRemote, 'run_staging_data_tasks_check');
+    const stagingExecute = extractShellFunction(stagingRemote, 'execute_staging_runtime');
+
+    assert.ok(
+      productionValidate.indexOf('validate_production_runtime_projection_live') <
+        productionValidate.indexOf('production_runtime_check_data_tasks'),
+      'production must check pending data tasks after live verification succeeds'
+    );
+    assert.match(productionCheck, /--check-data-tasks/u);
+    assert.match(productionCheck, /--env-file "\$PRODUCTION_CANDIDATE_ENV_FILE"/u);
+    assert.match(productionCheck, /--runner-image "\$CLASSROOMPATH_MIGRATIONS_IMAGE"/u);
+    assert.match(productionCheck, /data-tasks.*pending/u);
+
+    assert.ok(
+      stagingValidate.indexOf('deploy_runtime_validate_live_projection') <
+        stagingValidate.indexOf('run_staging_data_tasks_check'),
+      'staging release-candidate validation must check pending data tasks after live verification'
+    );
+    assert.match(
+      stagingValidate,
+      /run_staging_data_tasks_check "\$STAGING_CANDIDATE_ENV_FILE" "\$CLASSROOMPATH_MIGRATIONS_IMAGE"/u
+    );
+    assert.match(stagingCheck, /--check-data-tasks/u);
+    assert.match(stagingCheck, /--env-file "\$env_file"/u);
+    assert.match(stagingCheck, /--runner-image "\$runner_image"/u);
+    assert.match(stagingCheck, /data-tasks.*pending/u);
+
+    const waitIndex = stagingExecute.indexOf('wait_for_staging_runtime_readiness || return 1');
+    const sourceBuildCheckIndex = stagingExecute.indexOf(
+      'run_staging_data_tasks_check "$APP_DIR/config/.env"'
+    );
+    assert.ok(
+      waitIndex >= 0 && sourceBuildCheckIndex > waitIndex,
+      'staging source-build must check pending data tasks after readiness'
+    );
+  });
+
+  test('post-start data task check failure names the pending task in the deployment failure message', () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'classroompath-data-task-check-'));
+    const scriptsDir = join(tempDir, 'scripts');
+    mkdirSync(scriptsDir, { recursive: true });
+    writeFileSync(join(tempDir, 'env'), 'DATABASE_URL=postgresql://user:pass@db.invalid/cp\n');
+    writeFileSync(
+      join(scriptsDir, 'run-migrations-docker.sh'),
+      '#!/usr/bin/env bash\nprintf "%s\\n" "[data-tasks] [check] pending task(s): backfill-group-ownership (groupOwnershipUpdates=1)" >&2\nexit 1\n'
+    );
+    chmodSync(join(scriptsDir, 'run-migrations-docker.sh'), 0o755);
+
+    const productionRuntime = readFileSync(deployProductionRuntimeHelperPath, 'utf-8');
+    const stagingRemote = readFileSync(stagingDeployRemoteScriptPath, 'utf-8');
+    const productionCheck = extractShellFunction(
+      productionRuntime,
+      'production_runtime_check_data_tasks'
+    );
+    const stagingCheck = extractShellFunction(stagingRemote, 'run_staging_data_tasks_check');
+    const harness = [
+      'set -u',
+      productionCheck,
+      stagingCheck,
+      'log_error() { printf "ERROR:%s\\n" "$*" >&2; }',
+      'log_info() { :; }',
+      `APP_DIR="${tempDir}"`,
+      'CLASSROOMPATH_MIGRATIONS_IMAGE=fixture',
+      `PRODUCTION_CANDIDATE_ENV_FILE="${tempDir}/env"`,
+      'if production_runtime_check_data_tasks; then exit 10; fi',
+      'printf "production=%s\\n" "$FAILURE_MESSAGE"',
+      'FAILURE_MESSAGE=""',
+      `if run_staging_data_tasks_check "${tempDir}/env" fixture; then exit 11; fi`,
+      'printf "staging=%s\\n" "$FAILURE_MESSAGE"',
+    ].join('\n');
+
+    try {
+      const result = spawnSync('bash', ['-c', harness], {
+        cwd: projectRoot,
+        encoding: 'utf-8',
+      });
+      assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+      assert.match(
+        result.stdout,
+        /production=\[data-tasks\] \[check\] pending task\(s\): backfill-group-ownership/u
+      );
+      assert.match(
+        result.stdout,
+        /staging=\[data-tasks\] \[check\] pending task\(s\): backfill-group-ownership/u
+      );
+    } finally {
+      rmSync(tempDir, { force: true, recursive: true });
+    }
   });
 
   test('release candidate workflow publishes the verifier and exact Release Bundle v2 artifact', () => {

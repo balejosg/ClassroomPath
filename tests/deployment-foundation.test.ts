@@ -201,6 +201,69 @@ describe('Deployment foundation contracts', () => {
     }
   });
 
+  test('non-image migration wrapper runs data tasks after both lanes and skips or checks explicitly', () => {
+    const tempDir = mkdtempSync(resolve(tmpdir(), 'classroompath-migration-data-tasks-'));
+    const fakeDockerPath = resolve(tempDir, 'docker');
+    const envFilePath = resolve(tempDir, '.env');
+    const callsPath = resolve(tempDir, 'docker-calls.log');
+    const baseEnv = {
+      ...process.env,
+      PATH: `${tempDir}:${process.env.PATH ?? ''}`,
+      FAKE_DOCKER_CALLS: callsPath,
+    };
+
+    writeFileSync(envFilePath, 'DATABASE_URL=postgresql://user:pass@db.invalid:5432/cp\n');
+    writeFileSync(
+      fakeDockerPath,
+      '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$FAKE_DOCKER_CALLS"\nexit 0\n'
+    );
+    chmodSync(fakeDockerPath, 0o755);
+
+    const runWrapper = (extraArgs: string[]) => {
+      writeFileSync(callsPath, '');
+      return spawnSync(
+        'bash',
+        [migrationsScriptPath, '--app-dir', tempDir, '--env-file', envFilePath, ...extraArgs],
+        { cwd: projectRoot, encoding: 'utf-8', env: baseEnv }
+      );
+    };
+
+    try {
+      const both = runWrapper(['--cp', '--openpath']);
+      assert.equal(both.status, 0, `${both.stdout}\n${both.stderr}`);
+      const bothCalls = readFileSync(callsPath, 'utf-8').trim().split('\n');
+      const cpIndex = bothCalls.findIndex((line) => line.includes('cleanup-cp-schema.ts'));
+      const openpathIndex = bothCalls.findIndex((line) => line.includes('@openpath/api'));
+      const applyIndex = bothCalls.findIndex((line) => line.includes('run-data-tasks.ts --apply'));
+      assert.ok(cpIndex >= 0 && openpathIndex > cpIndex, 'both migration lanes must run in order');
+      assert.ok(applyIndex > openpathIndex, 'data tasks must run after both migration lanes');
+
+      const cpOnly = runWrapper(['--cp']);
+      assert.equal(cpOnly.status, 0, `${cpOnly.stdout}\n${cpOnly.stderr}`);
+      assert.doesNotMatch(readFileSync(callsPath, 'utf-8'), /run-data-tasks\.ts/u);
+      assert.match(
+        cpOnly.stdout,
+        /Skipping data tasks because they require both --cp and --openpath/u
+      );
+
+      const check = runWrapper(['--check-data-tasks']);
+      assert.equal(check.status, 0, `${check.stdout}\n${check.stderr}`);
+      const checkCalls = readFileSync(callsPath, 'utf-8').trim().split('\n');
+      assert.ok(
+        checkCalls.some((line) => line.includes('run-data-tasks.ts --check')),
+        'check mode must run only the read-only data task check'
+      );
+      assert.ok(
+        !checkCalls.some(
+          (line) => line.includes('cleanup-cp-schema.ts') || line.includes('@openpath/api')
+        ),
+        'check mode must not run schema migrations'
+      );
+    } finally {
+      rmSync(tempDir, { force: true, recursive: true });
+    }
+  });
+
   test('staging deploy validates the gateway runtime contract before migrations', () => {
     const localContent = readFileSync(stagingDeployScriptPath, 'utf-8');
     const remoteContent = readFileSync(stagingDeployRemoteScriptPath, 'utf-8');
