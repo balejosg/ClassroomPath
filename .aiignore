@@ -1,7 +1,6 @@
 # ClassroomPath AI Ignore Configuration
 
-# CRITICAL: Do NOT edit the submodule
-# For OpenPath changes, go to: /datos_replicados/Bruno/Whitelist/OpenPath
+# For OpenPath changes, edit the OpenPath repository checkout, not this submodule.
 upstream/openpath/
 
 # Node.js
