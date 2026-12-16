@@ -847,8 +847,7 @@ describe('runner diagnostic wrapper', () => {
     assert.match(script, /Register-OpenPathFirefoxNativeHost/);
     assert.match(script, /registerOpenPathRuntimeTasksAndNativeHost\(options\)/);
     assert.match(script, /function refreshOpenPathIntegrity/);
-    assert.match(script, /Save-OpenPathIntegrityBackup/);
-    assert.match(script, /New-OpenPathIntegrityBaseline/);
+    assert.match(script, /buildRefreshOpenPathIntegrityScript\(/);
     assert.match(script, /refreshOpenPathIntegrity\(options\)/);
   });
 

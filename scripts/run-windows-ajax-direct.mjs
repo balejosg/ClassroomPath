@@ -45,6 +45,10 @@ import {
   WINDOWS_RUNNER_SERVICE_STATE_ON_WINDOWS,
 } from './lib/windows-runner-lease.mjs';
 import {
+  buildRefreshOpenPathIntegrityScript,
+  INTEGRITY_LOCK_WAIT_SECONDS,
+} from './lib/windows-integrity-refresh.mjs';
+import {
   DEFAULT_WINDOWS_RUNNER_PROXMOX_HOST,
   resolveWindowsRunnerTarget,
 } from './lib/windows-runner-target.mjs';
@@ -1127,19 +1131,10 @@ Register-OpenPathFirefoxNativeHost -Config $config | Out-Null
 }
 
 function refreshOpenPathIntegrity(options) {
-  const script = `
-$ErrorActionPreference = 'Stop'
-Stop-ScheduledTask -TaskName 'OpenPath-Watchdog' -ErrorAction SilentlyContinue
-Import-Module ${psSingleQuote(`${OPENPATH_ROOT_ON_WINDOWS}\\lib\\Common.psm1`)} -Force
-if (-not (Save-OpenPathIntegrityBackup)) {
-  throw 'Save-OpenPathIntegrityBackup failed after direct diagnostic overlay'
-}
-if (-not (New-OpenPathIntegrityBaseline)) {
-  throw 'New-OpenPathIntegrityBaseline failed after direct diagnostic overlay'
-}
-Start-ScheduledTask -TaskName 'OpenPath-Watchdog'
-`;
-  runGuestPowerShell(options, script, { timeoutSeconds: 300 });
+  const script = buildRefreshOpenPathIntegrityScript({
+    commonModulePath: `${OPENPATH_ROOT_ON_WINDOWS}\\lib\\Common.psm1`,
+  });
+  runGuestPowerShell(options, script, { timeoutSeconds: INTEGRITY_LOCK_WAIT_SECONDS + 120 });
 }
 
 function runAjaxCanary(options, plan, summary, billingContext, localFirefoxExtension) {
