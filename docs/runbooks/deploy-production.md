@@ -22,7 +22,7 @@ written permission.
 
 When the classroom canary is approved, the operator gets a Telegram message with the RC run ID.
 
-1. Open **Actions → Promote Current Staging Candidate → Run workflow** and enter that RC run ID.
+1. Open **Actions -> Promote Current Staging Candidate -> Run workflow** and enter that RC run ID.
 2. Leave `dry_run` ticked for a check that changes nothing: it resolves the RC, requires its soak
    and prints the plan.
 3. Run it again with `dry_run` unticked to promote. The run deploys that exact RC to staging, runs
@@ -57,17 +57,17 @@ operator vars in one pass, before starting a promotion attempt.
 
 **Private config files (untracked, never committed):**
 
-- `.env.local` — operator-private environment variables. Required keys:
-  - `CLASSROOMPATH_DEPLOY_ROOT` — local root for deploy state
-  - `STAGING_HOST`, `STAGING_USER`, `STAGING_SSH_KEY` — staging SSH access for promotion evidence
-  - `DEPLOY_HOST`, `DEPLOY_USER` — production target (optional; auto-derived from
+- `.env.local` -- operator-private environment variables. Required keys:
+  - `CLASSROOMPATH_DEPLOY_ROOT` -- local root for deploy state
+  - `STAGING_HOST`, `STAGING_USER`, `STAGING_SSH_KEY` -- staging SSH access for promotion evidence
+  - `DEPLOY_HOST`, `DEPLOY_USER` -- production target (optional; auto-derived from
     `config/deploy-targets.local.json` when omitted)
-  - `PRODUCTION_RECOVERY_SHA` — explicit full lowercase recovery-authority SHA; it must differ
+  - `PRODUCTION_RECOVERY_SHA` -- explicit full lowercase recovery-authority SHA; it must differ
     from the selected candidate SHA
-  - `PRODUCTION_RECOVERY_SOURCE_ROOT` — independent local checkout at that exact recovery SHA,
+  - `PRODUCTION_RECOVERY_SOURCE_ROOT` -- independent local checkout at that exact recovery SHA,
     used by the canonical recovery package and no-mutation preflight
-  - `WINDOWS_RUNNER_VMID`, `PROXMOX_SSH_ALIAS` — required for Windows pre-promotion evidence
-- `config/deploy-targets.local.json` — private deploy targets. Create from
+  - `WINDOWS_RUNNER_VMID`, `PROXMOX_SSH_ALIAS` -- required for Windows pre-promotion evidence
+- `config/deploy-targets.local.json` -- private deploy targets. Create from
   `config/deploy-targets.example.json` (`.invalid` placeholders) and fill in real values. This file
   must remain untracked.
 
@@ -157,5 +157,5 @@ GitHub run status, is the source of truth for what is live.
 
 ### Related runbooks
 
-- `docs/runbooks/deploy-staging.md` — staging deploy procedure
-- `docs/runbooks/windows-runner-recovery.md` — Windows pre-promotion evidence and runner recovery
+- `docs/runbooks/deploy-staging.md` -- staging deploy procedure
+- `docs/runbooks/windows-runner-recovery.md` -- Windows pre-promotion evidence and runner recovery

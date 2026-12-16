@@ -33,7 +33,7 @@ Rules:
 - OpenPath public SPA surface and wrapper bridge: [`docs/contracts/openpath-public-surface.md`](contracts/openpath-public-surface.md)
 - Test inventory (which test guards which contract): [`docs/test-inventory.md`](test-inventory.md)
 - Verification matrix: [`docs/verification-matrix.md`](verification-matrix.md)
-- RC-first release operations contract for #167: [`docs/superpowers/specs/2026-09-07-classroompath-167-release-operations-design.md`](superpowers/specs/2026-09-07-classroompath-167-release-operations-design.md)
+- RC-first release operations contract for #167: [`docs/contracts/release-operations.md`](contracts/release-operations.md)
 
 ## Evaluation
 
@@ -79,6 +79,4 @@ Rules:
 ## Drafts And Historical Context
 
 - Draft plans and design notes (may be empty between active efforts): [`docs/plans/README.md`](plans/README.md)
-  - `docs/plans/2026-04-22-openpath-apt-wait.md` -- OpenPath APT wait implementation plan
-  - `docs/plans/2026-04-30-existing-user-invitation-org-transfer-design.md` -- existing-user invitation org-transfer design
 - Archive boundary and retention policy: [`docs/archive/README.md`](archive/README.md)

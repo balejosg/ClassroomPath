@@ -413,7 +413,7 @@ stale evidence; both candidate and fallback output are scanned for secret-shaped
 content and bounded before archiving.
 
 The success leg follows the same policy. Any non-zero forward result after the
-boundary—including a command error after durable `COMMITTED`—is a failed leg,
+boundary--including a command error after durable `COMMITTED`--is a failed leg,
 but it first attempts exact-R recovery and requires P to be restored. An error
 in `SWITCHING`, `ACTIVATED_UNVERIFIED`, `VERIFIED`, or an unreadable/ambiguous
 state is therefore never left at C. Recovery success is recorded as
@@ -471,7 +471,7 @@ scripts/staging-equivalent-harness.sh success-leg \
 ```
 
 It repeats K0, captures P as `previous`, checks migration risk, preflights and
-persists R before the boundary, streams the N→N+1 C entrypoint, and requires:
+persists R before the boundary, streams the N->N+1 C entrypoint, and requires:
 
 ```text
 PREPARED -> SWITCHING -> ACTIVATED_UNVERIFIED -> VERIFIED -> COMMITTED

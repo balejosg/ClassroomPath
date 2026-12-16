@@ -62,7 +62,7 @@ hang or fail at `setup-node`, `npm ci`, or Docker build steps. `df -h` on the co
 
 **Script:** `scripts/linux-runner-maintenance.sh`
 
-This script runs **locally on the affected Linux controller host** — no SSH needed. It:
+This script runs **locally on the affected Linux controller host** -- no SSH needed. It:
 
 1. Prints current disk usage (`df -h`) before any action.
 2. Checks free space against a configurable threshold (`DISK_FREE_MIN_GB`, default 10 GB).

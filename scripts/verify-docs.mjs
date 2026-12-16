@@ -15,12 +15,17 @@ const rootDir = path.resolve(process.cwd());
 const docsIndexPath = 'docs/INDEX.md';
 const failures = [];
 const spanishMaintainedExceptionPaths = new Set(['docs/evaluation/es/guia-evaluacion-centros.md']);
+const asciiExcludedPrefixes = ['tests/fixtures/'];
 
 function listTrackedMarkdownFiles() {
-  const result = spawnSync('git', ['ls-files', 'README.md', 'AGENTS.md', 'docs'], {
-    cwd: rootDir,
-    encoding: 'utf8',
-  });
+  const result = spawnSync(
+    'git',
+    ['ls-files', 'README.md', 'AGENTS.md', 'docs', ':(glob)**/AGENTS.md'],
+    {
+      cwd: rootDir,
+      encoding: 'utf8',
+    }
+  );
 
   if (result.status !== 0) {
     const details = result.stderr || result.stdout || 'git ls-files failed';
@@ -101,6 +106,17 @@ for (const relativeFile of markdownFiles) {
     failures.push(`${relativeFile}: language-specific Markdown files are not allowed`);
   }
 
+  const requiresAscii =
+    relativeFile.startsWith('docs/') ||
+    path.basename(relativeFile) === 'AGENTS.md' ||
+    isMaintainedDoc ||
+    relativeFile.endsWith('.es.md');
+  const isAsciiExcluded = asciiExcludedPrefixes.some((prefix) => relativeFile.startsWith(prefix));
+
+  if (requiresAscii && !isAsciiExcluded && !isSpanishException && /[^\x00-\x7F]/.test(content)) {
+    failures.push(`${relativeFile}: expected ASCII-only English documentation`);
+  }
+
   if (!isMaintainedDoc) {
     continue;
   }
@@ -136,10 +152,6 @@ for (const relativeFile of markdownFiles) {
     if (!content.includes('> Source of truth:')) {
       failures.push(`${relativeFile}: maintained doc missing "> Source of truth:" metadata`);
     }
-  }
-
-  if (!isSpanishException && /[^\x00-\x7F]/.test(content)) {
-    failures.push(`${relativeFile}: expected ASCII-only English documentation`);
   }
 
   if (relativeFile.startsWith('docs/plans/') && relativeFile !== 'docs/plans/README.md') {

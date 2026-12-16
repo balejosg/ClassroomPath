@@ -1,5 +1,10 @@
 # ClassroomPath #167 Release Operations Design
 
+> Status: maintained
+> Applies to: ClassroomPath release operations contract
+> Last verified: 2026-12-16
+> Source of truth: `docs/contracts/release-operations.md`
+
 **Status:** Approved for implementation by the requester on 2026-09-07.
 
 **Scope:** Local implementation and contractual verification only. This work must not deploy staging or production, create or push tags, create releases, dispatch or rerun remote workflows, or modify `OpenPath/` or `ClassroomPath/upstream/openpath/`.
