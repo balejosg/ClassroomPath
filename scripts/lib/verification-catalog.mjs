@@ -267,6 +267,12 @@ export const VERIFY_DOMAIN_POLICY_DEFINITIONS = [
     capabilities: { ciRelevant: true },
     ...applicationPolicy(),
   },
+  {
+    name: 'shared-workspace-source',
+    patterns: ['^(?:contracts|presenters|trpc-contract|testkit)/src/.+$'],
+    capabilities: { ciRelevant: true },
+    ...applicationPolicy(),
+  },
 ];
 
 export const VERIFICATION_PIPELINE_DEFINITIONS = {

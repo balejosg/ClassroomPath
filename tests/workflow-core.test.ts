@@ -698,6 +698,121 @@ describe('Workflow core contracts', () => {
     assert.equal(deployMix.ops_regression, 'true');
   });
 
+  test('Product Validation runs React SPA and API unit tests against ephemeral PostgreSQL 16', () => {
+    const workflow = readWorkflow('.github/workflows/ci.yml');
+    const workflowText = readText('.github/workflows/ci.yml');
+    const productJob = workflow.jobs?.['product-validation'];
+    const productJobExtended = productJob as
+      | (NonNullable<WorkflowDefinition['jobs']>[string] & {
+          'timeout-minutes'?: number;
+          services?: Record<
+            string,
+            {
+              image?: string;
+              env?: Record<string, string>;
+              ports?: string[];
+              options?: string;
+              healthcheck?: Record<string, unknown>;
+            }
+          >;
+        })
+      | undefined;
+    const steps = productJob?.steps ?? [];
+
+    assert.equal(productJobExtended?.['timeout-minutes'], 20);
+    assert.deepEqual(workflow.jobs?.['ci-success']?.needs, [
+      'detect-relevant-changes',
+      'product-validation',
+      'ops-regression',
+      'release-automation',
+      'typecheck-ratchet',
+    ]);
+
+    const postgres = productJobExtended?.services?.postgres;
+    assert.equal(postgres?.image, 'postgres:16');
+    assert.equal(postgres?.env?.POSTGRES_USER, 'openpath');
+    assert.equal(postgres?.env?.POSTGRES_PASSWORD, 'openpath_dev');
+    assert.equal(postgres?.env?.POSTGRES_DB, 'openpath');
+    assert.deepEqual(postgres?.ports, ['5435:5432']);
+    assert.match(String(postgres?.options ?? ''), /pg_isready -U openpath -d openpath/);
+    assert.match(String(postgres?.options ?? ''), /--health-interval 5s/);
+    assert.match(String(postgres?.options ?? ''), /--health-retries 10/);
+
+    const orderedStepNames = [
+      'Build ClassroomPath',
+      'Run React SPA unit tests',
+      'Push test database schemas',
+      'Run API tests',
+    ];
+    const stepIndexes = orderedStepNames.map((name) =>
+      steps.findIndex((step) => step.name === name)
+    );
+    stepIndexes.forEach((index, position) => {
+      assert.notEqual(index, -1, `missing Product Validation step ${orderedStepNames[position]}`);
+    });
+    assert.deepEqual(
+      [...stepIndexes].sort((left, right) => left - right),
+      stepIndexes,
+      'Product Validation steps must run Build -> React SPA tests -> db:push -> API tests'
+    );
+
+    assert.ok(productJob, 'Product Validation job must exist');
+    const spaTestStep = findWorkflowStepByName(productJob, 'Run React SPA unit tests');
+    assert.equal(spaTestStep.run, 'npm run test --workspace=@classroompath/react-spa');
+
+    const sharedEnv = {
+      CI: 'true',
+      NODE_ENV: 'test',
+      DB_HOST: '127.0.0.1',
+      DB_PORT: '5435',
+      DB_NAME: 'openpath',
+      DB_USER: 'openpath',
+      DB_PASSWORD: 'openpath_dev',
+      TEST_DB_PORT: '5435',
+      DATABASE_URL: ['postgres://openpath', 'openpath_dev@127.0.0.1:5435/openpath'].join(':'),
+    };
+    const dbPushStep = findWorkflowStepByName(productJob, 'Push test database schemas');
+    assert.equal(
+      dbPushStep.run,
+      'npm run db:push --workspace=@classroompath/api --workspace=@openpath/api'
+    );
+    assert.deepEqual(dbPushStep.env, sharedEnv);
+
+    const apiTestStep = findWorkflowStepByName(productJob, 'Run API tests');
+    assert.equal(apiTestStep.run, 'npm run test --workspace=@classroompath/api');
+    assert.deepEqual(apiTestStep.env, { ...sharedEnv, JWT_SECRET: 'test-jwt-secret' });
+    assert.equal(
+      steps.some((step) => step.name === 'Run API integration tests'),
+      false,
+      'API integration tests stay outside Product Validation until they fit the time budget'
+    );
+
+    assert.doesNotMatch(workflowText, /actions\/cache/);
+    assert.doesNotMatch(workflowText, /playwright-cache/i);
+    assert.doesNotMatch(workflowText, /turbo-cache/i);
+  });
+
+  test('shared ClassroomPath workspace sources route to Product Validation', async () => {
+    const { detectCiRelevantChanges } = await import('../scripts/detect-ci-relevant-changes.mjs');
+
+    for (const file of [
+      'contracts/src/index.ts',
+      'presenters/src/index.ts',
+      'trpc-contract/src/index.ts',
+      'testkit/src/index.ts',
+      'upstream/openpath',
+    ]) {
+      const routing = detectCiRelevantChanges([file]);
+      assert.equal(routing.ci_relevant, 'true', file);
+      assert.equal(routing.product_validation, 'true', file);
+    }
+
+    for (const file of ['docs/INDEX.md', '.github/workflows/ci.yml']) {
+      const routing = detectCiRelevantChanges([file]);
+      assert.equal(routing.product_validation, 'false', file);
+    }
+  });
+
   test('CI and security workflows keep shared dependency and cache policy', () => {
     const workflow = readWorkflow('.github/workflows/ci.yml');
     const buildJob = workflow.jobs?.['product-validation'];

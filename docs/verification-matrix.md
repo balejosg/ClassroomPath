@@ -2,7 +2,7 @@
 
 > Status: maintained
 > Applies to: ClassroomPath verification and release flow
-> Last verified: 2026-05-28
+> Last verified: 2026-12-17
 > Source of truth: `docs/verification-matrix.md`
 
 This matrix maps the current verification lanes to the evidence they provide.
@@ -251,6 +251,12 @@ The shared workspace wrapper selects the maintained first pass. During developme
 
 ## Current CI/CD Efficiency Controls
 
+- `CI / Product Validation` runs `npm run build`, the React SPA Vitest suite,
+  and the ClassroomPath API unit test suite against an ephemeral `postgres:16`
+  service (`db:push` followed by `npm run test --workspace=@classroompath/api`)
+  on GitHub-hosted `ubuntu-latest`. Playwright E2E and changed-file coverage
+  gates remain local verification lanes, and API integration tests stay outside
+  the CI job for now because the API unit suite alone is already long.
 - Staging now waits up to `3600s` for the release-candidate manifest by default
   through `STAGING_RELEASE_CANDIDATE_TIMEOUT_SECONDS`, while the old
   `STAGING_RELEASE_WAIT_TIMEOUT_SECONDS` override remains supported.
