@@ -178,6 +178,38 @@ That health artifact is intentionally parseable: runner name/OS, target URL,
 target SHA/tag when available, DNS snapshots, artifact endpoint reachability,
 OpenPath status summary, and the current failure boundary.
 
+### Post-Push Validation For Windows Runner Workflows
+
+Static contract tests cannot prove how `actions/checkout@v7`, `git.cmd`, DNS
+restore, or artifact transport behave on the real self-hosted Windows runner.
+Because ClassroomPath is trunk-based, a change to
+`.github/workflows/windows-production-bootstrap-canary.yml`,
+`.github/workflows/production-client-update-canary.yml`,
+`.github/workflows/windows-firefox-canary.yml`,
+`.github/workflows/self-hosted-windows-runner-smoke.yml`, or
+`.github/actions/restore-windows-runner-dns/action.yml` can only be exercised
+on GitHub Actions after it reaches `main`.
+
+Operational rule:
+
+1. `scripts/detect-ci-relevant-changes.mjs` publishes
+   `windows_runner_diagnostic_required` and `windows_runner_diagnostic_suites`.
+2. `ci.yml`, `.husky/pre-push`, and the workspace change brief print the exact
+   `npm run diagnostics:runner -- --suite <suite> --environment staging --check-runner-state --wait --download-artifacts`
+   command for each required suite.
+3. CI does not dispatch the self-hosted Windows runner automatically; the
+   single-runner capacity policy above still applies.
+4. After pushing to `main`, the change closure requires one real green staging
+   diagnostic run per required suite:
+   - `windows-production-bootstrap-canary.yml`, `windows-firefox-canary.yml`,
+     or `.github/actions/restore-windows-runner-dns/action.yml` ->
+     `windows-bootstrap-ajax`
+   - `production-client-update-canary.yml` -> `production-client-update`
+   - `self-hosted-windows-runner-smoke.yml` -> `runner-smoke`
+
+A workflow change is not complete until that real runner diagnostic run is
+green for the pushed `main` commit; local contract tests alone are not enough.
+
 ## Latest Submodule Update Evidence
 
 The latest OpenPath runner artifact fix was propagated through ClassroomPath in

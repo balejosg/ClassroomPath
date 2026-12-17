@@ -146,6 +146,20 @@ function assertNightlyStagingCandidateGate(
   );
   assert.equal(prepareSshStep.shell, 'bash');
   assert.match(String(prepareSshStep.run ?? ''), /STAGING_SSH_KEY=/);
+  assert.equal(
+    jobs['deploy-current-main-to-staging']?.steps?.find(
+      (step) => step.name === 'Install dependencies'
+    )?.id,
+    'install-deps'
+  );
+  const deployJobText = JSON.stringify(job);
+  assert.match(deployJobText, /resolve-release-candidate\.err/);
+  assert.match(deployJobText, /deploy-staging\.log/);
+  assert.match(deployJobText, /Classify and report nightly deploy failure/);
+  assert.equal(
+    jobs['deploy-current-main-to-staging']?.outputs?.failure_class,
+    '${{ steps.classify-failure.outputs.failure_class }}'
+  );
   assert.match(String(prepareSshStep.run ?? ''), /DEPLOY_SSH_KEY=/);
   assert.equal(prepareSshStep.env?.STAGING_SSH_KEY_SECRET, '${{ secrets.STAGING_DEPLOY_SSH_KEY }}');
   assert.equal(prepareSshStep.env?.DEPLOY_SSH_KEY_SECRET, '${{ secrets.DEPLOY_SSH_KEY }}');
@@ -170,6 +184,85 @@ function assertNightlyStagingCandidateGate(
     /needs\.deploy-current-main-to-staging\.outputs\.staging_url/
   );
   assert.equal(jobs['windows-staging-bootstrap-canary']?.with?.diagnostic_mode, "${{ 'false' }}");
+  const nightlyCanaryRetryJob = jobs['windows-staging-bootstrap-canary-retry'];
+  assert.ok(nightlyCanaryRetryJob, 'nightly Windows canary infra retry job must exist');
+  assert.equal(
+    nightlyCanaryRetryJob.uses,
+    './.github/workflows/windows-production-bootstrap-canary.yml'
+  );
+  assert.deepEqual(normalizeNeeds(nightlyCanaryRetryJob.needs), [
+    'deploy-current-main-to-staging',
+    'windows-staging-bootstrap-canary',
+  ]);
+  assert.equal(nightlyCanaryRetryJob.with?.target_environment, 'staging');
+  assert.match(
+    String(nightlyCanaryRetryJob.with?.base_url ?? ''),
+    /needs\.deploy-current-main-to-staging\.outputs\.staging_url/
+  );
+  assert.equal(nightlyCanaryRetryJob.with?.diagnostic_mode, "${{ 'false' }}");
+  assert.equal(nightlyCanaryRetryJob.secrets, 'inherit');
+  const nightlyCanaryRetryIf = String(nightlyCanaryRetryJob.if ?? '');
+  assert.match(nightlyCanaryRetryIf, /^always\(\) && /);
+  assert.match(
+    nightlyCanaryRetryIf,
+    /needs\.deploy-current-main-to-staging\.outputs\.staging_deployed == 'true'/
+  );
+  assert.match(
+    nightlyCanaryRetryIf,
+    /needs\.deploy-current-main-to-staging\.outputs\.windows_firefox_high_risk == 'true'/
+  );
+  assert.match(
+    nightlyCanaryRetryIf,
+    /needs\.windows-staging-bootstrap-canary\.result == 'failure'/
+  );
+  assert.match(
+    nightlyCanaryRetryIf,
+    /needs\.windows-staging-bootstrap-canary\.outputs\.failure_class == 'infra'/
+  );
+  const persistJob = findWorkflowJob(workflow, 'persist-windows-staging-bootstrap-canary');
+  assert.deepEqual(normalizeNeeds(persistJob.needs), [
+    'deploy-current-main-to-staging',
+    'windows-staging-bootstrap-canary',
+    'windows-staging-bootstrap-canary-retry',
+  ]);
+  const persistIf = String(persistJob.if ?? '');
+  assert.match(persistIf, /^always\(\) && /);
+  assert.match(persistIf, /needs\.deploy-current-main-to-staging\.result == 'success'/);
+  assert.match(
+    persistIf,
+    /needs\.deploy-current-main-to-staging\.outputs\.windows_firefox_high_risk == 'true'/
+  );
+  assert.match(
+    persistIf,
+    /needs\.windows-staging-bootstrap-canary\.result == 'success' \|\| needs\.windows-staging-bootstrap-canary-retry\.result == 'success'/
+  );
+  assert.equal(
+    persistStep.env?.STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT,
+    '${{ needs.windows-staging-bootstrap-canary-retry.outputs.canary_result || needs.windows-staging-bootstrap-canary.outputs.canary_result }}'
+  );
+  assert.equal(
+    persistStep.env?.STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID,
+    "${{ needs.windows-staging-bootstrap-canary-retry.outputs.failure_boundary_id || needs.windows-staging-bootstrap-canary.outputs.failure_boundary_id || 'none' }}"
+  );
+  assert.equal(
+    persistStep.env?.STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_MESSAGE,
+    "${{ needs.windows-staging-bootstrap-canary-retry.outputs.failure_boundary_message || needs.windows-staging-bootstrap-canary.outputs.failure_boundary_message || 'Windows staging bootstrap canary completed successfully.' }}"
+  );
+  const readinessNeeds = normalizeNeeds(verifyJob.needs);
+  assert.ok(readinessNeeds.includes('windows-staging-bootstrap-canary-retry'));
+  const readinessIf = String(verifyJob.if ?? '');
+  assert.match(
+    readinessIf,
+    /needs\.deploy-current-main-to-staging\.outputs\.windows_firefox_high_risk != 'true' \|\| needs\.persist-windows-staging-bootstrap-canary\.result == 'success'/
+  );
+  assert.doesNotMatch(
+    readinessIf,
+    /needs\.persist-windows-staging-bootstrap-canary\.result == 'skipped'/
+  );
+  assert.match(
+    String(findWorkflowStepByName(verifyJob, 'Verify production promotion readiness')?.run ?? ''),
+    /needs\.windows-staging-bootstrap-canary-retry\.result != 'skipped'/
+  );
   assert.match(
     String(findWorkflowStepByName(job, 'Resolve nightly staging outputs')?.run ?? ''),
     /deploy-targets\.mjs get staging publicUrl/

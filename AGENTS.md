@@ -71,6 +71,22 @@ For public-surface or documentation changes, prefer local checks:
 Do not use deploy workflows, live staging/production checks, or provider APIs as the first signal for
 ordinary code or documentation work.
 
+### Windows Runner Workflow Changes
+
+Changes to `.github/workflows/windows-production-bootstrap-canary.yml`,
+`.github/workflows/production-client-update-canary.yml`,
+`.github/workflows/windows-firefox-canary.yml`,
+`.github/workflows/self-hosted-windows-runner-smoke.yml`, or
+`.github/actions/restore-windows-runner-dns/action.yml` are flagged by
+`windows_runner_diagnostic_required`. Static contract tests do not prove real
+runner behavior, and the single self-hosted Windows runner is never dispatched
+automatically from `ci.yml`. After pushing to `main`, run one real staging
+diagnostic for each reported suite before treating the change as complete:
+
+```bash
+npm run diagnostics:runner -- --suite <suite> --environment staging --check-runner-state --wait --download-artifacts
+```
+
 ### Script Semantics
 
 **Warning: script names in ClassroomPath do NOT mean the same as in OpenPath. Never assume cross-repo symmetry.** Script bodies live in `package.json`: read them there. This list records only what a script name does not tell you.
@@ -90,6 +106,7 @@ Verify:
 - `verify:production-host`: **read-only SSH preflight** of a production host candidate (architecture, SSH/Docker/Compose readiness) before updating `DEPLOY_HOST` or tagging; writes nothing on the host.
 - `verify:staging-exact`: read-only SSH preflight of current staging state and exact RC identity before promotion.
 - `verify:promotion-ready`: checks staging is promotion-eligible; exit 0 ready, 10 blocked (expected steady state), 1+ genuine gate error.
+- `classify-nightly-run` (`node scripts/classify-nightly-run.mjs --run-id <id> [--repo <owner/repo>] [--json]`): read-only nightly failure classifier; exit 0 only for `failure_class=infra` with `retryable=true`, exit 2 for non-retryable `deterministic`/`product` failures, exit 1 for query errors or non-failed runs.
 
 Test and build:
 

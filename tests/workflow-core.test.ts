@@ -530,6 +530,29 @@ describe('Workflow core contracts', () => {
       workflow.jobs?.['detect-relevant-changes']?.outputs?.['release_automation'],
       '${{ steps.filter.outputs.release_automation }}'
     );
+    assert.equal(
+      workflow.jobs?.['detect-relevant-changes']?.outputs?.['windows_runner_diagnostic_required'],
+      '${{ steps.filter.outputs.windows_runner_diagnostic_required }}'
+    );
+    assert.equal(
+      workflow.jobs?.['detect-relevant-changes']?.outputs?.['windows_runner_diagnostic_suites'],
+      '${{ steps.filter.outputs.windows_runner_diagnostic_suites }}'
+    );
+    const windowsDiagnosticSummaryStep = releaseAutomationSteps.find(
+      (step) => step.name === 'Report required Windows runner diagnostic'
+    );
+    assert.equal(
+      windowsDiagnosticSummaryStep?.if,
+      "needs.detect-relevant-changes.outputs.windows_runner_diagnostic_required == 'true'"
+    );
+    assert.match(
+      String(windowsDiagnosticSummaryStep?.run ?? ''),
+      /npm run diagnostics:runner -- --suite \$\{suite\} --environment staging --check-runner-state --wait --download-artifacts/
+    );
+    assert.match(
+      String(windowsDiagnosticSummaryStep?.run ?? ''),
+      /not dispatched automatically from CI/
+    );
     assert.ok(workflow.jobs?.['product-validation']);
     assert.ok(workflow.jobs?.['ops-regression']);
     assert.ok(workflow.jobs?.['release-automation']);
@@ -602,6 +625,8 @@ describe('Workflow core contracts', () => {
       product_validation: 'true',
       ops_regression: 'false',
       release_automation: 'false',
+      windows_runner_diagnostic_required: 'false',
+      windows_runner_diagnostic_suites: '',
       domain_owners: 'application',
       release_gates: 'staging-release-gate',
       required_approvals: 'application',
@@ -613,6 +638,29 @@ describe('Workflow core contracts', () => {
       'true'
     );
     assert.equal(detectCiRelevantChanges(['.github/workflows/ci.yml']).release_automation, 'true');
+
+    const windowsBootstrap = detectCiRelevantChanges([
+      '.github/workflows/windows-production-bootstrap-canary.yml',
+    ]);
+    assert.equal(windowsBootstrap.windows_runner_diagnostic_required, 'true');
+    assert.equal(windowsBootstrap.windows_runner_diagnostic_suites, 'windows-bootstrap-ajax');
+    assert.equal(windowsBootstrap.release_automation, 'true');
+
+    const bothWindowsCanaries = detectCiRelevantChanges([
+      '.github/workflows/production-client-update-canary.yml',
+      '.github/workflows/windows-production-bootstrap-canary.yml',
+      '.github/actions/restore-windows-runner-dns/action.yml',
+    ]);
+    assert.equal(bothWindowsCanaries.windows_runner_diagnostic_required, 'true');
+    assert.equal(
+      bothWindowsCanaries.windows_runner_diagnostic_suites,
+      'windows-bootstrap-ajax,production-client-update'
+    );
+    assert.equal(
+      detectCiRelevantChanges(['.github/workflows/self-hosted-windows-runner-smoke.yml'])
+        .windows_runner_diagnostic_suites,
+      'runner-smoke'
+    );
 
     const releaseAutomationPlan = resolveRegressionPlan('release-automation');
     for (const file of [
@@ -783,21 +831,47 @@ describe('Workflow core contracts', () => {
     const workflowPath = '.github/workflows/nightly-staging-candidate.yml';
     const workflow = readWorkflow(workflowPath);
     const workflowText = readText(workflowPath);
+    const classificationLib = readText('scripts/lib/nightly-failure-classification.mjs');
     const deployJob = findWorkflowJob(workflow, 'deploy-current-main-to-staging');
     const deployStep = findWorkflowStepByName(deployJob, 'Deploy staging');
     const deployScript = String(deployStep.run ?? '');
+    const classifyStep = findWorkflowStepByName(
+      deployJob,
+      'Classify and report nightly deploy failure'
+    );
+    const classifyScript = String(classifyStep?.run ?? '');
 
     assert.equal(workflow.permissions?.issues, 'write');
     assert.equal(workflow.permissions?.actions, 'write');
     assert.match(String(deployStep.env?.GH_TOKEN ?? ''), /secrets\.GITHUB_TOKEN/);
     assert.match(deployScript, /npm run deploy:staging:assume-yes/);
-    assert.match(deployScript, /Release promotion state \| blocked/);
-    assert.match(deployScript, /operational blocker/);
-    assert.match(deployScript, /gh issue list/);
-    assert.match(deployScript, /gh issue create/);
-    assert.match(deployScript, /gh issue comment/);
-    assert.match(deployScript, /Failed step \| Deploy staging/);
     assert.match(deployScript, /exit "\$status"/);
+    assert.equal(classifyStep?.if, 'failure()');
+    assert.match(classifyScript, /scripts\/classify-nightly-run\.mjs deploy-failure/);
+    assert.match(classifyScript, /nightly-failure-classification\.json/);
+    assert.match(classifyScript, /GITHUB_STEP_SUMMARY/);
+    assert.match(classifyScript, /gh issue list/);
+    assert.match(classifyScript, /gh issue create/);
+    assert.match(classifyScript, /gh issue comment/);
+    assert.match(classifyScript, /--output-json/);
+    assert.match(classificationLib, /Release promotion state \| blocked/);
+    assert.match(classificationLib, /operational blocker/);
+    assert.match(classificationLib, /Failed step \| \$\{classification\.failedStep\}/);
+    assert.equal(
+      deployJob?.outputs?.failure_origin,
+      '${{ steps.classify-failure.outputs.failure_origin }}'
+    );
+    assert.equal(
+      deployJob?.outputs?.failure_class,
+      '${{ steps.classify-failure.outputs.failure_class }}'
+    );
+    assert.equal(deployJob?.outputs?.retryable, '${{ steps.classify-failure.outputs.retryable }}');
+    const uploadStep = findWorkflowStepByName(deployJob, 'Upload nightly failure classification');
+    assert.equal(uploadStep?.if, 'failure()');
+    assert.equal(uploadStep?.uses, 'actions/upload-artifact@v7');
+    assert.equal(uploadStep?.with?.name, 'nightly-failure-classification');
+    assert.equal(uploadStep?.with?.['retention-days'], 7);
+    assert.equal(uploadStep?.with?.['if-no-files-found'], 'warn');
     assert.ok(
       workflowText.includes('Workflow run') && workflowText.includes('${GITHUB_RUN_ID}'),
       'failed nightly staging deploys should point operators at the actionable run evidence'

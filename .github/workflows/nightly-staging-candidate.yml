@@ -49,6 +49,9 @@ jobs:
       staging_url: ${{ steps.nightly-staging.outputs.staging_url }}
       windows_firefox_high_risk: ${{ steps.nightly-staging.outputs.windows_firefox_high_risk }}
       staging_deployed: ${{ steps.nightly-staging.outputs.staging_deployed }}
+      failure_origin: ${{ steps.classify-failure.outputs.failure_origin }}
+      failure_class: ${{ steps.classify-failure.outputs.failure_class }}
+      retryable: ${{ steps.classify-failure.outputs.retryable }}
 
     steps:
       - name: Reset OpenPath submodule checkout
@@ -110,6 +113,7 @@ jobs:
           "$gh_dir/bin/gh" --version
 
       - name: Install dependencies
+        id: install-deps
         run: npm ci --ignore-scripts
 
       - name: Prepare SSH keys
@@ -137,6 +141,8 @@ jobs:
           set -euo pipefail
           target_sha="$(git rev-parse HEAD)"
           bundle_outputs="$RUNNER_TEMP/release-candidate-bundle.outputs"
+          resolve_error_file="$RUNNER_TEMP/resolve-release-candidate.err"
+          set +e
           node scripts/wait-for-release-candidate.mjs resolve-bundle \
             --sha "$target_sha" \
             --repo "${{ github.repository }}" \
@@ -144,7 +150,13 @@ jobs:
             --interval-seconds 15 \
             --output-file release-candidate-images.env \
             --output-dir release-bundle \
-            --legacy-manifest-file release-manifest.env > "$bundle_outputs"
+            --legacy-manifest-file release-manifest.env > "$bundle_outputs" 2> "$resolve_error_file"
+          resolve_status="$?"
+          set -e
+          cat "$resolve_error_file" >&2
+          if [ "$resolve_status" -ne 0 ]; then
+            exit "$resolve_status"
+          fi
           cat "$bundle_outputs" >> "$GITHUB_OUTPUT"
           release_id="$(awk -F= '$1 == "release_id" {print $2; exit}' "$bundle_outputs")"
           run_id="$(awk -F= '$1 == "release_bundle_run_id" {print $2; exit}' "$bundle_outputs")"
@@ -166,63 +178,70 @@ jobs:
           STAGING_GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set +e
-          npm run deploy:staging:assume-yes
-          status="$?"
+          npm run deploy:staging:assume-yes 2>&1 | tee "$RUNNER_TEMP/deploy-staging.log"
+          status="${PIPESTATUS[0]}"
           set -e
 
           if [ "$status" -ne 0 ]; then
-            staging_url="$(node scripts/deploy-targets.mjs get staging publicUrl)"
-            run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-            {
-              echo "## Nightly Staging Candidate"
-              echo
-              echo "| Field | Value |"
-              echo "| --- | --- |"
-              echo "| SHA | \`${{ steps.release-candidate.outputs.sha }}\` |"
-              echo "| Release-candidate run | \`${{ steps.release-candidate.outputs.run_id }}\` |"
-              echo "| Workflow run | $run_url |"
-              echo "| Staging URL | $staging_url |"
-              echo "| Staging deploy state | failed |"
-              echo "| Release promotion state | blocked |"
-              echo "| Promotion-ready preflight state | skipped |"
-              echo
-              echo "Staging deployment failed, so production promotion readiness was not checked. This scheduled red is an operational blocker until the deploy failure is fixed."
-            } >> "$GITHUB_STEP_SUMMARY"
-            if [ "${{ inputs.nightly }}" = "true" ]; then
-              issue_title="Nightly staging candidate failed for ${{ steps.release-candidate.outputs.sha }}"
-              issue_body="$(mktemp)"
-              {
-                echo "## Nightly staging candidate failed"
-                echo
-                echo "| Field | Value |"
-                echo "| --- | --- |"
-                echo "| SHA | \`${{ steps.release-candidate.outputs.sha }}\` |"
-                echo "| Release-candidate run | \`${{ steps.release-candidate.outputs.run_id }}\` |"
-                echo "| Workflow run | $run_url |"
-                echo "| Staging URL | $staging_url |"
-                echo "| Failed step | Deploy staging |"
-                echo "| Release promotion state | blocked |"
-                echo
-                echo "Scheduled nightly staging candidate failures block release promotion until fixed. Inspect the workflow run logs for the Deploy staging step; this workflow remains failed after writing this evidence."
-              } > "$issue_body"
-              existing_issue_url="$(
-                gh issue list \
-                  --state open \
-                  --search "Nightly staging candidate failed in:title" \
-                  --json url \
-                  --jq '.[0].url // ""'
-              )"
-              if [ -n "$existing_issue_url" ]; then
-                gh issue comment "$existing_issue_url" --body-file "$issue_body"
-                echo "Updated existing nightly staging failure issue: $existing_issue_url" >> "$GITHUB_STEP_SUMMARY"
-              else
-                gh issue create \
-                  --title "$issue_title" \
-                  --body-file "$issue_body"
-              fi
-            fi
             exit "$status"
           fi
+
+      - name: Classify and report nightly deploy failure
+        id: classify-failure
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          classification_file="$RUNNER_TEMP/nightly-failure-classification.json"
+          summary_file="$RUNNER_TEMP/nightly-failure-summary.md"
+          issue_file="$RUNNER_TEMP/nightly-failure-issue.md"
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          staging_url="$(node scripts/deploy-targets.mjs get staging publicUrl 2>/dev/null || true)"
+          node scripts/classify-nightly-run.mjs deploy-failure \
+            --install-outcome "${{ steps.install-deps.outcome }}" \
+            --resolve-outcome "${{ steps.release-candidate.outcome }}" \
+            --deploy-outcome "${{ steps.deploy-staging.outcome }}" \
+            --resolve-error-file "$RUNNER_TEMP/resolve-release-candidate.err" \
+            --deploy-log-file "$RUNNER_TEMP/deploy-staging.log" \
+            --sha "${{ steps.release-candidate.outputs.sha || github.sha }}" \
+            --run-id "${{ github.run_id }}" \
+            --run-url "$run_url" \
+            --staging-url "$staging_url" \
+            --release-candidate-run-id "${{ steps.release-candidate.outputs.run_id }}" \
+            --output-json "$classification_file" \
+            --output-summary "$summary_file" \
+            --output-issue "$issue_file" \
+            --output-env "$GITHUB_OUTPUT"
+          cat "$summary_file" >> "$GITHUB_STEP_SUMMARY"
+          if [ "${{ inputs.nightly }}" = "true" ]; then
+            issue_title="Nightly staging candidate failed for ${{ steps.release-candidate.outputs.sha || github.sha }}"
+            existing_issue_url="$(
+              gh issue list \
+                --state open \
+                --search "Nightly staging candidate failed in:title" \
+                --json url \
+                --jq '.[0].url // ""'
+            )"
+            if [ -n "$existing_issue_url" ]; then
+              gh issue comment "$existing_issue_url" --body-file "$issue_file"
+              echo "Updated existing nightly staging failure issue: $existing_issue_url" >> "$GITHUB_STEP_SUMMARY"
+            else
+              gh issue create \
+                --title "$issue_title" \
+                --body-file "$issue_file"
+            fi
+          fi
+
+      - name: Upload nightly failure classification
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: nightly-failure-classification
+          path: ${{ runner.temp }}/nightly-failure-classification.json
+          retention-days: 7
+          if-no-files-found: warn
 
       - name: Resolve nightly staging outputs
         id: nightly-staging
@@ -245,12 +264,40 @@ jobs:
       diagnostic_mode: ${{ 'false' }}
     secrets: inherit
 
+  # Infra failures (runner reset, DNS restore, artifact transport) say nothing about the
+  # release candidate; retry the canary once before the nightly stays red. Product failures
+  # and an exhausted retry stay blocking.
+  windows-staging-bootstrap-canary-retry:
+    name: Windows Staging Bootstrap Canary (infra retry)
+    needs: [deploy-current-main-to-staging, windows-staging-bootstrap-canary]
+    if: >-
+      always() &&
+      needs.deploy-current-main-to-staging.outputs.staging_deployed == 'true' &&
+      needs.deploy-current-main-to-staging.outputs.windows_firefox_high_risk == 'true' &&
+      needs.windows-staging-bootstrap-canary.result == 'failure' &&
+      needs.windows-staging-bootstrap-canary.outputs.failure_class == 'infra'
+    uses: ./.github/workflows/windows-production-bootstrap-canary.yml
+    with:
+      target_environment: staging
+      base_url: ${{ needs.deploy-current-main-to-staging.outputs.staging_url }}
+      diagnostic_mode: ${{ 'false' }}
+    secrets: inherit
+
   persist-windows-staging-bootstrap-canary:
     name: Persist Windows staging bootstrap canary
     runs-on: [self-hosted, Linux, X64, proxmox, classroompath]
     timeout-minutes: 20
-    needs: [deploy-current-main-to-staging, windows-staging-bootstrap-canary]
-    if: needs.deploy-current-main-to-staging.outputs.windows_firefox_high_risk == 'true' && needs.windows-staging-bootstrap-canary.result == 'success'
+    needs:
+      [
+        deploy-current-main-to-staging,
+        windows-staging-bootstrap-canary,
+        windows-staging-bootstrap-canary-retry,
+      ]
+    if: >-
+      always() &&
+      needs.deploy-current-main-to-staging.result == 'success' &&
+      needs.deploy-current-main-to-staging.outputs.windows_firefox_high_risk == 'true' &&
+      (needs.windows-staging-bootstrap-canary.result == 'success' || needs.windows-staging-bootstrap-canary-retry.result == 'success')
 
     steps:
       # main can move while this run is in progress; judge the commit that was deployed.
@@ -279,11 +326,11 @@ jobs:
           STAGING_HOST: ${{ secrets.STAGING_DEPLOY_LAN_HOST || secrets.STAGING_DEPLOY_HOST }}
           STAGING_PORT: ${{ secrets.STAGING_DEPLOY_LAN_PORT || secrets.STAGING_DEPLOY_PORT }}
           STAGING_USER: ${{ secrets.STAGING_DEPLOY_USER }}
-          STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT: ${{ needs.windows-staging-bootstrap-canary.outputs.canary_result }}
+          STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT: ${{ needs.windows-staging-bootstrap-canary-retry.outputs.canary_result || needs.windows-staging-bootstrap-canary.outputs.canary_result }}
           STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA: ${{ needs.deploy-current-main-to-staging.outputs.sha }}
           STAGING_WINDOWS_BOOTSTRAP_CANARY_RUN_ID: ${{ github.run_id }}
-          STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID: ${{ needs.windows-staging-bootstrap-canary.outputs.failure_boundary_id || 'none' }}
-          STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_MESSAGE: ${{ needs.windows-staging-bootstrap-canary.outputs.failure_boundary_message || 'Windows staging bootstrap canary completed successfully.' }}
+          STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID: ${{ needs.windows-staging-bootstrap-canary-retry.outputs.failure_boundary_id || needs.windows-staging-bootstrap-canary.outputs.failure_boundary_id || 'none' }}
+          STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_MESSAGE: ${{ needs.windows-staging-bootstrap-canary-retry.outputs.failure_boundary_message || needs.windows-staging-bootstrap-canary.outputs.failure_boundary_message || 'Windows staging bootstrap canary completed successfully.' }}
         run: bash scripts/persist-staging-windows-bootstrap-canary.sh
 
   verify-production-promotion-readiness:
@@ -296,9 +343,10 @@ jobs:
       [
         deploy-current-main-to-staging,
         windows-staging-bootstrap-canary,
+        windows-staging-bootstrap-canary-retry,
         persist-windows-staging-bootstrap-canary,
       ]
-    if: always() && needs.deploy-current-main-to-staging.result == 'success' && needs.deploy-current-main-to-staging.outputs.staging_deployed == 'true' && (needs.persist-windows-staging-bootstrap-canary.result == 'success' || needs.persist-windows-staging-bootstrap-canary.result == 'skipped')
+    if: always() && needs.deploy-current-main-to-staging.result == 'success' && needs.deploy-current-main-to-staging.outputs.staging_deployed == 'true' && (needs.deploy-current-main-to-staging.outputs.windows_firefox_high_risk != 'true' || needs.persist-windows-staging-bootstrap-canary.result == 'success')
 
     steps:
       - name: Reset OpenPath submodule checkout
@@ -437,7 +485,7 @@ jobs:
             echo "| Workflow run | $run_url |"
             echo "| Staging URL | $staging_url |"
             echo "| Staging deploy state | success |"
-            echo "| Windows staging bootstrap canary | \`${{ needs.windows-staging-bootstrap-canary.outputs.canary_result || needs.windows-staging-bootstrap-canary.result }}\` |"
+            echo "| Windows staging bootstrap canary | \`${{ needs.windows-staging-bootstrap-canary-retry.result != 'skipped' && (needs.windows-staging-bootstrap-canary-retry.outputs.canary_result || needs.windows-staging-bootstrap-canary-retry.result) || (needs.windows-staging-bootstrap-canary.outputs.canary_result || needs.windows-staging-bootstrap-canary.result) }}\` |"
             echo "| Promotion-ready preflight state | $preflight_state |"
             echo "| promotion_ready output | $promotion_ready |"
             echo

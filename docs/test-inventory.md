@@ -120,7 +120,7 @@ Tests over the release evidence model, release state, release-candidate componen
 
 Tests over Windows and Linux canary harnesses, runner diagnostics, and AJAX auto-allow evidence pipelines.
 
-**Files in this category: 21**
+**Files in this category: 22**
 
 | Test file                                     | Lines | Guards                                                                                                                                                                                                                                                                                                                                                                 | Breaks when                                                        |
 | --------------------------------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
@@ -145,6 +145,7 @@ Tests over Windows and Linux canary harnesses, runner diagnostics, and AJAX auto
 | github-actions-chronic-failures.test.ts       | 249   | chronic workflow failure detection over the last N runs with mixed-window handling                                                                                                                                                                                                                                                                                     | chronic failures detector changes                                  |
 | network-retry.test.ts                         | 223   | fetch retries for transient network errors and non-retry HTTP statuses                                                                                                                                                                                                                                                                                                 | network-retry helper changes                                       |
 | nightly-watchdog.test.ts                      | 269   | nightly green freshness windows and branch/conclusion filtering                                                                                                                                                                                                                                                                                                        | nightly-watchdog script changes                                    |
+| nightly-failure-classification.test.ts        | 346   | `scripts/lib/nightly-failure-classification.mjs`, `scripts/classify-nightly-run.mjs`: inherited-main vs infra vs product classification, artifact precedence, job fallbacks, summary/issue rendering, timer exit codes 0/1/2, workflow helper outputs                                                                                                                  | nightly failure classifier library or CLI changes                  |
 
 ---
 

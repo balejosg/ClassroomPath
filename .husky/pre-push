@@ -11,6 +11,38 @@ echo "Pre-push: trunk policy verified"
 # without its own successful or running release run turns main red right after the push.
 printf '%s\n' "$PUSH_REFS" | node scripts/check-openpath-pointer-push.mjs
 
+# Informational only: changes to Windows runner workflows/actions still need one real
+# staging diagnostic after they land on main. Never blocks the push.
+windows_runner_diagnostic_notice() {
+  local changed_file
+  changed_file="$(mktemp)"
+  while IFS=' ' read -r _local_ref local_sha _remote_ref remote_sha; do
+    [ -n "${local_sha:-}" ] || continue
+    base_sha="$remote_sha"
+    case "$base_sha" in
+      ""|0000000000000000000000000000000000000000)
+        base_sha="$(git merge-base "$local_sha" HEAD 2>/dev/null || true)"
+        ;;
+    esac
+    [ -n "$base_sha" ] || continue
+    git diff --name-only "$base_sha" "$local_sha" 2>/dev/null || true
+  done <<< "$PUSH_REFS" | sort -u > "$changed_file"
+
+  node --input-type=module -e '
+import { readFileSync } from "node:fs";
+import { resolveWindowsRunnerDiagnosticRequirement } from "./scripts/lib/verification-catalog.mjs";
+const files = readFileSync(process.argv[1], "utf8").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+const requirement = resolveWindowsRunnerDiagnosticRequirement(files);
+if (!requirement.required) process.exit(0);
+console.log(`Pre-push: Windows runner surface changed: ${requirement.matchedFiles.join(", ")}`);
+for (const suite of requirement.suites) {
+  console.log(`  After pushing to main, run one real staging diagnostic: npm run diagnostics:runner -- --suite ${suite} --environment staging --check-runner-state --wait --download-artifacts`);
+}
+' "$changed_file"
+  rm -f "$changed_file"
+}
+windows_runner_diagnostic_notice || true
+
 # Root scripts/ and tests/ are typechecked by no workspace gate; without this the
 # ratchet only fails in CI, after the push, and blocks the release candidate.
 npm run -s verify:scripts-types

@@ -23,6 +23,8 @@ jobs:
       product_validation: ${{ steps.filter.outputs.product_validation }}
       ops_regression: ${{ steps.filter.outputs.ops_regression }}
       release_automation: ${{ steps.filter.outputs.release_automation }}
+      windows_runner_diagnostic_required: ${{ steps.filter.outputs.windows_runner_diagnostic_required }}
+      windows_runner_diagnostic_suites: ${{ steps.filter.outputs.windows_runner_diagnostic_suites }}
 
     steps:
       - name: Checkout with submodules
@@ -158,6 +160,26 @@ jobs:
         uses: actions/checkout@v7
         with:
           submodules: recursive
+
+      - name: Report required Windows runner diagnostic
+        if: needs.detect-relevant-changes.outputs.windows_runner_diagnostic_required == 'true'
+        shell: bash
+        env:
+          WINDOWS_RUNNER_DIAGNOSTIC_SUITES: ${{ needs.detect-relevant-changes.outputs.windows_runner_diagnostic_suites }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## Windows runner workflow change detected"
+            echo
+            echo "This diff touches self-hosted Windows runner workflows or actions. The self-hosted Windows runner is not dispatched automatically from CI."
+            echo "Run one real staging diagnostic after pushing to main for each required suite:"
+            echo
+            IFS=',' read -ra suites <<< "$WINDOWS_RUNNER_DIAGNOSTIC_SUITES"
+            for suite in "${suites[@]}"; do
+              [ -n "$suite" ] || continue
+              echo "\`npm run diagnostics:runner -- --suite ${suite} --environment staging --check-runner-state --wait --download-artifacts\`"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Setup Node.js
         uses: ./.github/actions/setup-node

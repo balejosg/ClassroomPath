@@ -10,6 +10,7 @@ import { resolve } from 'node:path';
 import { isDirectExecution, writeOutputs } from './lib/github-actions.mjs';
 import {
   flattenVerifyDomainPolicies,
+  resolveWindowsRunnerDiagnosticRequirement,
   summarizeVerificationDomains,
 } from './lib/verification-catalog.mjs';
 
@@ -55,12 +56,15 @@ function summarizeValidationScopes(changedFiles) {
 export function detectCiRelevantChanges(changedFiles) {
   const summary = summarizeVerificationDomains(changedFiles);
   const scopes = summarizeValidationScopes(changedFiles);
+  const windowsRunnerDiagnostic = resolveWindowsRunnerDiagnosticRequirement(changedFiles);
 
   return {
     ci_relevant: summary.ciRelevant ? 'true' : 'false',
     product_validation: scopes.productValidation ? 'true' : 'false',
     ops_regression: scopes.opsRegression ? 'true' : 'false',
     release_automation: scopes.releaseAutomation ? 'true' : 'false',
+    windows_runner_diagnostic_required: windowsRunnerDiagnostic.required ? 'true' : 'false',
+    windows_runner_diagnostic_suites: windowsRunnerDiagnostic.suites.join(','),
     domain_owners: summary.owners.join(','),
     release_gates: summary.releaseGates.join(','),
     required_approvals: summary.requiredApprovals.join(','),
