@@ -115,6 +115,48 @@ describe('Workflow core contracts', () => {
     assert.doesNotMatch(String(lockedNote.run ?? ''), /exit [1-9]|::error::/u);
   });
 
+  test('Sync OpenPath commits a lockfile that matches the new OpenPath workspaces', () => {
+    // The root lockfile pins the upstream/openpath/* workspaces, so a submodule
+    // bump that changes their dependencies (cba737a: Stryker 10) breaks every
+    // `npm ci` on main unless the bot reconciles the lockfile in the same commit.
+    const workflow = readWorkflow('.github/workflows/sync-openpath.yml');
+    const syncJob = findWorkflowJob(workflow, 'sync');
+    const steps = syncJob.steps ?? [];
+    const indexOf = (name: string) => steps.findIndex((step) => step.name === name);
+
+    const updateSubmodule = findWorkflowStepByName(syncJob, 'Update submodule');
+    const lockSync = findWorkflowStepByName(
+      syncJob,
+      'Sync ClassroomPath lockfile with OpenPath workspaces'
+    );
+    assert.equal(lockSync.if, updateSubmodule.if, 'lockfile sync must run whenever the bump does');
+    assert.notEqual(
+      lockSync['continue-on-error'],
+      true,
+      'an unsyncable lockfile must stop the handoff'
+    );
+    assert.ok(indexOf('Update submodule') < indexOf(String(lockSync.name)));
+    for (const publisher of ['Commit and push direct sync', 'Open Pull Request']) {
+      assert.ok(
+        indexOf(String(lockSync.name)) < indexOf(publisher),
+        `lockfile sync must run before ${publisher}`
+      );
+    }
+
+    const lines = String(lockSync.run ?? '')
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const lineIndex = (pattern: RegExp) => lines.findIndex((line) => pattern.test(line));
+    const regenerate = lineIndex(/^npm install --package-lock-only --ignore-scripts\b/u);
+    const install = lineIndex(/^npm ci --ignore-scripts\b/u);
+    const stage = lineIndex(/^git add package-lock\.json$/u);
+    assert.equal(lines[0], 'set -euo pipefail');
+    assert.ok(regenerate > 0, 'the lockfile must be regenerated against the new workspaces');
+    assert.ok(install > regenerate, 'npm ci must prove the regenerated lockfile installs');
+    assert.ok(stage > install, 'only a lockfile that installs may be staged');
+  });
+
   test('GitHub Actions workflows pin current action majors and shared setup actions', () => {
     const cases = [
       {
