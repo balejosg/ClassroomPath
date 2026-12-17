@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -100,5 +100,42 @@ describe('ClassroomPath EnrollmentPinPanel', () => {
 
     render(<EnrollmentPinPanel classroomId="classroom-1" variant="modal" />);
     expect(await screen.findByRole('button', { name: 'Generate PIN' })).toBeInTheDocument();
+  });
+
+  it('keeps the bar in sync when the modal regenerates or revokes the PIN', async () => {
+    const user = userEvent.setup();
+    const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+    getActivePinQuery.mockResolvedValue({ active: true, pin: 'A7K9-3M2P', expiresAt, useCount: 0 });
+    generatePinMutate.mockResolvedValue({ active: true, pin: 'BBBB-BBBB', expiresAt, useCount: 0 });
+    revokePinMutate.mockResolvedValue({ active: false, pin: null, expiresAt: null, useCount: 0 });
+
+    render(
+      <>
+        <EnrollmentPinPanel classroomId="classroom-1" variant="bar" />
+        <EnrollmentPinPanel classroomId="classroom-1" variant="modal" />
+        <EnrollmentPinPanel classroomId="classroom-2" variant="bar" />
+      </>
+    );
+    await waitFor(() => expect(screen.getAllByTestId('cp-enrollment-pin-code')).toHaveLength(3));
+
+    const modal = screen.getByTestId('cp-enrollment-pin-panel');
+    await user.click(within(modal).getByRole('button', { name: 'Regenerate' }));
+
+    // A regenerated PIN revokes the previous one: no panel of this classroom may
+    // keep showing the revoked PIN, and other classrooms are untouched.
+    await waitFor(() =>
+      expect(screen.getAllByTestId('cp-enrollment-pin-code').map((n) => n.textContent)).toEqual([
+        'BBBB-BBBB',
+        'BBBB-BBBB',
+        'A7K9-3M2P',
+      ])
+    );
+
+    await user.click(within(modal).getByRole('button', { name: 'Revoke' }));
+    await waitFor(() =>
+      expect(screen.getAllByTestId('cp-enrollment-pin-code').map((n) => n.textContent)).toEqual([
+        'A7K9-3M2P',
+      ])
+    );
   });
 });
