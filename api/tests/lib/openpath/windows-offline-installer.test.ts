@@ -263,14 +263,23 @@ describe('OpenPathGateway Windows offline installer adapter', () => {
     assert.deepEqual(
       requests.map((request) => request.url.replace(/^https?:\/\/[^/]+/, '')),
       [
-        '/trpc/enrollmentPin.getActivePin',
+        `/trpc/enrollmentPin.getActivePin?input=${encodeURIComponent(
+          JSON.stringify({ classroomId: 'classroom-7' })
+        )}`,
         '/trpc/enrollmentPin.generatePin',
         '/trpc/enrollmentPin.revokePin',
       ]
     );
+    // OpenPath answers 405 to a POST on a query procedure: the active-PIN read
+    // must be a GET with its input in the query string and no body.
+    assert.deepEqual(
+      requests.map((request) => request.method),
+      ['GET', 'POST', 'POST']
+    );
+    assert.equal(requests[0]?.body, 'undefined');
     assert.equal(requests[0]?.headers.Authorization, 'Bearer admin-token');
     assert.equal(requests[0]?.headers['X-Forwarded-For'], '203.0.113.7');
-    assert.deepEqual(JSON.parse(requests[0]?.body ?? '{}'), { classroomId: 'classroom-7' });
+    assert.deepEqual(JSON.parse(requests[1]?.body ?? '{}'), { classroomId: 'classroom-7' });
   });
 
   it('maps invalid PIN metadata and authorization failures to safe wrapper errors', async () => {

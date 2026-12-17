@@ -36,14 +36,23 @@ function resolveUpstreamFailureMessage(message: UpstreamFailureMessage, status: 
 export async function callOpenPathTrpc(options: OpenPathTrpcCallOptions): Promise<unknown> {
   try {
     const fetchImpl = options.fetchImpl ?? fetch;
-    const response = await fetchImpl(openPathTrpcUrl(options.procedure), {
-      method: options.method ?? (options.input === undefined ? 'GET' : 'POST'),
+    const method = options.method ?? (options.input === undefined ? 'GET' : 'POST');
+    // tRPC queries only accept GET and carry their input in the query string;
+    // mutations take a JSON body. OpenPath uses no transformer.
+    const queryInput =
+      method === 'GET' && options.input !== undefined
+        ? `?input=${encodeURIComponent(JSON.stringify(options.input))}`
+        : '';
+    const response = await fetchImpl(`${openPathTrpcUrl(options.procedure)}${queryInput}`, {
+      method,
       headers: buildOpenPathHeaders({
         req: options.req,
         includeAuth: options.includeAuth,
         token: options.token,
       }),
-      ...(options.input === undefined ? {} : { body: JSON.stringify(options.input) }),
+      ...(method === 'GET' || options.input === undefined
+        ? {}
+        : { body: JSON.stringify(options.input) }),
     });
 
     if (!response.ok) {
