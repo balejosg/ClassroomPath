@@ -136,6 +136,13 @@ export const CROSS_TENANT_CASES: Record<string, CrossTenantCase> = {
   // real guard instead of trivially passing on an empty classroomIds set.
   'classrooms.listMachines': reject('NOT_FOUND', (a) => ({ classroomId: a.classroomId })),
   'classrooms.listExemptions': reject('NOT_FOUND', (a) => ({ classroomId: a.classroomId })),
+  'classrooms.listApprovedApps': reject('NOT_FOUND', (a) => ({ classroomId: a.classroomId })),
+  'classrooms.listAppRequests': reject('NOT_FOUND', (a) => ({ classroomId: a.classroomId })),
+  'classrooms.approveAppRequest': reject('NOT_FOUND', () => ({ requestId: 'appreq_missing_gap' })),
+  'classrooms.rejectAppRequest': reject('NOT_FOUND', () => ({ requestId: 'appreq_missing_gap' })),
+  'classrooms.removeApprovedApp': reject('NOT_FOUND', () => ({
+    approvedAppId: 'app_missing_gap',
+  })),
   'classrooms.createExemption': reject('NOT_FOUND', (a) => ({
     machineId: a.machineId,
     classroomId: a.classroomId,

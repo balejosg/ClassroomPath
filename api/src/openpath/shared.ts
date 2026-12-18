@@ -3,6 +3,12 @@ export {
   calculateClassroomMachineStatus,
   calculateClassroomStatus,
   deriveMachineDecommissionState,
+  getPublisherOrganization,
+  hasInterpreterWarning,
   resolveCurrentGroup,
 } from '@openpath/shared';
-export type { MachineDecommissionStatus } from '@openpath/shared';
+export type {
+  ClassroomAppRequest,
+  ClassroomApprovedApp,
+  MachineDecommissionStatus,
+} from '@openpath/shared';

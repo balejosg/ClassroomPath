@@ -38,6 +38,8 @@ describe('test table inventory', () => {
       'roles',
       'tokens',
       'email_verification_tokens',
+      'classroom_app_requests',
+      'classroom_approved_apps',
       'classrooms',
       'schedules',
       'requests',

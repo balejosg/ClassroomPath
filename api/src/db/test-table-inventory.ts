@@ -26,6 +26,8 @@ export const OPENPATH_TEST_RESET_TABLES = [
   'roles',
   'tokens',
   'email_verification_tokens',
+  'classroom_app_requests',
+  'classroom_approved_apps',
   'classrooms',
   'schedules',
   'requests',

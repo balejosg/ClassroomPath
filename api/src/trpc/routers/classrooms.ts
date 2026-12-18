@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { TRPCError } from '@trpc/server';
 import {
   router,
   teacherOrAdminProcedure,
@@ -34,6 +35,17 @@ import {
   requestMachineDecommissionForTenant,
 } from '../../services/classrooms/classroom-machine-removal.service.js';
 import { assertOrgClassroomAccess } from '../../lib/tenant-access.js';
+import {
+  ClassroomAppError,
+  approveAppRequestAndNotify,
+  getAppRequestClassroomId,
+  getApprovedAppClassroomId,
+  listAppRequestsForClassrooms,
+  listApprovedAppsForClassroom,
+  rejectAppRequest,
+  removeApprovedAppAndNotify,
+} from '../../db/openpath-repos/classroom-apps.repo.js';
+import { getOrgClassroomIds } from '../../services/org-classroom-membership.service.js';
 
 const CreateClassroomSchema = z.object({
   name: z.string().min(1).max(100),
@@ -60,6 +72,49 @@ const MachineRemovalSchema = z.object({
 const ClassroomBulkRemovalSchema = z.object({
   classroomId: z.string().min(1),
 });
+
+const ListApprovedAppsSchema = z.object({
+  classroomId: z.string().min(1),
+});
+
+const ListAppRequestsSchema = z.object({
+  classroomId: z.string().min(1).optional(),
+  status: z.enum(['pending', 'approved', 'rejected']).optional(),
+});
+
+const ApproveAppRequestSchema = z.object({
+  requestId: z.string().min(1),
+});
+
+const RejectAppRequestSchema = z.object({
+  requestId: z.string().min(1),
+  note: z.string().max(500).optional(),
+});
+
+const RemoveApprovedAppSchema = z.object({
+  approvedAppId: z.string().min(1),
+});
+
+function throwClassroomAppError(error: unknown): never {
+  if (error instanceof TRPCError) {
+    throw error;
+  }
+  if (error instanceof ClassroomAppError) {
+    if (error.code === 'NEVER_APPROVABLE') {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: error.message });
+    }
+    throw new TRPCError({ code: error.code, message: error.message });
+  }
+  throw new TRPCError({
+    code: 'INTERNAL_SERVER_ERROR',
+    message: 'Application operation failed',
+  });
+}
+
+function resolveApprovedBy(user: { email?: string | null; sub: string }): string {
+  const email = (user.email ?? '').trim();
+  return email.length > 0 ? email : user.sub;
+}
 
 const CreateOperationalExemptionSchema = z.object({
   machineId: z.string().min(1),
@@ -203,6 +258,99 @@ export const classroomsRouter = router({
     .input(ClassroomBulkRemovalSchema)
     .mutation(async ({ ctx, input }) => {
       return forgetClassroomMachinesForTenant({ ctx, classroomId: input.classroomId });
+    }),
+
+  listApprovedApps: teacherOrAdminProcedure
+    .input(ListApprovedAppsSchema)
+    .query(async ({ ctx, input }) => {
+      await assertOrgClassroomAccess(ctx.organizationId, input.classroomId);
+      try {
+        return await listApprovedAppsForClassroom(input.classroomId);
+      } catch (error: unknown) {
+        throwClassroomAppError(error);
+      }
+    }),
+
+  listAppRequests: teacherOrAdminProcedure
+    .input(ListAppRequestsSchema)
+    .query(async ({ ctx, input }) => {
+      let classroomIds: string[];
+      if (input.classroomId !== undefined) {
+        await assertOrgClassroomAccess(ctx.organizationId, input.classroomId);
+        classroomIds = [input.classroomId];
+      } else {
+        classroomIds = await getOrgClassroomIds({ organizationId: ctx.organizationId });
+        if (classroomIds.length === 0) {
+          return [];
+        }
+      }
+      try {
+        return await listAppRequestsForClassrooms({
+          classroomIds,
+          status: input.status,
+        });
+      } catch (error: unknown) {
+        throwClassroomAppError(error);
+      }
+    }),
+
+  approveAppRequest: teacherOrAdminProcedure
+    .input(ApproveAppRequestSchema)
+    .mutation(async ({ ctx, input }) => {
+      const classroomId = await getAppRequestClassroomId(input.requestId);
+      if (classroomId === null) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Application request not found' });
+      }
+      await assertOrgClassroomAccess(ctx.organizationId, classroomId);
+      try {
+        const approved = await approveAppRequestAndNotify(
+          input.requestId,
+          resolveApprovedBy(ctx.user)
+        );
+        const rows = await listApprovedAppsForClassroom(approved.classroomId);
+        const row = rows.find((entry) => entry.id === approved.approvedAppId);
+        if (!row) {
+          throw new TRPCError({
+            code: 'INTERNAL_SERVER_ERROR',
+            message: 'Approved application not found',
+          });
+        }
+        return row;
+      } catch (error: unknown) {
+        throwClassroomAppError(error);
+      }
+    }),
+
+  rejectAppRequest: teacherOrAdminProcedure
+    .input(RejectAppRequestSchema)
+    .mutation(async ({ ctx, input }) => {
+      const classroomId = await getAppRequestClassroomId(input.requestId);
+      if (classroomId === null) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Application request not found' });
+      }
+      await assertOrgClassroomAccess(ctx.organizationId, classroomId);
+      try {
+        await rejectAppRequest(input.requestId, resolveApprovedBy(ctx.user), input.note);
+        return { ok: true as const };
+      } catch (error: unknown) {
+        throwClassroomAppError(error);
+      }
+    }),
+
+  removeApprovedApp: teacherOrAdminProcedure
+    .input(RemoveApprovedAppSchema)
+    .mutation(async ({ ctx, input }) => {
+      const classroomId = await getApprovedAppClassroomId(input.approvedAppId);
+      if (classroomId === null) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Approved application not found' });
+      }
+      await assertOrgClassroomAccess(ctx.organizationId, classroomId);
+      try {
+        await removeApprovedAppAndNotify(input.approvedAppId);
+        return { ok: true as const };
+      } catch (error: unknown) {
+        throwClassroomAppError(error);
+      }
     }),
 
   create: teacherOrAdminProcedure.input(CreateClassroomSchema).mutation(async ({ ctx, input }) => {

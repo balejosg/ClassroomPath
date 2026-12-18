@@ -137,6 +137,11 @@ void describe('openpath-proxy-policy', () => {
       findBlockedOpenPathPassthroughPath('/api/machines/pc-01/rotate-download-token'),
       null
     );
+    assert.strictEqual(findBlockedOpenPathPassthroughPath('/api/machines/app-requests'), null);
+    assert.strictEqual(
+      findBlockedOpenPathPassthroughPath('/api/machines/app-requests/appreq_123'),
+      null
+    );
     assert.strictEqual(findBlockedOpenPathPassthroughPath('/w/token-123/whitelist.txt'), null);
     assert.strictEqual(findBlockedOpenPathPassthroughPath('/api/users?page=1'), '/api/users');
   });
