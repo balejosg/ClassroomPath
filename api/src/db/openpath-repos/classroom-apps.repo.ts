@@ -12,6 +12,7 @@ import {
   type ClassroomAppRequestStatus,
   type DbExecutor,
 } from '../../openpath/domain-db.js';
+import { logger } from '../../lib/logger.js';
 import { openpathDb } from '../openpath.js';
 import { getMachinesByClassroomId } from './classrooms.repo.js';
 import { notifyOpenPathMachinesRefresh } from './publish.js';
@@ -67,12 +68,22 @@ function toAppRequestDto(row: AppRequestRow): ClassroomAppRequest {
   };
 }
 
+// Best-effort wake-up after the write has committed: a failure here must not
+// turn a saved approval or removal into an error, because agents also pick the
+// change up on their next poll.
 async function notifyClassroomMachines(classroomId: string): Promise<void> {
-  const machines = await getMachinesByClassroomId(classroomId);
-  const hostnames = machines
-    .map((machine) => machine.hostname)
-    .filter((hostname) => hostname.trim().length > 0);
-  await notifyOpenPathMachinesRefresh(hostnames);
+  try {
+    const machines = await getMachinesByClassroomId(classroomId);
+    const hostnames = machines
+      .map((machine) => machine.hostname)
+      .filter((hostname) => hostname.trim().length > 0);
+    await notifyOpenPathMachinesRefresh(hostnames);
+  } catch (err) {
+    logger.warn('Failed to notify classroom machines after an app list change', {
+      classroomId,
+      message: err instanceof Error ? err.message : String(err),
+    });
+  }
 }
 
 export async function listApprovedAppsForClassroom(
