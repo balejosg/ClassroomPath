@@ -298,6 +298,20 @@ export async function getMachinesByClassroomId(classroomId: string): Promise<Mac
   return openpathDb.select().from(machines).where(eq(machines.classroomId, classroomId));
 }
 
+export async function getMachinesByHostnames(hostnames: readonly string[]): Promise<MachineRow[]> {
+  const normalized = [
+    ...new Set(
+      hostnames
+        .map((hostname) => hostname.trim().toLowerCase())
+        .filter((hostname) => hostname.length > 0)
+    ),
+  ];
+  if (normalized.length === 0) {
+    return [];
+  }
+  return openpathDb.select().from(machines).where(inArray(machines.hostname, normalized));
+}
+
 export async function getMachinesByClassroomIds(
   classroomIds: readonly string[]
 ): Promise<MachineRow[]> {

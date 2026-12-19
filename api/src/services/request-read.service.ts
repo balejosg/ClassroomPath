@@ -4,10 +4,16 @@ import {
   listRequestsByGroupIds,
 } from '../db/openpath-repos/requests.repo.js';
 import { getRulesByGroupId } from '../db/openpath-repos/whitelist-rules.repo.js';
-import { normalizeRequestHost, type RequestBlockCause } from '../openpath/domain.js';
+import {
+  normalizeRequestHost,
+  resolveTemporaryApprovalBounds,
+  type RequestBlockCause,
+} from '../openpath/domain.js';
 import type { TenantProcedureContext } from '../trpc/tenant-procedure-helpers.js';
 import { findMatchingRules } from './request-approve.service.js';
 import { getAccessibleRequestGroupIds, presentTenantRequest } from './request-shared.service.js';
+import { resolveRequestClassContextsByHostname } from './request-approval-class-context.service.js';
+import { getScheduleTimeZone } from './schedules/schedule-time.js';
 
 interface GroupRules {
   blocked: string[];
@@ -64,10 +70,12 @@ async function attachBlockCauses<
           .filter((rule) => rule.type === 'blocked_subdomain')
           .map((rule) => rule.value),
         whitelist: enabledRules
-          .filter((rule) => rule.type === 'whitelist')
+          .filter((rule) => rule.type === 'whitelist' && rule.expiresAt === null)
           .map((rule) => rule.value),
         disabledWhitelist: allGroupRules
-          .filter((rule) => rule.type === 'whitelist' && rule.enabled === 0)
+          .filter(
+            (rule) => rule.type === 'whitelist' && rule.enabled === 0 && rule.expiresAt === null
+          )
           .map((rule) => rule.value),
       };
       rulesByGroup.set(row.groupId, rules);
@@ -120,6 +128,41 @@ export async function getTenantRequestStats(ctx: TenantProcedureContext) {
   };
 }
 
+async function attachClassDurationAvailability<
+  T extends { status: string | null; groupId: string | null; machineHostname: string | null },
+>(rows: T[], now: Date = new Date()): Promise<Array<T & { classDurationAvailable?: boolean }>> {
+  const pending = rows.filter((row) => row.status === 'pending' && row.groupId);
+  if (pending.length === 0) {
+    return rows;
+  }
+
+  const contexts = await resolveRequestClassContextsByHostname(
+    pending.map((row) => row.machineHostname),
+    now
+  );
+  const timeZone = getScheduleTimeZone();
+
+  return rows.map((row) => {
+    if (row.status !== 'pending' || !row.groupId) {
+      return row;
+    }
+    const hostname = row.machineHostname?.trim().toLowerCase();
+    const classContext = hostname ? contexts.get(hostname) : undefined;
+    return {
+      ...row,
+      classDurationAvailable:
+        classContext !== undefined &&
+        resolveTemporaryApprovalBounds({
+          duration: 'class',
+          now,
+          targetGroupId: row.groupId,
+          classContext,
+          timeZone,
+        }).ok,
+    };
+  });
+}
+
 export async function listTenantRequests(
   ctx: TenantProcedureContext,
   status?: 'pending' | 'approved' | 'rejected'
@@ -129,6 +172,8 @@ export async function listTenantRequests(
   if (groupIds.length === 0) return [];
 
   const results = await listRequestsByGroupIds({ groupIds, status });
-
-  return attachBlockCauses(results.map((request) => presentTenantRequest(request)));
+  const withCauses = await attachBlockCauses(
+    results.map((request) => presentTenantRequest(request))
+  );
+  return await attachClassDurationAvailability(withCauses);
 }

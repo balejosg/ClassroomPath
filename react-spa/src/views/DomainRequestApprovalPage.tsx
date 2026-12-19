@@ -6,9 +6,28 @@ import { cpTrpcReact } from '../lib/dual-trpc-provider';
 import { useClassroomPathT } from '../i18n/classroompath-i18n';
 import { getCurrentUser } from '../openpath/public-auth';
 
+type ApprovalDuration = 'permanent' | 'class' | '1h' | '2h' | 'end_of_day';
+
+const DURATION_OPTIONS: readonly {
+  value: ApprovalDuration;
+  labelKey:
+    | 'domainApproval.duration.permanent'
+    | 'domainApproval.duration.class'
+    | 'domainApproval.duration.oneHour'
+    | 'domainApproval.duration.twoHours'
+    | 'domainApproval.duration.endOfDay';
+}[] = [
+  { value: 'permanent', labelKey: 'domainApproval.duration.permanent' },
+  { value: 'class', labelKey: 'domainApproval.duration.class' },
+  { value: '1h', labelKey: 'domainApproval.duration.oneHour' },
+  { value: '2h', labelKey: 'domainApproval.duration.twoHours' },
+  { value: 'end_of_day', labelKey: 'domainApproval.duration.endOfDay' },
+];
+
 export function DomainRequestApprovalPage() {
   const { requestId = '' } = useParams();
   const [approved, setApproved] = useState(false);
+  const [duration, setDuration] = useState<ApprovalDuration>('permanent');
   const t = useClassroomPathT();
   const requestsQuery = cpTrpcReact.requests.list.useQuery({ status: 'pending' });
   const groupsQuery = cpTrpcReact.requests.listGroups.useQuery();
@@ -34,7 +53,7 @@ export function DomainRequestApprovalPage() {
   const approveRequest = async () => {
     if (!request) return;
 
-    await approveMutation.mutateAsync({ id: request.id });
+    await approveMutation.mutateAsync({ id: request.id, duration });
     setApproved(true);
   };
 
@@ -144,6 +163,28 @@ export function DomainRequestApprovalPage() {
           </>
         ) : null}
       </div>
+      <fieldset className="mt-5 space-y-2">
+        <legend className="text-sm font-semibold text-slate-700">
+          {t('domainApproval.duration.label')}
+        </legend>
+        {DURATION_OPTIONS.map((option) => {
+          if (option.value === 'class' && request.classDurationAvailable !== true) {
+            return null;
+          }
+          return (
+            <label key={option.value} className="flex items-center gap-2 text-sm text-slate-700">
+              <input
+                type="radio"
+                name="approval-duration"
+                value={option.value}
+                checked={duration === option.value}
+                onChange={() => setDuration(option.value)}
+              />
+              <span>{t(option.labelKey)}</span>
+            </label>
+          );
+        })}
+      </fieldset>
       <button
         className="mt-6 inline-flex min-h-12 w-full items-center justify-center rounded-md bg-emerald-700 px-5 py-3 text-base font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-400"
         disabled={isApproving}

@@ -8,12 +8,18 @@ import {
 } from '../db/openpath-repos/whitelist-rules.repo.js';
 import { resolveRequest } from '../db/openpath-repos/requests.repo.js';
 import {
+  DEFAULT_APPROVAL_DURATION,
   DEFAULT_APPROVAL_SCOPE,
   normalizeRequestHost,
+  resolveTemporaryApprovalBounds,
   ruleValueForApprovalScope,
+  type ApprovalDurationValue,
   type ApprovalScope,
+  type TemporaryApprovalBounds,
 } from '../openpath/domain.js';
 import type { TenantProcedureContext } from '../trpc/tenant-procedure-helpers.js';
+import { resolveRequestClassContext } from './request-approval-class-context.service.js';
+import { getScheduleClock, getScheduleTimeZone } from './schedules/schedule-time.js';
 import {
   assertCanManageGroup,
   assertPendingRequest,
@@ -25,6 +31,7 @@ import {
 export interface ApproveTenantRequestOptions {
   scope?: ApprovalScope;
   unblock?: boolean;
+  duration?: ApprovalDurationValue;
 }
 
 function matchesRule(host: string, pattern: string): boolean {
@@ -75,10 +82,48 @@ export async function approveTenantRequest(
   await assertRequestBelongsToTenant(ctx, requestGroupId);
   await assertCanManageGroup(ctx, requestGroupId);
 
+  const duration = options.duration ?? DEFAULT_APPROVAL_DURATION;
+  if (options.unblock && duration !== 'permanent') {
+    throw new TRPCError({
+      code: 'BAD_REQUEST',
+      message: 'Temporary approval is not available when unblocking blocked rules',
+    });
+  }
+
+  const now = new Date();
+  const classContext =
+    duration === 'class'
+      ? await resolveRequestClassContext({ machineHostname: request.machineHostname }, now)
+      : null;
+  const boundsResult = resolveTemporaryApprovalBounds({
+    duration,
+    now,
+    targetGroupId: requestGroupId,
+    classContext,
+    timeZone: getScheduleTimeZone(),
+  });
+  if (!boundsResult.ok) {
+    throw new TRPCError({
+      code: 'BAD_REQUEST',
+      message: 'Class duration is not available for this request',
+    });
+  }
+  const bounds: TemporaryApprovalBounds | null = boundsResult.bounds;
+  const temporaryNote =
+    bounds === null
+      ? null
+      : bounds.boundGroupSource !== null && classContext !== null
+        ? `Temporary until the class in ${classContext.classroomDisplayName} ends`
+        : `Temporary until ${getScheduleClock(bounds.expiresAt).timeHHMM}`;
+
   const host = normalizeRequestHost(request.domain);
   const groupRules = (await getRulesByGroupId(requestGroupId)).filter((rule) => rule.enabled === 1);
   const blockedRules = groupRules.filter((rule) => rule.type === 'blocked_subdomain');
-  const allowedRules = groupRules.filter((rule) => rule.type === 'whitelist');
+  // Only permanent rules already allow the domain; a temporary rule can be
+  // replaced by the new approval duration.
+  const allowedRules = groupRules.filter(
+    (rule) => rule.type === 'whitelist' && rule.expiresAt === null
+  );
   // A wildcard and an exact rule can both block the host: unblocking removes all of them.
   const matchedBlockedRules = findMatchingRules(host, blockedRules);
   const matchedBlockedRule = matchedBlockedRules.length > 0 ? matchedBlockedRules.join(', ') : null;
@@ -92,14 +137,16 @@ export async function approveTenantRequest(
 
   const ruleValue = ruleValueForApprovalScope(host, options.scope ?? DEFAULT_APPROVAL_SCOPE);
   // Only the blocking rules that reach the host are removed; a whitelist rule is created only
-  // when nothing enabled already covers the chosen scope (host or whole family).
+  // when nothing enabled permanent already covers the chosen scope (host or whole family).
   const [matchedAllowedRule] = findMatchingRules(ruleValue, allowedRules);
 
   if (matchedBlockedRule || !matchedAllowedRule) {
     await applyApprovedRuleAndPublish({
       groupId: requestGroupId,
       ...(matchedBlockedRule ? { removeBlockedValues: matchedBlockedRules } : {}),
-      ...(matchedAllowedRule ? {} : { rule: { id: `rule-${nanoid(16)}`, value: ruleValue } }),
+      ...(matchedAllowedRule
+        ? {}
+        : { rule: { id: `rule-${nanoid(16)}`, value: ruleValue, bounds } }),
     });
   }
 
@@ -110,6 +157,9 @@ export async function approveTenantRequest(
     resolutionNote = `Added to ${requestGroupId}; removed blocking rule ${matchedBlockedRule}`;
   } else if (matchedAllowedRule) {
     resolutionNote = `Already allowed by ${matchedAllowedRule}`;
+  }
+  if (temporaryNote !== null) {
+    resolutionNote = `${resolutionNote}; ${temporaryNote}`;
   }
 
   await resolveRequest(requestId, {

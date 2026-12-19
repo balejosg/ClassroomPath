@@ -7,6 +7,12 @@ import {
   type RuleType,
 } from '../../openpath/rules-validation.js';
 import { openpathDb, whitelistRules } from '../openpath.js';
+import {
+  applyWhitelistApproval,
+  type ApplyWhitelistApprovalResult,
+  type DbExecutor,
+  type TemporaryApprovalBounds,
+} from '../../openpath/domain-db.js';
 import { publishWhitelistGroupChanged, publishWhitelistGroupsChanged } from './publish.js';
 
 // Owning module for all whitelist_rules writes. Every method that changes
@@ -299,9 +305,14 @@ export async function applyApprovedRuleAndPublish(params: {
   groupId: string;
   /** Every blocking rule that reaches the approved host; all are removed together. */
   removeBlockedValues?: readonly string[];
-  /** Omitted when an enabled whitelist rule already covers the approval. */
-  rule?: { id: string; value: string };
-}): Promise<{ createdRule: boolean; reenabledRule: boolean; removedBlockedRule: boolean }> {
+  /** Omitted when an enabled permanent whitelist rule already covers the approval. */
+  rule?: { id: string; value: string; bounds?: TemporaryApprovalBounds | null };
+}): Promise<{
+  createdRule: boolean;
+  reenabledRule: boolean;
+  removedBlockedRule: boolean;
+  changedRule: boolean;
+}> {
   const result = await openpathDb.transaction(async (tx) => {
     let removedBlockedRule = false;
 
@@ -319,43 +330,33 @@ export async function applyApprovedRuleAndPublish(params: {
     }
 
     if (!params.rule) {
-      return { createdRule: false, reenabledRule: false, removedBlockedRule };
+      return {
+        createdRule: false,
+        reenabledRule: false,
+        removedBlockedRule,
+        changedRule: false,
+      };
     }
 
-    const inserted = await tx
-      .insert(whitelistRules)
-      .values({
+    const approval: ApplyWhitelistApprovalResult = await applyWhitelistApproval(
+      tx as unknown as DbExecutor,
+      {
         id: params.rule.id,
         groupId: params.groupId,
-        type: 'whitelist',
         value: params.rule.value,
-      })
-      .onConflictDoNothing({
-        target: [whitelistRules.groupId, whitelistRules.type, whitelistRules.value],
-      })
-      .returning();
+        bounds: params.rule.bounds ?? null,
+      }
+    );
 
-    let reenabledRule = false;
-    if (inserted.length === 0) {
-      // An identical rule may exist but be disabled; approving must switch it back on.
-      const updateResult = await tx
-        .update(whitelistRules)
-        .set({ enabled: 1 })
-        .where(
-          and(
-            eq(whitelistRules.groupId, params.groupId),
-            eq(whitelistRules.type, 'whitelist'),
-            eq(whitelistRules.value, params.rule.value),
-            eq(whitelistRules.enabled, 0)
-          )
-        );
-      reenabledRule = (updateResult.rowCount ?? 0) > 0;
-    }
-
-    return { createdRule: inserted.length > 0, reenabledRule, removedBlockedRule };
+    return {
+      createdRule: approval.outcome === 'created',
+      reenabledRule: approval.outcome === 'reenabled',
+      removedBlockedRule,
+      changedRule: approval.changed,
+    };
   });
 
-  if (result.createdRule || result.reenabledRule || result.removedBlockedRule) {
+  if (result.changedRule || result.removedBlockedRule) {
     await publishWhitelistGroupChanged(params.groupId);
   }
 

@@ -947,4 +947,236 @@ describe('ClassroomPath requests integration (/cp/trpc)', async () => {
     assert.strictEqual(rowA?.groupId, groupA.id);
     assert.strictEqual(rowA?.domain, 'shared-pending.example');
   });
+
+  test('approve with a 2h duration creates an expiring rule instead of silently dropping duration', async () => {
+    await resetDb();
+
+    const userId = 'req-admin-2h';
+    const email = uniqueEmail('req-admin-2h');
+    const orgId = 'org-req-2h';
+    const groupId = 'group-req-2h';
+    const requestId = 'request-req-2h';
+    const domain = `two-hour-${Date.now()}.example.test`;
+
+    await ensureOpenPathUser({ userId, email, name: 'Req Two Hour Admin' });
+    const token = signToken({
+      jwtSecret: TEST_JWT_SECRET,
+      userId,
+      email,
+      name: 'Req Two Hour Admin',
+      roles: [{ role: 'admin', groupIds: [] }],
+    });
+    await buildScenario().seedOrganizationForToken({
+      token,
+      organizationName: `Org ${orgId}`,
+      organizationId: orgId,
+    });
+    await seedGroupForOrg({ orgId, groupId });
+    await seedRequest({ requestId, groupId, domain });
+
+    const before = Date.now();
+    const resp = await trpcMutate(
+      integration.baseUrl,
+      'requests.approve',
+      { id: requestId, duration: '2h', scope: 'host' },
+      bearerAuth(token)
+    );
+    assertStatus(resp, 200);
+
+    const [rule] = await openpathDb
+      .select()
+      .from(openpathSchema.whitelistRules)
+      .where(
+        and(
+          eq(openpathSchema.whitelistRules.groupId, groupId),
+          eq(openpathSchema.whitelistRules.value, domain)
+        )
+      )
+      .limit(1);
+    assert.ok(rule);
+    assert.ok(rule.expiresAt instanceof Date);
+    const delta = rule.expiresAt.getTime() - before;
+    assert.ok(delta > 7_100_000 && delta < 7_300_000, `unexpected expiry delta ${String(delta)}`);
+    assert.strictEqual(rule.boundClassroomId, null);
+    assert.strictEqual(rule.boundGroupSource, null);
+    assert.strictEqual(rule.restoreDisabled, false);
+
+    const [updatedRequest] = await openpathDb
+      .select()
+      .from(openpathSchema.requests)
+      .where(eq(openpathSchema.requests.id, requestId))
+      .limit(1);
+    assert.match(updatedRequest?.resolutionNote ?? '', /Temporary until \d{2}:\d{2}/);
+  });
+
+  test('approve without duration keeps the rule permanent and rejects unavailable class duration', async () => {
+    await resetDb();
+
+    const userId = 'req-admin-class-missing';
+    const email = uniqueEmail('req-admin-class-missing');
+    const orgId = 'org-req-class-missing';
+    const groupId = 'group-req-class-missing';
+    const permanentRequestId = 'request-req-permanent-default';
+    const classRequestId = 'request-req-class-missing';
+
+    await ensureOpenPathUser({ userId, email, name: 'Req Class Missing Admin' });
+    const token = signToken({
+      jwtSecret: TEST_JWT_SECRET,
+      userId,
+      email,
+      name: 'Req Class Missing Admin',
+      roles: [{ role: 'admin', groupIds: [] }],
+    });
+    await buildScenario().seedOrganizationForToken({
+      token,
+      organizationName: `Org ${orgId}`,
+      organizationId: orgId,
+    });
+    await seedGroupForOrg({ orgId, groupId });
+    await seedRequest({
+      requestId: permanentRequestId,
+      groupId,
+      domain: `permanent-default-${Date.now()}.example.test`,
+    });
+    await seedRequest({
+      requestId: classRequestId,
+      groupId,
+      domain: `class-missing-${Date.now()}.example.test`,
+    });
+
+    const permanentResp = await trpcMutate(
+      integration.baseUrl,
+      'requests.approve',
+      { id: permanentRequestId },
+      bearerAuth(token)
+    );
+    assertStatus(permanentResp, 200);
+    const [permanentRule] = await openpathDb
+      .select()
+      .from(openpathSchema.whitelistRules)
+      .where(eq(openpathSchema.whitelistRules.groupId, groupId))
+      .limit(1);
+    assert.strictEqual(permanentRule?.expiresAt, null);
+
+    const classResp = await trpcMutate(
+      integration.baseUrl,
+      'requests.approve',
+      { id: classRequestId, duration: 'class' },
+      bearerAuth(token)
+    );
+    assertStatus(classResp, 400);
+    const parsed = await parseTRPC(classResp);
+    assert.strictEqual(parsed.code, 'BAD_REQUEST');
+    assert.strictEqual(parsed.error, 'Class duration is not available for this request');
+
+    const [classRequest] = await openpathDb
+      .select()
+      .from(openpathSchema.requests)
+      .where(eq(openpathSchema.requests.id, classRequestId))
+      .limit(1);
+    assert.strictEqual(classRequest?.status, 'pending');
+  });
+
+  test('class duration binds to the machine classroom and list exposes availability', async () => {
+    await resetDb();
+
+    const userId = 'req-admin-class-room';
+    const email = uniqueEmail('req-admin-class-room');
+    const orgId = 'org-req-class-room';
+    const groupId = 'group-req-class-room';
+    const classroomId = `cp-room-${Date.now()}`;
+    const hostname = `host-${Date.now()}.example.test`;
+    const classRequestId = 'request-req-class-room';
+    const noHostRequestId = 'request-req-no-host';
+
+    await ensureOpenPathUser({ userId, email, name: 'Req Class Room Admin' });
+    const token = signToken({
+      jwtSecret: TEST_JWT_SECRET,
+      userId,
+      email,
+      name: 'Req Class Room Admin',
+      roles: [{ role: 'admin', groupIds: [] }],
+    });
+    await buildScenario().seedOrganizationForToken({
+      token,
+      organizationName: `Org ${orgId}`,
+      organizationId: orgId,
+    });
+    await seedGroupForOrg({ orgId, groupId });
+    await openpathDb.insert(openpathSchema.classrooms).values({
+      id: classroomId,
+      name: classroomId,
+      displayName: 'Aula CP',
+      activeGroupId: groupId,
+    });
+    await openpathDb.insert(openpathSchema.machines).values({
+      id: `machine-${Date.now()}`,
+      hostname,
+      classroomId,
+    });
+    await openpathDb.insert(openpathSchema.requests).values([
+      {
+        id: classRequestId,
+        domain: `class-room-${Date.now()}.example.test`,
+        requesterEmail: 'requester@test.local',
+        groupId,
+        status: 'pending',
+        machineHostname: hostname,
+      },
+      {
+        id: noHostRequestId,
+        domain: `no-host-${Date.now()}.example.test`,
+        requesterEmail: 'requester@test.local',
+        groupId,
+        status: 'pending',
+      },
+    ]);
+
+    const listResp = await trpcQuery(
+      integration.baseUrl,
+      'requests.list',
+      { status: 'pending' },
+      bearerAuth(token)
+    );
+    assertStatus(listResp, 200);
+    const listed = (
+      (await parseTRPC(listResp)) as {
+        data?: Array<{ id: string; classDurationAvailable?: boolean }>;
+      }
+    ).data;
+    assert.ok(listed);
+    assert.strictEqual(
+      listed.find((row) => row.id === classRequestId)?.classDurationAvailable,
+      true
+    );
+    assert.strictEqual(
+      listed.find((row) => row.id === noHostRequestId)?.classDurationAvailable,
+      false
+    );
+
+    const approveResp = await trpcMutate(
+      integration.baseUrl,
+      'requests.approve',
+      { id: classRequestId, duration: 'class', scope: 'host' },
+      bearerAuth(token)
+    );
+    assertStatus(approveResp, 200);
+
+    const [rule] = await openpathDb
+      .select()
+      .from(openpathSchema.whitelistRules)
+      .where(eq(openpathSchema.whitelistRules.groupId, groupId))
+      .limit(1);
+    assert.ok(rule);
+    assert.ok(rule.expiresAt instanceof Date);
+    assert.strictEqual(rule.boundClassroomId, classroomId);
+    assert.strictEqual(rule.boundGroupSource, 'manual');
+
+    const [updatedRequest] = await openpathDb
+      .select()
+      .from(openpathSchema.requests)
+      .where(eq(openpathSchema.requests.id, classRequestId))
+      .limit(1);
+    assert.match(updatedRequest?.resolutionNote ?? '', /Temporary until the class in Aula CP ends/);
+  });
 });

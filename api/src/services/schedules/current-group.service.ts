@@ -1,6 +1,7 @@
 export { getScheduleClock, normalizeTimeHHMM, parseTimeToMinutes } from './schedule-time.js';
 export {
   getCurrentOneOffScheduleGroupId,
+  getCurrentScheduleForClassroom,
   getCurrentScheduleGroupByClassroomId,
   getCurrentScheduleGroupId,
   getCurrentWeeklyScheduleGroupId,

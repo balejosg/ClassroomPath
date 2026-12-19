@@ -63,6 +63,48 @@ export async function getCurrentScheduleGroupId(params: {
   return getCurrentWeeklyScheduleGroupId(params);
 }
 
+export async function getCurrentScheduleForClassroom(params: {
+  classroomId: string;
+  date?: Date | undefined;
+}): Promise<typeof schedules.$inferSelect | undefined> {
+  const date = params.date ?? new Date();
+  const oneOffRows = await openpathDb
+    .select()
+    .from(schedules)
+    .where(
+      and(
+        eq(schedules.classroomId, params.classroomId),
+        eq(schedules.recurrence, 'one_off'),
+        sql`${schedules.startAt} <= ${date} AND ${schedules.endAt} > ${date}`
+      )
+    )
+    .orderBy(schedules.startAt)
+    .limit(1);
+
+  if (oneOffRows[0]) {
+    return oneOffRows[0];
+  }
+
+  const { dayOfWeek, timeHHMM } = getScheduleClock(date);
+  if (dayOfWeek === 0 || dayOfWeek === 6) return undefined;
+
+  const weeklyRows = await openpathDb
+    .select()
+    .from(schedules)
+    .where(
+      and(
+        eq(schedules.classroomId, params.classroomId),
+        weeklyRecurrenceWhereClause(),
+        eq(schedules.dayOfWeek, dayOfWeek),
+        sql`${schedules.startTime} <= ${timeHHMM}::time`,
+        sql`${schedules.endTime} > ${timeHHMM}::time`
+      )
+    )
+    .limit(1);
+
+  return weeklyRows[0];
+}
+
 export async function getCurrentScheduleGroupByClassroomId(params: {
   classroomIds: string[];
   date?: Date | undefined;

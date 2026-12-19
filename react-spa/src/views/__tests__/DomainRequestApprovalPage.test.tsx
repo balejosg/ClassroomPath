@@ -110,9 +110,60 @@ describe('DomainRequestApprovalPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Approve domain' }));
 
     await waitFor(() => {
-      expect(requestsMocks.approve).toHaveBeenCalledWith({ id: 'req_123' });
+      expect(requestsMocks.approve).toHaveBeenCalledWith({
+        id: 'req_123',
+        duration: 'permanent',
+      });
     });
     expect(await screen.findByText('Domain approved')).toBeInTheDocument();
+  });
+
+  it('offers duration choices and sends the selected duration', async () => {
+    requestsMocks.list.mockReturnValue({
+      data: [
+        {
+          id: 'req_123',
+          domain: 'science.example',
+          reason: 'lesson',
+          requesterEmail: 'student@example.test',
+          groupId: 'grp-1',
+          status: 'pending',
+          classDurationAvailable: true,
+          createdAt: '2026-01-02T03:04:05.000Z',
+          updatedAt: '2026-01-02T03:04:05.000Z',
+          resolvedAt: null,
+          resolvedBy: null,
+        },
+      ],
+      status: 'success',
+      isLoading: false,
+      isError: false,
+    });
+
+    renderApprovalPage();
+
+    expect(screen.getByText('Duration')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Permanent' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Until the class ends' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: '1 hour' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: '2 hours' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Until the end of the day' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('radio', { name: '2 hours' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Approve domain' }));
+
+    await waitFor(() => {
+      expect(requestsMocks.approve).toHaveBeenCalledWith({
+        id: 'req_123',
+        duration: '2h',
+      });
+    });
+  });
+
+  it('hides class duration when it is not available for the request', () => {
+    renderApprovalPage();
+
+    expect(screen.queryByRole('radio', { name: 'Until the class ends' })).not.toBeInTheDocument();
   });
 
   it('shows a resolved state when the request is no longer pending', () => {

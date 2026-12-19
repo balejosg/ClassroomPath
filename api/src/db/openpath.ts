@@ -123,6 +123,15 @@ export const whitelistRules = pgTable(
     enabled: integer('enabled').default(1).notNull(), // 1=active, 0=disabled (rule-level toggle)
     comment: text('comment'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    boundClassroomId: varchar('bound_classroom_id', { length: 50 }).references(
+      () => classrooms.id,
+      {
+        onDelete: 'set null',
+      }
+    ),
+    boundGroupSource: varchar('bound_group_source', { length: 20 }),
+    restoreDisabled: boolean('restore_disabled').default(false).notNull(),
   },
   (table) => ({
     // Unique constraint for ON CONFLICT DO NOTHING

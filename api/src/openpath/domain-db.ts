@@ -7,6 +7,24 @@ export {
   type ActiveMachineExemption,
 } from '@openpath/domain-db/machine-exemptions';
 export {
+  applyWhitelistApproval,
+  expireWhitelistRules,
+  listTemporaryWhitelistRules,
+  type ApplyWhitelistApprovalInput,
+  type ApplyWhitelistApprovalResult,
+  type TemporaryWhitelistRule,
+  type WhitelistApprovalOutcome,
+} from '@openpath/domain-db/whitelist-rules';
+export {
+  endOfScheduleDay,
+  resolveTemporaryApprovalBounds,
+  type ApprovalClassContext,
+  type ApprovalDurationValue,
+  type ResolveTemporaryApprovalBoundsResult,
+  type TemporaryApprovalBounds,
+  type TemporaryGroupSource,
+} from '@openpath/domain-db/temporary-approval';
+export {
   ClassroomAppError,
   approveClassroomAppRequest,
   getClassroomAppRequestClassroomId,

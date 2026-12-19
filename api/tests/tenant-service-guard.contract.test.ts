@@ -65,6 +65,10 @@ const EXEMPTIONS: ReadonlyMap<string, string> = new Map([
     'group-seeded-upstream-create.service.ts',
     'leaf; invoked inside the scoped group-create workflow',
   ],
+  [
+    'request-approval-class-context.service.ts',
+    'leaf; callers pass only tenant-scoped request rows or the approval path after assertRequestBelongsToTenant/assertCanManageGroup',
+  ],
   ['schedules/current-group-expiration.service.ts', 'leaf schedule math/read by classroom id'],
   ['schedules/current-group-read.service.ts', 'leaf schedule read by classroom/group id'],
   [
