@@ -75,7 +75,7 @@ describe('PendingUsers', () => {
 
     render(<PendingUsers />);
 
-    fireEvent.change(screen.getByDisplayValue('Profesor'), {
+    fireEvent.change(screen.getByDisplayValue('Docente'), {
       target: { value: 'admin' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Aprobar' }));

@@ -25,7 +25,7 @@ describe('renderPublicPage', () => {
     expect(rendered?.lang).toBe('es');
     expect(rendered?.title).toBe('Precios de filtrado web escolar por aula | ClassroomPath');
     expect(rendered?.description).toBe(
-      'Calcula el coste de ClassroomPath por número de aulas. Precio público, onboarding separado, activación remota ligera y servicio gestionado sobre OpenPath.'
+      'Calcula el coste de ClassroomPath por número de aulas. Precio público, puesta en marcha aparte, activación remota ligera y servicio gestionado sobre OpenPath.'
     );
     expect(rendered?.appHtml).toContain('Calcula el primer año en segundos');
   });

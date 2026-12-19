@@ -57,9 +57,9 @@ test.describe('Domain approval regression flow', () => {
         reason: 'E2E regression pending candidate',
       });
 
-      await page.getByRole('button', { name: 'Control de Dominios' }).click();
+      await page.getByRole('button', { name: 'Solicitudes' }).click();
       await waitForNetworkIdle(page);
-      await expect(page.getByRole('heading', { name: 'Solicitudes de Acceso' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Solicitudes de desbloqueo' })).toBeVisible();
 
       const searchInput = page.locator('input[name="domain-requests-search"]');
 

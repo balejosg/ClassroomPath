@@ -119,7 +119,7 @@ describe('GroupLibrary', () => {
     const onClose = vi.fn();
     renderWithQueryClient(<GroupLibrary userRole="teacher" isOpen onClose={onClose} />);
 
-    expect(screen.getByRole('heading', { name: /Policy library/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Group\ library/i })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(1);

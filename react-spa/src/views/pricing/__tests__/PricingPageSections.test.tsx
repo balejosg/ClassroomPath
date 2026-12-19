@@ -31,7 +31,7 @@ describe('PricingPageSections', () => {
       </div>
     );
 
-    fireEvent.click(screen.getAllByText('Acceder')[0] as HTMLElement);
+    fireEvent.click(screen.getAllByText('Iniciar sesión')[0] as HTMLElement);
     expect(onNavigateToLogin).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Solicitar presupuesto, activación o demo')).toBeInTheDocument();
   });

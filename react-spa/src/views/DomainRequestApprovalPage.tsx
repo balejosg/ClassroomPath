@@ -17,12 +17,21 @@ const DURATION_OPTIONS: readonly {
     | 'domainApproval.duration.twoHours'
     | 'domainApproval.duration.endOfDay';
 }[] = [
-  { value: 'permanent', labelKey: 'domainApproval.duration.permanent' },
+  // Shortest first; permanent stays the default selection even though it is listed last.
   { value: 'class', labelKey: 'domainApproval.duration.class' },
   { value: '1h', labelKey: 'domainApproval.duration.oneHour' },
   { value: '2h', labelKey: 'domainApproval.duration.twoHours' },
   { value: 'end_of_day', labelKey: 'domainApproval.duration.endOfDay' },
+  { value: 'permanent', labelKey: 'domainApproval.duration.permanent' },
 ];
+
+const APPROVED_BODY_KEY = {
+  permanent: 'domainApproval.approved.body',
+  class: 'domainApproval.approved.body.class',
+  '1h': 'domainApproval.approved.body.oneHour',
+  '2h': 'domainApproval.approved.body.twoHours',
+  end_of_day: 'domainApproval.approved.body.endOfDay',
+} as const satisfies Record<ApprovalDuration, string>;
 
 export function DomainRequestApprovalPage() {
   const { requestId = '' } = useParams();
@@ -71,7 +80,7 @@ export function DomainRequestApprovalPage() {
       <section className="mx-auto max-w-xl rounded-lg border border-emerald-200 bg-emerald-50 p-6 text-center text-slate-900">
         <CheckCircle2 className="mx-auto mb-3 h-10 w-10 text-emerald-600" aria-hidden="true" />
         <h2 className="text-xl font-semibold">{t('domainApproval.approved.title')}</h2>
-        <p className="mt-2 text-sm text-slate-700">{t('domainApproval.approved.body')}</p>
+        <p className="mt-2 text-sm text-slate-700">{t(APPROVED_BODY_KEY[duration])}</p>
         <Link
           className="mt-5 inline-flex min-h-11 items-center justify-center rounded-md border border-emerald-700 px-4 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-100"
           to="/domain-requests"

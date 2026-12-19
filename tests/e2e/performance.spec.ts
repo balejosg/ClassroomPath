@@ -291,12 +291,7 @@ test.describe('Memory Performance', () => {
 
     // Navigate through the SPA using sidebar actions (more realistic than hard reloads)
     // and still capable of exposing memory growth across repeated view transitions.
-    const navTargets = [
-      'Panel de Control',
-      'Políticas de Grupo',
-      'Usuarios y Roles',
-      'Panel de Control',
-    ];
+    const navTargets = ['Vista general', 'Grupos', 'Usuarios y roles', 'Vista general'];
 
     for (let i = 0; i < 3; i++) {
       for (const target of navTargets) {

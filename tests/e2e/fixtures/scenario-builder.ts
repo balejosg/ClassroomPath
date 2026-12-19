@@ -67,7 +67,7 @@ export function createE2EScenarioBuilder(
       await reviewButton.click();
 
       await expect(
-        page.getByRole('heading', { name: /Solicitudes de Acceso/i }).last()
+        page.getByRole('heading', { name: /Solicitudes\ de\ desbloqueo/i }).last()
       ).toBeVisible({
         timeout: 10000,
       });

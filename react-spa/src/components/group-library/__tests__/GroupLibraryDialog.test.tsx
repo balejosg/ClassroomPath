@@ -69,7 +69,7 @@ describe('GroupLibraryDialog', () => {
 
     renderDialog('library', { onClose });
 
-    expect(screen.getByRole('dialog', { name: /Biblioteca de políticas/i })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /Biblioteca\ de\ grupos/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cerrar' })).toBeInTheDocument();
     expect(screen.getByTestId('group-library-dialog-controls')).toBeInTheDocument();
     expect(screen.getByTestId('group-library-dialog-body')).toHaveClass('overflow-y-auto');
@@ -85,7 +85,7 @@ describe('GroupLibraryDialog', () => {
 
     renderDialog('library', { onPreviewGroup, onCloneGroup });
 
-    expect(screen.getByRole('heading', { name: /Biblioteca de políticas/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Biblioteca\ de\ grupos/i })).toBeInTheDocument();
     expect(screen.getByText('Math Policy')).toBeInTheDocument();
     expect(screen.getByText('Dominios: 3')).toBeInTheDocument();
 
@@ -131,7 +131,7 @@ describe('GroupLibraryDialog', () => {
       target: { value: 'math' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Biblioteca' }));
-    fireEvent.change(screen.getByDisplayValue('Privada'), {
+    fireEvent.change(screen.getByDisplayValue('Privado'), {
       target: { value: 'instance_public' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Publicar plantilla' }));

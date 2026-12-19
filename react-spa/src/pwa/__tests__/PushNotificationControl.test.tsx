@@ -252,7 +252,7 @@ describe('PushNotificationControl', () => {
     const scopeSelect = await screen.findByLabelText('Notification scope');
     expect(scopeSelect).toHaveValue('own');
     expect(screen.getByRole('option', { name: 'My groups only' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Whole center' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Whole school' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Enable notifications' }));
 

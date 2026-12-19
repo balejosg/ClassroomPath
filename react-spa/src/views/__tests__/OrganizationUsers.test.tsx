@@ -165,7 +165,7 @@ describe('OrganizationUsers', () => {
     expect(mockUsersRefetch).toHaveBeenCalledTimes(1);
     expect(mockInvitationsRefetch).toHaveBeenCalledTimes(1);
     expect(await screen.findByText('Invitación enviada')).toBeInTheDocument();
-    expect(screen.getByText('Se envió la invitación a ada@example.com.')).toBeInTheDocument();
+    expect(screen.getByText('Se ha enviado la invitación a ada@example.com.')).toBeInTheDocument();
     expect(screen.queryByLabelText('Enlace manual')).not.toBeInTheDocument();
   });
 
@@ -174,13 +174,13 @@ describe('OrganizationUsers', () => {
       data: undefined,
       isLoading: false,
       isError: true,
-      error: new Error('Error al cargar usuarios'),
+      error: new Error('No se pudieron cargar los usuarios'),
       refetch: mockUsersRefetch,
     };
 
     render(<OrganizationUsers />);
 
-    expect(screen.getByText('Error al cargar usuarios')).toBeInTheDocument();
+    expect(screen.getByText('No se pudieron cargar los usuarios')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
     expect(mockUsersRefetch).toHaveBeenCalledTimes(1);
     expect(mockInvitationsRefetch).toHaveBeenCalledTimes(1);
@@ -325,7 +325,7 @@ describe('OrganizationUsers', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Enviar invitación' }));
 
     expect(await screen.findByText('Invitación enviada')).toBeInTheDocument();
-    expect(screen.getByText('Se envió la invitación a ada@example.com.')).toBeInTheDocument();
+    expect(screen.getByText('Se ha enviado la invitación a ada@example.com.')).toBeInTheDocument();
     expect(screen.queryByLabelText('Enlace manual')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
@@ -431,7 +431,7 @@ describe('OrganizationUsers', () => {
 
     expect(await screen.findByText('Enlace de recuperación enviado')).toBeInTheDocument();
     expect(
-      screen.getByText('Se envió un correo de recuperación a admin@example.com.')
+      screen.getByText('Se ha enviado un correo de recuperación a admin@example.com.')
     ).toBeInTheDocument();
     expect(screen.queryByLabelText('Enlace manual')).not.toBeInTheDocument();
   });
@@ -454,7 +454,7 @@ describe('OrganizationUsers', () => {
 
     await waitFor(() => {
       expect(
-        screen.queryByRole('heading', { name: 'Generar recuperación' })
+        screen.queryByRole('heading', { name: 'Enviar enlace de recuperación' })
       ).not.toBeInTheDocument();
     });
   });

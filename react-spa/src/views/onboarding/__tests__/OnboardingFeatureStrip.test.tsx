@@ -13,7 +13,7 @@ describe('OnboardingFeatureStrip', () => {
     setClassroomPathTestLocale('es');
     render(<OnboardingFeatureStrip />);
 
-    expect(screen.getByText('Open source en la base')).toBeInTheDocument();
+    expect(screen.getByText('Base de código abierto')).toBeInTheDocument();
     expect(screen.getByText('Flujos trazables')).toBeInTheDocument();
     expect(screen.getByText('Producción oficial en la UE')).toBeInTheDocument();
     expect(screen.getByText(/política digital/)).toBeInTheDocument();

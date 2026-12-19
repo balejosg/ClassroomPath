@@ -84,9 +84,11 @@ describe('AcceptInvitation', () => {
 
     render(<AcceptInvitation onLoginClick={vi.fn()} onSuccess={vi.fn()} />);
 
-    expect(screen.getByText('Invitación inválida')).toBeInTheDocument();
+    expect(screen.getByText('Invitación no válida')).toBeInTheDocument();
     expect(
-      screen.getByText('Falta el token de activación. Abre el enlace que recibiste por correo.')
+      screen.getByText(
+        'El enlace de activación está incompleto. Abre el enlace que recibiste por correo.'
+      )
     ).toBeInTheDocument();
   });
 
@@ -148,7 +150,7 @@ describe('AcceptInvitation', () => {
 
     render(<AcceptInvitation onLoginClick={vi.fn()} onSuccess={vi.fn()} />);
 
-    expect(screen.getByText('Invitación vencida o inválida')).toBeInTheDocument();
+    expect(screen.getByText('Invitación caducada o no válida')).toBeInTheDocument();
     expect(
       screen.getByText('Pide a tu administrador que te envíe una nueva invitación.')
     ).toBeInTheDocument();

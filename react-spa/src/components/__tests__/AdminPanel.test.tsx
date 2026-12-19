@@ -43,7 +43,7 @@ describe('AdminPanel', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Revisar' }));
 
-    const dialog = screen.getByRole('dialog', { name: 'Solicitudes de acceso' });
+    const dialog = screen.getByRole('dialog', { name: 'Solicitudes para unirse' });
     expect(dialog).toBeInTheDocument();
     expect(dialog).toHaveClass('fixed');
     expect(dialog).toHaveClass('right-0');
@@ -63,10 +63,12 @@ describe('AdminPanel', () => {
     render(<AdminPanel userRole="admin" />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Revisar' }));
-    expect(screen.getByRole('dialog', { name: 'Solicitudes de acceso' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Solicitudes para unirse' })).toBeInTheDocument();
 
     fireEvent.keyDown(window, { key: 'Escape' });
 
-    expect(screen.queryByRole('dialog', { name: 'Solicitudes de acceso' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('dialog', { name: 'Solicitudes para unirse' })
+    ).not.toBeInTheDocument();
   });
 });

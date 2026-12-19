@@ -6,7 +6,7 @@ import { AuthSplitLayout } from '../AuthSplitLayout';
 describe('AuthSplitLayout', () => {
   it('renders the shared hero and injected content', () => {
     render(
-      <AuthSplitLayout heroTitle="Acceso seguro">
+      <AuthSplitLayout heroTitle="Iniciar sesión">
         <div>Contenido de prueba</div>
       </AuthSplitLayout>
     );
@@ -15,7 +15,7 @@ describe('AuthSplitLayout', () => {
       'src',
       '/brand/classroompath-logo-horizontal.svg'
     );
-    expect(screen.getByRole('heading', { name: 'Acceso seguro' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Iniciar sesión' })).toBeInTheDocument();
     expect(screen.getByText('Contenido de prueba')).toBeInTheDocument();
   });
 });

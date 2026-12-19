@@ -6,8 +6,8 @@ export async function expectWaitingPage(page: Page, timeout = 20000): Promise<vo
 
 export async function expectDashboard(page: Page): Promise<void> {
   await page
-    .getByRole('button', { name: 'Panel de Control' })
-    .or(page.getByRole('button', { name: 'Mi Panel' }))
+    .getByRole('button', { name: 'Vista general' })
+    .or(page.getByRole('button', { name: 'Mi panel' }))
     .waitFor({ state: 'visible', timeout: 15000 });
 }
 

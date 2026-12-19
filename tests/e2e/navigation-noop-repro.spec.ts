@@ -21,12 +21,12 @@ type NavTarget = {
 };
 
 const NAV_TARGETS: NavTarget[] = [
-  { label: 'Panel de Control', expectedHeading: 'Vista General' },
-  { label: 'Aulas Seguras', expectedHeading: 'Gestión de Aulas' },
-  { label: 'Control de Dominios', expectedHeading: 'Solicitudes de Acceso' },
-  { label: 'Políticas de Grupo', expectedHeading: 'Grupos y Políticas' },
-  { label: 'Usuarios y Roles', expectedHeading: 'Administración de Usuarios' },
-  { label: 'Configuración', expectedHeading: 'Configuración' },
+  { label: 'Vista general', expectedHeading: 'Vista general' },
+  { label: 'Aulas', expectedHeading: 'Gestión de aulas' },
+  { label: 'Solicitudes', expectedHeading: 'Solicitudes de desbloqueo' },
+  { label: 'Grupos', expectedHeading: 'Grupos' },
+  { label: 'Usuarios y roles', expectedHeading: 'Administración de usuarios' },
+  { label: 'Ajustes', expectedHeading: 'Ajustes' },
 ];
 
 function getRounds(): number {
@@ -56,9 +56,9 @@ async function contaminateState(page: import('@playwright/test').Page): Promise<
 
   const short = 1500;
 
-  // 1) Control de Dominios: empty-state search + clear.
+  // 1) Solicitudes: empty-state search + clear.
   try {
-    await page.getByRole('button', { name: 'Control de Dominios' }).click({ timeout: short });
+    await page.getByRole('button', { name: 'Solicitudes' }).click({ timeout: short });
     const search = page.locator('input[name="domain-requests-search"]');
     await search.waitFor({ state: 'visible', timeout: short });
     await search.fill('zzzz-notfound-123');
@@ -73,7 +73,7 @@ async function contaminateState(page: import('@playwright/test').Page): Promise<
 
   // 2) Configuracion: open modal + trigger validation, then attempt to close.
   try {
-    await page.getByRole('button', { name: 'Configuración' }).click({ timeout: short });
+    await page.getByRole('button', { name: 'Ajustes' }).click({ timeout: short });
     await page.getByRole('button', { name: 'Crear token' }).click({ timeout: short });
     await page.waitForTimeout(200);
     await page.getByRole('button', { name: 'Crear Token', exact: true }).click({ timeout: short });

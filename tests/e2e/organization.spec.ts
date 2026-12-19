@@ -117,7 +117,9 @@ test.describe('Organization Members', () => {
     const hasEmailRow = await firstEmailCell.isVisible({ timeout: 10000 }).catch(() => false);
 
     if (!hasEmailRow) {
-      await expect(page.getByText('Error al cargar usuarios')).toBeVisible({ timeout: 5000 });
+      await expect(page.getByText('No se pudieron cargar los usuarios')).toBeVisible({
+        timeout: 5000,
+      });
       await expect(orgPage.retryUsersFetchButton).toBeVisible({ timeout: 5000 });
     }
   });
@@ -202,7 +204,7 @@ test.describe('Teacher Permissions', () => {
     await waitForNetworkIdle(page);
 
     // Teacher should land on teacher dashboard.
-    await expect(page.getByRole('button', { name: 'Mi Panel' })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('button', { name: 'Mi panel' })).toBeVisible({ timeout: 10000 });
 
     // Teacher should NOT see admin-only navigation.
     await expect(page.getByRole('button', { name: /Usuarios y Roles|Organización/i })).toHaveCount(
@@ -221,7 +223,7 @@ test.describe('Teacher Permissions', () => {
   });
 });
 
-test.describe('Classroom Management', () => {
+test.describe('Classroom management', () => {
   // Worker-scoped seeded accounts allow safe parallel execution.
   test.describe.configure({ mode: 'parallel' });
 
@@ -237,7 +239,7 @@ test.describe('Classroom Management', () => {
 
     const classroomName = `Test Classroom ${Date.now()}`;
 
-    // Navigate to Classrooms view first (sidebar: "Aulas Seguras")
+    // Navigate to Classrooms view first (sidebar: "Aulas")
     await dashboard.gotoClassrooms();
 
     // Wait for the classrooms view to load
@@ -267,7 +269,7 @@ test.describe('Classroom Management', () => {
 
     // Verify we can continue using the app (either modal closed or we closed it)
     // Use specific heading to avoid matching multiple "Aulas" elements
-    await expect(page.getByRole('heading', { name: 'Gestión de Aulas' })).toBeVisible({
+    await expect(page.getByRole('heading', { name: 'Gestión de aulas' })).toBeVisible({
       timeout: 5000,
     });
   });

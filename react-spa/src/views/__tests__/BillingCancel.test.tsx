@@ -15,9 +15,9 @@ describe('BillingCancel', () => {
 
     render(<BillingCancel onBack={onBack} onLogout={onLogout} />);
 
-    expect(screen.getByText('Checkout cancelado')).toBeInTheDocument();
+    expect(screen.getByText('Pago cancelado')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Volver al onboarding' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Volver al alta del centro' }));
     fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }));
 
     expect(onBack).toHaveBeenCalledTimes(1);

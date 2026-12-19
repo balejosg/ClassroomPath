@@ -32,7 +32,7 @@ describe('ResetPassword', () => {
     render(<ResetPassword onLoginClick={vi.fn()} />);
 
     expect(screen.getByLabelText('Correo electrónico')).toHaveValue('user@example.com');
-    expect(screen.getByLabelText('Token de recuperación')).toHaveValue('token-123');
+    expect(screen.getByLabelText('Código de recuperación')).toHaveValue('token-123');
   });
 
   it('renders the reset form without the old support copy when there is no prefilled link', () => {
@@ -124,7 +124,7 @@ describe('ResetPassword', () => {
     render(<ResetPassword onLoginClick={vi.fn()} />);
 
     expect(screen.getByLabelText('Correo electrónico')).toBeDisabled();
-    expect(screen.getByLabelText('Token de recuperación')).toBeDisabled();
+    expect(screen.getByLabelText('Código de recuperación')).toBeDisabled();
     expect(screen.getByLabelText('Nueva contraseña')).toBeDisabled();
     expect(screen.getByLabelText('Confirmar contraseña')).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Actualizando...' })).toBeDisabled();

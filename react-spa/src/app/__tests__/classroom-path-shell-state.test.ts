@@ -17,7 +17,7 @@ describe('classroom-path-shell-state', () => {
         admin: false,
         selectedGroup: null,
       })
-    ).toBe('My Dashboard');
+    ).toBe('My dashboard');
   });
 
   it('uses the selected group name for rules titles', () => {

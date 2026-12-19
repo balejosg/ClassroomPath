@@ -13,11 +13,11 @@ describe('ClassroomPathLandingPage', () => {
       })
     ).toBeInTheDocument();
     expect(
-      screen.getByText('Classroom web filtering by classroom · managed service on OpenPath')
+      screen.getByText('Web filtering by classroom · managed service on OpenPath')
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Up to 30 devices per classroom · remote support for school IT · auditable open source'
+        'Up to 30 computers per classroom · remote support for school IT · auditable open source'
       )
     ).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'Calculate price' }).length).toBeGreaterThan(0);

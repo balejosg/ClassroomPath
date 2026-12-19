@@ -17,7 +17,7 @@ describe('LandingSections', () => {
         name: 'Decide qué Internet entra en cada aula, sin cargar más al equipo TIC.',
       })
     ).toBeInTheDocument();
-    expect(screen.getByText(/Hasta 30 dispositivos por aula/i)).toBeInTheDocument();
+    expect(screen.getByText(/Hasta\ 30\ equipos\ por\ aula/i)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Calcular precio' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Solicitar activación' })).toBeInTheDocument();
   });

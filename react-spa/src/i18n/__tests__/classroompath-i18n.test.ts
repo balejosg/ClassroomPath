@@ -59,7 +59,7 @@ describe('classroompath-i18n', () => {
       .map(([, value]) => value);
 
     expect(spanishValues.length).toBeGreaterThan(0);
-    expect(spanishValues.join(' ')).not.toMatch(/Entitlement/i);
+    expect(spanishValues.join(' ')).not.toMatch(/Subscription/i);
     expect(spanishValues.join(' ')).toMatch(/derecho/i);
   });
 });

@@ -337,7 +337,7 @@ describe('Register View', () => {
 
   it('calls onLoginClick when login button is clicked', () => {
     render(<Register onLoginClick={mockOnLoginClick} onAuthenticated={mockOnAuthenticated} />);
-    fireEvent.click(screen.getByText('Inicia sesión'));
+    fireEvent.click(screen.getByText('Iniciar sesión'));
     expect(mockOnLoginClick).toHaveBeenCalled();
   });
 });

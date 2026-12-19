@@ -357,7 +357,7 @@ export class NavigationDebugger {
             className: (b.className || '').slice(0, 160),
           }))
           .filter((x) =>
-            /Panel de Control|Aulas Seguras|Políticas de Grupo|Usuarios y Roles|Control de Dominios|Configuración|Cerrar Sesión/.test(
+            /Vista general|Mi panel|Aulas|Grupos|Usuarios y roles|Solicitudes|Ajustes|Cerrar sesión/.test(
               x.label
             )
           );

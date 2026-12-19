@@ -152,8 +152,8 @@ export class DashboardPage {
     this.inviteTeacherButton = page.getByRole('button', { name: /Invitar|Invite/i });
     this.settingsButton = page.getByRole('button', { name: /Configuración|Settings/i });
     // Sidebar navigation buttons (Spanish UI)
-    this.dashboardButton = page.getByRole('button', { name: 'Panel de Control' });
-    this.classroomsButton = page.getByRole('button', { name: 'Aulas Seguras' });
+    this.dashboardButton = page.getByRole('button', { name: 'Vista general' });
+    this.classroomsButton = page.getByRole('button', { name: 'Aulas' });
   }
 
   async goto() {

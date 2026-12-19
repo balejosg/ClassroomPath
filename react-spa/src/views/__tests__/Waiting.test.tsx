@@ -59,10 +59,10 @@ describe('Waiting View', () => {
       '/brand/classroompath-waiting-room.png'
     );
     expect(
-      screen.getByText(/Un administrador de tu institución debe agregarte/)
+      screen.getByText(/Un administrador de tu institución debe añadirte/)
     ).toBeInTheDocument();
     expect(screen.getByText('Verificar ahora')).toBeInTheDocument();
-    expect(screen.getByText('Cambiar de opinión')).toBeInTheDocument();
+    expect(screen.getByText('Cancelar solicitud')).toBeInTheDocument();
   });
 
   it('should call refetch when "Verificar ahora" is clicked', () => {
@@ -73,10 +73,10 @@ describe('Waiting View', () => {
     expect(mockRefetch).toHaveBeenCalled();
   });
 
-  it('should call cancel mutation when "Cambiar de opinión" is clicked', () => {
+  it('should call cancel mutation when "Cancelar solicitud" is clicked', () => {
     render(<Waiting onStatusChange={mockOnStatusChange} onCancelSuccess={mockOnCancelSuccess} />);
 
-    fireEvent.click(screen.getByText('Cambiar de opinión'));
+    fireEvent.click(screen.getByText('Cancelar solicitud'));
 
     expect(mockCancelMutate).toHaveBeenCalled();
   });

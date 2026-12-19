@@ -28,7 +28,7 @@ describe('OrganizationUsersTable', () => {
         rows={[]}
         isInitialLoading={false}
         hasQueryError
-        queryErrorMessage="Error al cargar usuarios"
+        queryErrorMessage="No se pudieron cargar los usuarios"
         onRetry={onRetry}
         onRequestReset={() => {}}
         onRequestRevoke={() => {}}

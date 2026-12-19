@@ -78,7 +78,7 @@ describe('Onboarding View', () => {
   it('should render checkout-gated onboarding choices', () => {
     render(<Onboarding onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />);
 
-    expect(screen.getByText(/¡Bienvenido a ClassroomPath!/i)).toBeInTheDocument();
+    expect(screen.getByText(/Te\ damos\ la\ bienvenida\ a\ ClassroomPath/i)).toBeInTheDocument();
     expect(screen.getByTestId('onboarding-governance-illustration')).toHaveAttribute(
       'src',
       '/brand/classroompath-onboarding-governance.png'
@@ -143,7 +143,7 @@ describe('Onboarding View', () => {
 
     fireEvent.click(screen.getByText('Contratar cuota anual'));
 
-    expect(screen.getByText('Debes ingresar un nombre para la organización')).toBeInTheDocument();
+    expect(screen.getByText('Introduce un nombre para la organización')).toBeInTheDocument();
     expect(mockCreateCheckout).not.toHaveBeenCalled();
   });
 
@@ -158,7 +158,7 @@ describe('Onboarding View', () => {
     });
     fireEvent.click(screen.getByText('Contratar cuota anual'));
 
-    expect(screen.getByText('Debes indicar al menos un aula')).toBeInTheDocument();
+    expect(screen.getByText('Indica al menos un aula')).toBeInTheDocument();
     expect(mockCreateCheckout).not.toHaveBeenCalled();
   });
 
@@ -261,7 +261,7 @@ describe('Onboarding View', () => {
       expect.anything()
     );
     expect(await screen.findByText('Error de invitación')).toBeInTheDocument();
-    expect(screen.getByText('No se pudieron cargar organizaciones.')).toBeInTheDocument();
+    expect(screen.getByText('No se pudieron cargar las organizaciones.')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }));
     expect(mockLogout).toHaveBeenCalledTimes(1);

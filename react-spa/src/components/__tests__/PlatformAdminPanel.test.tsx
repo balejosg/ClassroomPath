@@ -49,7 +49,7 @@ describe('PlatformAdminPanel', () => {
 
     expect(screen.getByText('Platform administration')).toBeInTheDocument();
     expect(screen.getByText('No requests registered.')).toBeInTheDocument();
-    expect(screen.getByText('No entitlements registered yet.')).toBeInTheDocument();
+    expect(screen.getByText('No usage rights registered yet.')).toBeInTheDocument();
     expect(screen.getByText('No billing events yet.')).toBeInTheDocument();
   });
 

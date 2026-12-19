@@ -60,8 +60,8 @@ export async function registerUser(page: Page, user: TestUser): Promise<void> {
     page.getByTestId('onboarding-org-name'),
     page.getByTestId('onboarding-wait-invite'),
     page.getByTestId('waiting-check-now'),
-    page.getByRole('button', { name: 'Mi Panel' }),
-    page.getByRole('button', { name: 'Panel de Control' }),
+    page.getByRole('button', { name: 'Mi panel' }),
+    page.getByRole('button', { name: 'Vista general' }),
     page.getByText('OpenPath'),
   ];
 
@@ -130,7 +130,7 @@ async function openLoginForm(page: Page): Promise<void> {
   await page.goto('/');
   await page.waitForLoadState('domcontentloaded');
 
-  const loginCta = page.getByRole('link', { name: 'Acceder', exact: true });
+  const loginCta = page.getByRole('link', { name: 'Iniciar sesión', exact: true });
   await expect(loginCta).toBeVisible({ timeout: 10000 });
   await loginCta.click();
   await loginEmail.waitFor({ state: 'visible', timeout: 10000 });
@@ -150,8 +150,8 @@ export async function loginUser(page: Page, email: string, password: string): Pr
         page.getByTestId('onboarding-org-name'),
         page.getByTestId('onboarding-wait-invite'),
         page.getByTestId('waiting-check-now'),
-        page.getByRole('button', { name: 'Mi Panel' }),
-        page.getByRole('button', { name: 'Panel de Control' }),
+        page.getByRole('button', { name: 'Mi panel' }),
+        page.getByRole('button', { name: 'Vista general' }),
         page.getByText('OpenPath'),
       ];
 

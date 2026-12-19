@@ -117,6 +117,8 @@ export default function GoogleLoginButton({
   text = 'signin_with',
 }: GoogleLoginButtonProps) {
   const t = useClassroomPathT();
+  const tRef = useRef(t);
+  tRef.current = t;
   const googleButtonRef = useRef<HTMLDivElement>(null);
   const renderTimerIdsRef = useRef<number[]>([]);
   const renderObserverRef = useRef<MutationObserver | null>(null);
@@ -177,7 +179,7 @@ export default function GoogleLoginButton({
           return;
         }
 
-        setError('No se pudo cargar Google. Reintenta o recarga la pagina.');
+        setError(tRef.current('google.loadFailed'));
         reportError('Failed to prepare Google login button', loadError, {
           action: 'google-button-bootstrap',
           userRole: 'anonymous',
@@ -258,7 +260,7 @@ export default function GoogleLoginButton({
 
           setButtonRendered(false);
           activeRenderRef.current = null;
-          setError('No se pudo mostrar Google. Pulsa reintentar.');
+          setError(tRef.current('google.renderFailed'));
           reportError('Google login button did not render after retries', null, {
             action: 'google-button-render',
             userRole: 'anonymous',
@@ -270,7 +272,7 @@ export default function GoogleLoginButton({
       } catch (renderError: unknown) {
         setButtonRendered(false);
         activeRenderRef.current = null;
-        setError('No se pudo mostrar Google. Pulsa reintentar.');
+        setError(tRef.current('google.renderFailed'));
         reportError('Failed to render Google login button', renderError, {
           action: 'google-button-render',
           userRole: 'anonymous',

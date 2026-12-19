@@ -170,9 +170,7 @@ test.describe('Session Error Handling', () => {
     await page.reload();
     await waitForNetworkIdle(page);
 
-    const isStillLoggedIn = await page
-      .getByRole('button', { name: 'Panel de Control' })
-      .isVisible();
+    const isStillLoggedIn = await page.getByRole('button', { name: 'Vista general' }).isVisible();
     const isBackAtLogin = await page
       .getByTestId('login-email')
       .isVisible()
@@ -220,7 +218,7 @@ test.describe('Session Error Handling', () => {
             .isVisible()
             .catch(() => false);
           const hasLandingRedirect = await page
-            .getByRole('link', { name: 'Acceder', exact: true })
+            .getByRole('link', { name: 'Iniciar sesión', exact: true })
             .isVisible()
             .catch(() => false);
           const hasErrorDisplay = await page
@@ -314,7 +312,7 @@ test.describe('Empty States', () => {
     await loginAsAdmin(page);
     await waitForNetworkIdle(page);
 
-    await expect(page.getByRole('button', { name: 'Panel de Control' })).toBeVisible({
+    await expect(page.getByRole('button', { name: 'Vista general' })).toBeVisible({
       timeout: 10000,
     });
     await expect(page.getByText('No hay aulas configuradas.')).toBeVisible({ timeout: 10000 });
@@ -324,7 +322,7 @@ test.describe('Empty States', () => {
     await loginAsAdmin(page);
     await waitForNetworkIdle(page);
 
-    await expect(page.getByRole('button', { name: 'Panel de Control' })).toBeVisible({
+    await expect(page.getByRole('button', { name: 'Vista general' })).toBeVisible({
       timeout: 10000,
     });
     await expect(page.getByText('Solicitudes Pendientes')).toBeVisible({ timeout: 10000 });

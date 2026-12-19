@@ -203,7 +203,9 @@ describe('Login View', () => {
         email: 'teacher@example.com',
       });
     });
-    expect(await screen.findByText('Te enviamos un nuevo enlace de verificación.')).toBeVisible();
+    expect(
+      await screen.findByText('Te hemos enviado un nuevo enlace de verificación.')
+    ).toBeVisible();
     expect(screen.queryByText('Enlace manual de verificación')).not.toBeInTheDocument();
   });
 
@@ -231,7 +233,9 @@ describe('Login View', () => {
     fireEvent.click(await screen.findByTestId('login-resend-verification'));
 
     expect(
-      await screen.findByText('No pudimos confirmar la entrega del correo. Usa el enlace manual.')
+      await screen.findByText(
+        'No hemos podido confirmar la entrega del correo. Usa el enlace manual.'
+      )
     ).toBeVisible();
     expect(await screen.findByText('Enlace manual de verificación')).toBeVisible();
   });

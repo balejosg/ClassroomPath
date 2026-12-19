@@ -116,6 +116,7 @@ describe('DomainRequestApprovalPage', () => {
       });
     });
     expect(await screen.findByText('Domain approved')).toBeInTheDocument();
+    expect(screen.getByText('The domain has been added to the allowlist.')).toBeInTheDocument();
   });
 
   it('offers duration choices and sends the selected duration', async () => {
@@ -142,12 +143,17 @@ describe('DomainRequestApprovalPage', () => {
 
     renderApprovalPage();
 
-    expect(screen.getByText('Duration')).toBeInTheDocument();
+    expect(screen.getByText('How long?')).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Permanent' })).toBeChecked();
-    expect(screen.getByRole('radio', { name: 'Until the class ends' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Until class ends' })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: '1 hour' })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: '2 hours' })).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: 'Until the end of the day' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Today only' })).toBeInTheDocument();
+
+    const values = Array.from(
+      document.querySelectorAll<HTMLInputElement>('input[name="approval-duration"]')
+    ).map((input) => input.value);
+    expect(values).toEqual(['class', '1h', '2h', 'end_of_day', 'permanent']);
 
     fireEvent.click(screen.getByRole('radio', { name: '2 hours' }));
     fireEvent.click(screen.getByRole('button', { name: 'Approve domain' }));
@@ -158,12 +164,13 @@ describe('DomainRequestApprovalPage', () => {
         duration: '2h',
       });
     });
+    expect(await screen.findByText('The domain is allowed for 2 hours.')).toBeInTheDocument();
   });
 
   it('hides class duration when it is not available for the request', () => {
     renderApprovalPage();
 
-    expect(screen.queryByRole('radio', { name: 'Until the class ends' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: 'Until class ends' })).not.toBeInTheDocument();
   });
 
   it('shows a resolved state when the request is no longer pending', () => {
@@ -279,6 +286,6 @@ describe('DomainRequestApprovalPage', () => {
 
     renderApprovalPage();
 
-    expect(screen.getByText('No author')).toBeInTheDocument();
+    expect(screen.getByText('No owner')).toBeInTheDocument();
   });
 });

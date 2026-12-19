@@ -117,7 +117,7 @@ describe('BillingSuccess', () => {
       ).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Volver al onboarding' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Volver al alta del centro' }));
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 

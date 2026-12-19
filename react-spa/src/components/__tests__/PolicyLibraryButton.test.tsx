@@ -17,7 +17,7 @@ describe('PolicyLibraryButton', () => {
   it('renders the labelled action and fires onClick', () => {
     const onClick = renderButton();
 
-    const button = screen.getByRole('button', { name: /policy library/i });
+    const button = screen.getByRole('button', { name: /group library/i });
     expect(button).toHaveTextContent(/Import from library/i);
 
     fireEvent.click(button);

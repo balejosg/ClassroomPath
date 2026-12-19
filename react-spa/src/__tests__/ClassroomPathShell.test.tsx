@@ -175,7 +175,7 @@ describe('ClassroomPathShell', () => {
   it('renders the ClassroomPath users view for admins on the users route', () => {
     renderShell();
 
-    expect(screen.getByRole('heading', { name: 'User Administration' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'User administration' })).toBeInTheDocument();
     expect(screen.getByText('Organization Users View')).toBeInTheDocument();
   });
 
@@ -274,20 +274,20 @@ describe('ClassroomPathShell', () => {
 
     renderShell();
 
-    expect(screen.getByRole('heading', { name: 'Groups and Policies' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Groups' })).toBeInTheDocument();
     expect(screen.getByText('Groups View')).toBeInTheDocument();
 
     window.history.pushState({}, '', '/classrooms');
     fireEvent.popState(window);
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Classroom Management' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Classroom management' })).toBeInTheDocument();
     });
     expect(screen.getByText('Classrooms View')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Domain Requests' }));
 
-    expect(screen.getByRole('heading', { name: 'Access Requests' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Unblock requests' })).toBeInTheDocument();
     expect(screen.getByText('Domain Requests View')).toBeInTheDocument();
     expect(window.location.pathname).toBe('/domain-requests');
   });
@@ -333,7 +333,7 @@ describe('ClassroomPathShell', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Volver al grupo' }));
 
-    expect(screen.getByRole('heading', { name: 'Groups and Policies' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Groups' })).toBeInTheDocument();
     expect(screen.getByText('Groups View')).toBeInTheDocument();
     expect(window.location.pathname).toBe('/policies');
   });
@@ -345,7 +345,7 @@ describe('ClassroomPathShell', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Dashboard a aula' }));
 
-    expect(screen.getByRole('heading', { name: 'Classroom Management' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Classroom management' })).toBeInTheDocument();
     expect(screen.getByText('Classrooms View')).toBeInTheDocument();
     expect(screen.getByText('Initial classroom: classroom-1')).toBeInTheDocument();
     expect(window.location.pathname).toBe('/classrooms');
@@ -372,7 +372,7 @@ describe('ClassroomPathShell', () => {
 
     renderShell();
 
-    expect(screen.getByRole('heading', { name: 'My Dashboard' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'My dashboard' })).toBeInTheDocument();
     expect(screen.getByText('Teacher Dashboard View')).toBeInTheDocument();
   });
 
@@ -382,7 +382,7 @@ describe('ClassroomPathShell', () => {
 
     renderShell();
 
-    expect(screen.getByRole('heading', { name: 'Access Requests' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Unblock requests' })).toBeInTheDocument();
     expect(screen.getByText('Domain Requests View')).toBeInTheDocument();
   });
 
@@ -392,7 +392,7 @@ describe('ClassroomPathShell', () => {
 
     renderShell();
 
-    expect(screen.getByRole('heading', { name: 'Access Requests' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Unblock requests' })).toBeInTheDocument();
     expect(screen.getByText('Focused Approval View')).toBeInTheDocument();
     expect(screen.queryByText('Domain Requests View')).not.toBeInTheDocument();
   });
@@ -425,9 +425,9 @@ describe('ClassroomPathShell', () => {
 
     renderShell({ userRole: 'admin' });
 
-    // El nombre accesible del botón es su aria-label ("Open policy library"),
+    // El nombre accesible del botón es su aria-label ("Open group library"),
     // no el texto visible ("Import from library").
-    const button = screen.getByRole('button', { name: /policy library/i });
+    const button = screen.getByRole('button', { name: /group library/i });
     expect(button).toHaveTextContent(/Import from library/i);
 
     fireEvent.click(button);
@@ -440,6 +440,6 @@ describe('ClassroomPathShell', () => {
 
     renderShell({ userRole: 'student' });
 
-    expect(screen.queryByRole('button', { name: /policy library/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /group library/i })).toBeNull();
   });
 });

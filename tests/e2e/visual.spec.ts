@@ -238,7 +238,7 @@ test.describe('Visual Regression - Dashboard', () => {
     await loginAsAdmin(page);
     await waitForNetworkIdle(page);
     // OpenPath is state-driven, not URL-routed. Navigate via sidebar.
-    await page.getByRole('button', { name: 'Panel de Control' }).click();
+    await page.getByRole('button', { name: 'Vista general' }).click();
     await waitForNetworkIdle(page);
     await waitForVisualStability(page);
     await maskLastVerification(page);
@@ -288,7 +288,7 @@ test.describe('Visual Regression - Organization', () => {
     await loginAsAdmin(page);
     // OpenPath is state-driven, not URL-routed. Navigate via sidebar.
     await waitForNetworkIdle(page);
-    await page.getByRole('button', { name: 'Usuarios y Roles' }).click();
+    await page.getByRole('button', { name: 'Usuarios y roles' }).click();
     await waitForNetworkIdle(page);
     await waitForVisualStability(page);
 
@@ -343,7 +343,7 @@ test.describe('Visual Regression - Error States', () => {
     await loginAsAdmin(page);
 
     // OpenPath is state-driven - navigate via sidebar
-    await page.getByRole('button', { name: 'Aulas Seguras' }).click();
+    await page.getByRole('button', { name: 'Aulas' }).click();
     await waitForNetworkIdle(page);
     const emptyState = page.getByTestId('classrooms-empty-state');
     await emptyState.scrollIntoViewIfNeeded();
@@ -376,7 +376,7 @@ test.describe('Visual Regression - Dark Mode', () => {
     await mockTrpcProcedures(page, { 'pendingUsers.list': [] });
     await loginAsAdmin(page);
     // OpenPath is state-driven - navigate via sidebar
-    await page.getByRole('button', { name: 'Panel de Control' }).click();
+    await page.getByRole('button', { name: 'Vista general' }).click();
     await waitForNetworkIdle(page);
     await waitForVisualStability(page);
     await maskLastVerification(page);
