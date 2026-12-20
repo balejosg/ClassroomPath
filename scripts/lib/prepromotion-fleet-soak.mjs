@@ -24,6 +24,7 @@ export const FLEET_SOAK_BLOCKED_EXIT_CODE = 10;
 const OPENPATH_REPO = 'balejosg/openpath';
 const FLEET_SOAK_RISK_PATTERNS = [
   /^windows\//,
+  /^rust\//,
   /^firefox-extension\//,
   /^scripts\/build-windows-agent-release\.mjs$/,
 ];

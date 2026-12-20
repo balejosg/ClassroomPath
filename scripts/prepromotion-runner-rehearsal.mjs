@@ -29,7 +29,9 @@ const WINDOWS_REHEARSAL_LANE = {
 };
 const REHEARSAL_RISK_RULES = [
   { pattern: /^linux\//, surface: 'linux-bootstrap', lane: LINUX_REHEARSAL_LANE },
+  { pattern: /^rust\//, surface: 'linux-bootstrap', lane: LINUX_REHEARSAL_LANE },
   { pattern: /^windows\//, surface: 'windows-native-host', lane: WINDOWS_REHEARSAL_LANE },
+  { pattern: /^rust\//, surface: 'windows-native-host', lane: WINDOWS_REHEARSAL_LANE },
   { pattern: /^firefox-extension\//, surface: 'firefox-extension', lane: WINDOWS_REHEARSAL_LANE },
   { pattern: /^tests\/e2e\//, surface: 'browser-e2e', lane: WINDOWS_REHEARSAL_LANE },
   {
@@ -187,7 +189,6 @@ function planPrepromotionRunnerRehearsal({ changedFiles, targetSha = 'HEAD' }) {
       if (!rule.pattern.test(file)) continue;
       riskSurfaces.push({ file, surface: rule.surface });
       lanesById.set(rule.lane.id, rule.lane);
-      break;
     }
   }
 

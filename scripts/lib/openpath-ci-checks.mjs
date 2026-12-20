@@ -32,6 +32,7 @@ export const OPENPATH_HIGH_RISK_REQUIRED_CHECKS = [
     patterns: [
       /^windows\//,
       /^linux\//,
+      /^rust\//,
       /^firefox-extension\//,
       /^tests\/e2e\//,
       /^tests\/selenium\//,
@@ -45,6 +46,7 @@ export const OPENPATH_HIGH_RISK_REQUIRED_CHECKS = [
     patterns: [
       /^windows\//,
       /^linux\//,
+      /^rust\//,
       /^firefox-extension\//,
       /^api\/.*\/token-delivery[^/]*$/,
       /^api\/.*token-delivery[^/]*$/,

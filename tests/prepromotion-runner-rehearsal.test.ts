@@ -1192,6 +1192,46 @@ describe('prepromotion runner rehearsal', () => {
     assert.match(result.stdout, /Required before promotion: yes/);
   });
 
+  test('CLI selective plan activates both rehearsal surfaces for Rust native host changes', () => {
+    const tempDir = createTempDir('classroompath-prepromotion-rust-plan-');
+    const changedFilesPath = resolve(tempDir, 'changed-files.txt');
+    writeText(changedFilesPath, 'rust/crates/openpath-native-host/src/host.rs\n');
+
+    const result = spawnSync(
+      process.execPath,
+      [
+        cliPath,
+        'plan',
+        '--staging-verification',
+        resolve(tempDir, 'missing-staging-verification.env'),
+        '--changed-files',
+        changedFilesPath,
+        '--target-sha',
+        'abc1234',
+      ],
+      { cwd: projectRoot, encoding: 'utf8' }
+    );
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(
+      result.stdout,
+      /rust\/crates\/openpath-native-host\/src\/host\.rs -> linux-bootstrap/
+    );
+    assert.match(
+      result.stdout,
+      /rust\/crates\/openpath-native-host\/src\/host\.rs -> windows-native-host/
+    );
+    assert.match(
+      result.stdout,
+      /scripts\/validate-hypothesis\.sh classroompath linux-ajax-gh --integration/
+    );
+    assert.match(
+      result.stdout,
+      /scripts\/validate-hypothesis\.sh classroompath windows-ajax-direct/
+    );
+    assert.match(result.stdout, /Required before promotion: yes/);
+  });
+
   test('CLI selective plan does not require rehearsal for ClassroomPath docs-only changes', () => {
     const tempDir = createTempDir('classroompath-prepromotion-selective-noop-');
     const changedFilesPath = resolve(tempDir, 'changed-files.txt');

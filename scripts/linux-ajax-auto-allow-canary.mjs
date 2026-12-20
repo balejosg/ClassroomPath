@@ -637,7 +637,7 @@ async function collectLinuxFailureDebugSnapshot() {
 }
 
 // OpenPath sinkholes blocked/not-yet-applied domains to these sentinels
-// (mirrors firefox-extension/native/openpath-native-host.py BLOCKED_DNS_SENTINELS).
+// (mirrors rust/crates/openpath-native-host/src/platform.rs BLOCKED_DNS_SENTINELS).
 const BLOCKED_DNS_SENTINELS = new Set(['0.0.0.0', '::', '192.0.2.1', '100::']);
 
 function isBlockedDnsSentinel(address) {

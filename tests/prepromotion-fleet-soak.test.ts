@@ -48,9 +48,10 @@ describe('evaluateFleetSoak', () => {
     assert.equal(result.result, 'not-required');
   });
 
-  test('required for windows, firefox-extension and the agent release builder', () => {
+  test('required for windows, rust, firefox-extension and the agent release builder', () => {
     for (const file of [
       'windows/lib/Common.psm1',
+      'rust/crates/openpath-native-host/src/host.rs',
       'firefox-extension/manifest.json',
       'scripts/build-windows-agent-release.mjs',
     ]) {

@@ -1214,6 +1214,20 @@ describe('resolveOpenPathRequiredChecks', () => {
     ]);
   });
 
+  it('requires high-risk E2E and installer checks for Rust native host changes', () => {
+    const result = resolveOpenPathRequiredChecks({
+      changedFiles: ['rust/crates/openpath-native-host/src/host.rs'],
+    });
+
+    assert.equal(result.highRisk, true);
+    assert.deepEqual(result.matchedFiles, ['rust/crates/openpath-native-host/src/host.rs']);
+    assert.deepEqual(result.requiredChecks, [
+      'CI Success',
+      'E2E Summary',
+      'Installer Contracts Success',
+    ]);
+  });
+
   it('honors OPENPATH_REQUIRED_CHECKS as an explicit override', () => {
     const result = resolveOpenPathRequiredChecks({
       explicitRequiredChecks: ['CI Success'],
