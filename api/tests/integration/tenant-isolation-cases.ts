@@ -16,6 +16,8 @@ export interface TenantAResources {
   invitationId: string;
   operationId: string;
   pushEndpoint: string;
+  appRequestId: string;
+  approvedAppId: string;
 }
 
 export type RejectCode = 'FORBIDDEN' | 'NOT_FOUND' | 'CONFLICT' | 'BAD_REQUEST';
@@ -138,10 +140,10 @@ export const CROSS_TENANT_CASES: Record<string, CrossTenantCase> = {
   'classrooms.listExemptions': reject('NOT_FOUND', (a) => ({ classroomId: a.classroomId })),
   'classrooms.listApprovedApps': reject('NOT_FOUND', (a) => ({ classroomId: a.classroomId })),
   'classrooms.listAppRequests': reject('NOT_FOUND', (a) => ({ classroomId: a.classroomId })),
-  'classrooms.approveAppRequest': reject('NOT_FOUND', () => ({ requestId: 'appreq_missing_gap' })),
-  'classrooms.rejectAppRequest': reject('NOT_FOUND', () => ({ requestId: 'appreq_missing_gap' })),
-  'classrooms.removeApprovedApp': reject('NOT_FOUND', () => ({
-    approvedAppId: 'app_missing_gap',
+  'classrooms.approveAppRequest': reject('NOT_FOUND', (a) => ({ requestId: a.appRequestId })),
+  'classrooms.rejectAppRequest': reject('NOT_FOUND', (a) => ({ requestId: a.appRequestId })),
+  'classrooms.removeApprovedApp': reject('NOT_FOUND', (a) => ({
+    approvedAppId: a.approvedAppId,
   })),
   'classrooms.createExemption': reject('NOT_FOUND', (a) => ({
     machineId: a.machineId,

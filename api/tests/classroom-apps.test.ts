@@ -109,19 +109,29 @@ describe('classroom app approvals for tenants', { concurrency: 1 }, () => {
       classroomId: CLASSROOM_A,
     });
     const requestId = await seedRequest(CLASSROOM_A, VSCODE, 'pc_apps_a_1');
+    const approvedAppId = 'app_tenant_a_real';
+    await openpathDb.insert(openpathSchema.classroomApprovedApps).values({
+      id: approvedAppId,
+      classroomId: CLASSROOM_A,
+      publisherName: PUBLISHER,
+      productName: TERMINAL,
+      approvedBy: 'teacher-a@example.com',
+    });
+    const callerA = callerFor(TEACHER_A, 'teacher-a@example.com');
     const callerB = callerFor(TEACHER_B, 'teacher-b@example.com');
 
     await expectTrpcError(callerB.listApprovedApps({ classroomId: CLASSROOM_A }), 'NOT_FOUND');
     await expectTrpcError(callerB.listAppRequests({ classroomId: CLASSROOM_A }), 'NOT_FOUND');
     await expectTrpcError(callerB.approveAppRequest({ requestId }), 'NOT_FOUND');
     await expectTrpcError(callerB.rejectAppRequest({ requestId }), 'NOT_FOUND');
-    await expectTrpcError(
-      callerB.removeApprovedApp({ approvedAppId: 'app_missing_cross_tenant' }),
-      'NOT_FOUND'
-    );
+    await expectTrpcError(callerB.removeApprovedApp({ approvedAppId }), 'NOT_FOUND');
 
     const listed = await callerB.listAppRequests({});
     assert.deepEqual(listed, []);
+
+    const approvedAppsA = await callerA.listApprovedApps({ classroomId: CLASSROOM_A });
+    assert.equal(approvedAppsA.length, 1);
+    assert.equal(approvedAppsA[0]?.id, approvedAppId);
   });
 
   test('approving notifies machines and lists the approved app; rejecting does not notify', async () => {

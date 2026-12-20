@@ -125,6 +125,24 @@ async function seedTenantA(baseUrl: string): Promise<{
     p256dh: 'p256dh-a',
     auth: 'auth-a',
   });
+  await openpathDb.insert(openpathSchema.classroomAppRequests).values({
+    id: 'appreq-a',
+    classroomId: classroomA.id,
+    publisherName: 'O=MICROSOFT CORPORATION, L=REDMOND, S=WASHINGTON, C=US',
+    productName: 'VISUAL STUDIO CODE',
+    displayName: 'Visual Studio Code',
+    sampleBinary: 'Code.exe',
+    status: 'pending',
+    requestCount: 1,
+    machineHostnames: ['tenant-a-host'],
+  });
+  await openpathDb.insert(openpathSchema.classroomApprovedApps).values({
+    id: 'app-a',
+    classroomId: classroomA.id,
+    publisherName: 'O=MICROSOFT CORPORATION, L=REDMOND, S=WASHINGTON, C=US',
+    productName: 'WINDOWS TERMINAL',
+    approvedBy: 'admin-a@test.local',
+  });
 
   // A user waiting to join org A (target for pendingUsers.*).
   const pendingEmail = uniqueEmail('tenant-a-pending');
@@ -183,6 +201,8 @@ async function seedTenantA(baseUrl: string): Promise<{
       invitationId: 'inv-a',
       operationId: 'op-a',
       pushEndpoint: 'https://push.tenant-a.test/ep-a',
+      appRequestId: 'appreq-a',
+      approvedAppId: 'app-a',
     },
   };
 }
