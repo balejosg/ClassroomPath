@@ -224,7 +224,9 @@ void describe('Docker Compose Configuration', () => {
 
   void test('OpenPath API runtime image preserves Windows bootstrap assets and cwd', () => {
     const content = readFileSync(apiDockerfilePath, 'utf-8');
-    const [builderStage, runtimeStage] = content.split('# Final production image');
+    const builderStage =
+      content.split('FROM ${NODE_IMAGE} AS builder')[1]?.split('# Final production image')[0] ?? '';
+    const runtimeStage = content.split('# Final production image')[1] ?? '';
 
     assert.ok(builderStage, 'Dockerfile.api should include a builder stage');
     assert.ok(runtimeStage, 'Dockerfile.api should include a final runtime stage');
@@ -289,6 +291,31 @@ void describe('Docker Compose Configuration', () => {
     assert.ok(
       runtimeStage.includes('COPY windows/ ./windows/'),
       'Runtime image should include the Windows bootstrap scripts directly from the build context'
+    );
+    assert.ok(
+      runtimeStage.includes(
+        'COPY --from=rust-builder /src/windows/native-host/prebuilt ./windows/native-host/prebuilt'
+      ),
+      'Runtime image should stage the Rust Windows native host prebuilt from the rust-builder stage'
+    );
+    assert.ok(
+      runtimeStage.indexOf('COPY windows/ ./windows/') <
+        runtimeStage.indexOf(
+          'COPY --from=rust-builder /src/windows/native-host/prebuilt ./windows/native-host/prebuilt'
+        ),
+      'The rust prebuilt copy must follow COPY windows/ so the prebuilt is not overwritten'
+    );
+    assert.ok(
+      content.includes('FROM --platform=$BUILDPLATFORM rust:1.100.1-bookworm AS rust-builder'),
+      'Dockerfile.api should build the Rust Windows native host on the build platform'
+    );
+    assert.ok(
+      content.includes('cargo xwin build --manifest-path Cargo.toml --locked --release'),
+      'Dockerfile.api should compile openpath-native-host for x86_64-pc-windows-msvc'
+    );
+    assert.ok(
+      content.includes('--mount=type=cache,target=/src/rust/target'),
+      'rust-builder should cache the Cargo target directory'
     );
     assert.ok(
       runtimeStage.includes('COPY runtime/ ./runtime/') ||

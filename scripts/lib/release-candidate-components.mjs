@@ -151,6 +151,7 @@ function isOpenPathFirefoxReleasePackagingPath(filePath) {
 function isOpenPathLinuxAgentPromotionPath(filePath) {
   return (
     /^linux\//.test(filePath) ||
+    /^rust\//.test(filePath) ||
     /^runtime\//.test(filePath) ||
     filePath === 'runtime/browser-policy-spec.json' ||
     filePath === 'package.json' ||
@@ -299,6 +300,7 @@ function applyOpenPathPathClassification(flags, filePath) {
 
   if (
     /^linux\//.test(filePath) ||
+    /^rust\//.test(filePath) ||
     /^windows\//.test(filePath) ||
     filePath === 'runtime/browser-policy-spec.json'
   ) {

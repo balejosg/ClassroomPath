@@ -23,6 +23,33 @@ describe('release candidate component classification', () => {
     assert.equal(flags.openpathLinuxAgentRequired, true);
   });
 
+  test('maps OpenPath rust workspace changes to openpath-api, the linux agent, and verifier', () => {
+    const flags = classifyOpenPathChangedPaths(['rust/crates/openpath-native-host/src/host.rs']);
+
+    assert.deepEqual(flags, {
+      gatewayChanged: false,
+      migrationsChanged: false,
+      openpathApiChanged: true,
+      spaChanged: false,
+      verifierChanged: true,
+    });
+    assert.equal(flags.openpathLinuxAgentRequired, true);
+  });
+
+  test('maps OpenPath rust changes through the submodule gitlink to the openpath-api image', () => {
+    const flags = classifyReleaseCandidateComponents({
+      changedFiles: ['upstream/openpath'],
+      openpathChangedFiles: ['rust/crates/openpath-native-host/tests/parity.rs'],
+    });
+
+    assert.equal(flags.gatewayChanged, false);
+    assert.equal(flags.migrationsChanged, false);
+    assert.equal(flags.openpathApiChanged, true);
+    assert.equal(flags.openpathFirefoxAssetsChanged, false);
+    assert.equal(flags.spaChanged, false);
+    assert.equal(flags.verifierChanged, true);
+  });
+
   test('maps OpenPath Firefox extension changes to the Firefox assets family without rebuilding OpenPath API', () => {
     const flags = classifyOpenPathChangedPaths([
       'firefox-extension/src/background.ts',
