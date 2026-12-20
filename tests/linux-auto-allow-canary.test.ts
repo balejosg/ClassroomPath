@@ -915,6 +915,11 @@ describe('Linux AJAX auto-allow canary contracts', () => {
     );
     assert.match(
       runtimeScript,
+      /unpin_linux_bootstrap_canary_api_host\(\) \{[\s\S]*sudo sed -i [^\n]*\/etc\/hosts[\s\S]*sudo pkill -HUP -x dnsmasq[\s\S]*\n\}/,
+      'unpinning must SIGHUP dnsmasq: it keeps serving the pinned IP from its /etc/hosts cache, and hosts-file answers never feed the firewall allow set, so new API connections time out until dnsmasq reloads'
+    );
+    assert.match(
+      runtimeScript,
       /sudo systemctl stop openpath-sse-listener\.service openpath-dnsmasq\.timer openpath-dnsmasq\.service dnsmasq[\s\S]*sudo systemctl reset-failed dnsmasq[\s\S]*sudo apt-get purge -y openpath-dnsmasq[\s\S]*\/etc\/systemd\/system\/dnsmasq\.service\.d\/openpath-override\.conf[\s\S]*\/etc\/dnsmasq\.d\/openpath\.conf[\s\S]*raw\.githubusercontent\.com/,
       'AJAX step restoration should remove OpenPath DNS state and verify external GitHub DNS'
     );

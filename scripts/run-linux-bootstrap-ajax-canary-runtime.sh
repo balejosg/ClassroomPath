@@ -170,6 +170,14 @@ unpin_linux_bootstrap_canary_api_host() {
 
   echo "Unpinning $api_host from /etc/hosts so post-install canary traffic resolves via the OpenPath dnsmasq protected-domain path"
   sudo sed -i "/[[:space:]]${api_host//./\\.}\$/d" /etc/hosts || true
+  # dnsmasq read /etc/hosts when the agent started it, so it keeps answering with
+  # the pinned IP from memory. Hosts-file answers never feed the agent's ipset=
+  # allow set, so every NEW connection to the API host is dropped (connect
+  # timeout) until something restarts dnsmasq -- and an update cycle that starts
+  # first holds the cycle lock while it times out, stalling runtime-dependency
+  # apply past the probe timeout. SIGHUP re-reads /etc/hosts and clears the cache,
+  # so the next lookup goes upstream and populates the allow set.
+  sudo pkill -HUP -x dnsmasq || true
 }
 
 restore_linux_bootstrap_canary_external_dns() {
