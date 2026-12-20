@@ -40,6 +40,8 @@ void describe('discoverMirroredTables', () => {
     const sqlNames = mirroredTables.map((table) => table.sqlName).sort();
 
     assert.deepStrictEqual(sqlNames, [
+      'classroom_app_requests',
+      'classroom_approved_apps',
       'classrooms',
       'email_verification_tokens',
       'health_reports',
