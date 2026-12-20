@@ -16,7 +16,7 @@ printf '%s\n' "$PUSH_REFS" | node scripts/check-openpath-pointer-push.mjs
 windows_runner_diagnostic_notice() {
   local changed_file
   changed_file="$(mktemp)"
-  while IFS=' ' read -r _local_ref local_sha _remote_ref remote_sha; do
+  printf '%s\n' "$PUSH_REFS" | while IFS=' ' read -r _local_ref local_sha _remote_ref remote_sha; do
     [ -n "${local_sha:-}" ] || continue
     base_sha="$remote_sha"
     case "$base_sha" in
@@ -26,7 +26,7 @@ windows_runner_diagnostic_notice() {
     esac
     [ -n "$base_sha" ] || continue
     git diff --name-only "$base_sha" "$local_sha" 2>/dev/null || true
-  done <<< "$PUSH_REFS" | sort -u > "$changed_file"
+  done | sort -u > "$changed_file"
 
   node --input-type=module -e '
 import { readFileSync } from "node:fs";
