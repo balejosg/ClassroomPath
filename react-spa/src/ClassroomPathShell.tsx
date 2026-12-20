@@ -102,6 +102,16 @@ function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellPr
     navigate(getPathForTab(tab));
   };
 
+  const openPendingRequests = (requestId?: string) => {
+    setPendingSelectedClassroomId(null);
+    setSidebarOpen(false);
+    navigate(
+      requestId
+        ? `/domain-requests/approve/${encodeURIComponent(requestId)}`
+        : getPathForTab('domains')
+    );
+  };
+
   const handleNavigateToRules = (group: SelectedGroup) => {
     setSelectedGroup(group);
     navigate('/rules');
@@ -157,6 +167,7 @@ function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellPr
         <Header
           onMenuClick={() => setSidebarOpen((current) => !current)}
           title={getShellTitle({ activeTab, admin, selectedGroup, t })}
+          onOpenPendingRequests={openPendingRequests}
         />
 
         {topBanner ? (

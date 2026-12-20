@@ -22,10 +22,20 @@ vi.mock('../openpath/public-shell', () => ({
       <button onClick={() => setActiveTab('unknown')}>Tab inválida</button>
     </nav>
   ),
-  Header: ({ title, onMenuClick }: { title: string; onMenuClick: () => void }) => (
+  Header: ({
+    title,
+    onMenuClick,
+    onOpenPendingRequests,
+  }: {
+    title: string;
+    onMenuClick: () => void;
+    onOpenPendingRequests?: (requestId?: string) => void;
+  }) => (
     <header>
       <button onClick={onMenuClick}>Abrir menú</button>
       <h1>{title}</h1>
+      <button onClick={() => onOpenPendingRequests?.('req 7')}>Bell request</button>
+      <button onClick={() => onOpenPendingRequests?.()}>Bell view all</button>
     </header>
   ),
   Dashboard: ({
@@ -385,6 +395,28 @@ describe('ClassroomPathShell', () => {
     expect(screen.getByRole('heading', { name: 'Access Requests' })).toBeInTheDocument();
     expect(screen.getByText('Focused Approval View')).toBeInTheDocument();
     expect(screen.queryByText('Domain Requests View')).not.toBeInTheDocument();
+  });
+
+  it('opens the focused approval page for a request picked from the header bell', () => {
+    mockIsAdmin.mockReturnValue(false);
+    window.history.pushState({}, '', '/');
+
+    renderShell({ userRole: 'teacher' });
+    fireEvent.click(screen.getByRole('button', { name: 'Bell request' }));
+
+    expect(window.location.pathname).toBe('/domain-requests/approve/req%207');
+    expect(screen.getByText('Focused Approval View')).toBeInTheDocument();
+  });
+
+  it('opens the request list from the header bell "view all"', () => {
+    mockIsAdmin.mockReturnValue(false);
+    window.history.pushState({}, '', '/');
+
+    renderShell({ userRole: 'teacher' });
+    fireEvent.click(screen.getByRole('button', { name: 'Bell view all' }));
+
+    expect(window.location.pathname).toBe('/domain-requests');
+    expect(screen.getByText('Domain Requests View')).toBeInTheDocument();
   });
 
   it('shows the policy-library action on Políticas and opens the dialog for admins', () => {

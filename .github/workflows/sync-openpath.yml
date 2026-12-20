@@ -180,6 +180,24 @@ jobs:
           cd ../..
           git add upstream/openpath
 
+      # The root lockfile pins the upstream/openpath/* workspaces. A bump that
+      # changes their dependencies must carry the matching lockfile, or every
+      # `npm ci` on main fails. If the lockfile cannot be reconciled, this step
+      # fails and the handoff is not published.
+      - name: Sync ClassroomPath lockfile with OpenPath workspaces
+        if: steps.lock.outputs.locked != 'true' && steps.verify.outcome == 'success' && (steps.check.outputs.has_updates == 'true' || github.event_name == 'workflow_dispatch')
+        run: |
+          set -euo pipefail
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm ci --ignore-scripts --no-audit --no-fund
+          if git diff --quiet -- package-lock.json; then
+            echo "Lockfile already matches the OpenPath workspaces."
+          else
+            echo "Lockfile updated for the OpenPath workspaces:"
+            git diff --stat -- package-lock.json
+          fi
+          git add package-lock.json
+
       - name: Commit and push direct sync
         if: steps.lock.outputs.locked != 'true' && steps.verify.outcome == 'success' && steps.mode.outputs.mode == 'direct-main' && (steps.check.outputs.has_updates == 'true' || github.event_name == 'workflow_dispatch')
         env:

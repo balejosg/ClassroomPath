@@ -405,6 +405,7 @@ export function createOpenPathGateway(options: OpenPathGatewayOptions = {}): Ope
           buildCallOptions(
             {
               procedure: 'enrollmentPin.getActivePin',
+              method: 'GET',
               req: params.req,
               token: params.token,
               includeAuth: true,
