@@ -1216,7 +1216,7 @@ describe('resolveOpenPathRequiredChecks', () => {
 
   it('requires high-risk E2E and installer checks for Rust native host changes', () => {
     const result = resolveOpenPathRequiredChecks({
-      changedFiles: ['rust/crates/openpath-native-host/src/host.rs'],
+      changedFiles: ['rust/crates/openpath-native-host/src/host.rs'] as any,
     });
 
     assert.equal(result.highRisk, true);
