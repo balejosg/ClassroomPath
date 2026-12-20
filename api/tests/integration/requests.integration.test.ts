@@ -1009,6 +1009,62 @@ describe('ClassroomPath requests integration (/cp/trpc)', async () => {
     assert.match(updatedRequest?.resolutionNote ?? '', /Temporary until \d{2}:\d{2}/);
   });
 
+  test('temporary approval of an already allowed domain adds no temporary note', async () => {
+    await resetDb();
+
+    const userId = 'req-admin-allowed-temp';
+    const email = uniqueEmail('req-admin-allowed-temp');
+    const orgId = 'org-req-allowed-temp';
+    const groupId = 'group-req-allowed-temp';
+    const requestId = 'request-req-allowed-temp';
+    const domain = `already-allowed-${Date.now()}.example.test`;
+
+    await ensureOpenPathUser({ userId, email, name: 'Req Allowed Temp Admin' });
+    const token = signToken({
+      jwtSecret: TEST_JWT_SECRET,
+      userId,
+      email,
+      name: 'Req Allowed Temp Admin',
+      roles: [{ role: 'admin', groupIds: [] }],
+    });
+    await buildScenario().seedOrganizationForToken({
+      token,
+      organizationName: `Org ${orgId}`,
+      organizationId: orgId,
+    });
+    await seedGroupForOrg({ orgId, groupId });
+    await openpathDb.insert(openpathSchema.whitelistRules).values({
+      id: 'rule-req-allowed-temp',
+      groupId,
+      type: 'whitelist',
+      value: domain,
+      enabled: 1,
+    });
+    await seedRequest({ requestId, groupId, domain });
+
+    const resp = await trpcMutate(
+      integration.baseUrl,
+      'requests.approve',
+      { id: requestId, duration: '1h', scope: 'host' },
+      bearerAuth(token)
+    );
+    assertStatus(resp, 200);
+
+    const [updatedRequest] = await openpathDb
+      .select()
+      .from(openpathSchema.requests)
+      .where(eq(openpathSchema.requests.id, requestId))
+      .limit(1);
+    assert.strictEqual(updatedRequest?.resolutionNote, `Already allowed by ${domain}`);
+
+    const rules = await openpathDb
+      .select()
+      .from(openpathSchema.whitelistRules)
+      .where(eq(openpathSchema.whitelistRules.groupId, groupId));
+    assert.strictEqual(rules.length, 1);
+    assert.strictEqual(rules[0]?.expiresAt, null);
+  });
+
   test('approve without duration keeps the rule permanent and rejects unavailable class duration', async () => {
     await resetDb();
 

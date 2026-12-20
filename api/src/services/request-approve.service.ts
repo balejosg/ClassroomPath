@@ -158,7 +158,8 @@ export async function approveTenantRequest(
   } else if (matchedAllowedRule) {
     resolutionNote = `Already allowed by ${matchedAllowedRule}`;
   }
-  if (temporaryNote !== null) {
+  // Nothing temporary is written when a permanent rule already covers it.
+  if (temporaryNote !== null && !matchedAllowedRule) {
     resolutionNote = `${resolutionNote}; ${temporaryNote}`;
   }
 
