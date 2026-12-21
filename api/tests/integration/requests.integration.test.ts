@@ -201,6 +201,53 @@ describe('ClassroomPath requests integration (/cp/trpc)', async () => {
     assert.strictEqual(exactHostRule.length, 0);
   });
 
+  for (const [index, rule] of ['file://', 'localhost'].entries()) {
+    test(`approve turns a ${rule} request into that whitelist rule`, async () => {
+      await resetDb();
+
+      const suffix = `local-${index}`;
+      const userId = `req-admin-${suffix}`;
+      const email = uniqueEmail(userId);
+      const orgId = `org-req-${suffix}`;
+      const groupId = `group-req-${suffix}`;
+      const requestId = `request-req-${suffix}`;
+
+      await ensureOpenPathUser({ userId, email, name: 'Req Local Admin' });
+      const token = signToken({
+        jwtSecret: TEST_JWT_SECRET,
+        userId,
+        email,
+        name: 'Req Local Admin',
+        roles: [{ role: 'admin', groupIds: [] }],
+      });
+      await buildScenario().seedOrganizationForToken({
+        token,
+        organizationName: `Org ${orgId}`,
+        organizationId: orgId,
+      });
+      await seedGroupForOrg({ orgId, groupId });
+      await seedRequest({ requestId, groupId, domain: rule });
+
+      const resp = await trpcMutate(
+        integration.baseUrl,
+        'requests.approve',
+        { id: requestId, duration: '1h' },
+        bearerAuth(token)
+      );
+      assertStatus(resp, 200);
+
+      const rules = await openpathDb
+        .select()
+        .from(openpathSchema.whitelistRules)
+        .where(eq(openpathSchema.whitelistRules.groupId, groupId));
+      assert.deepStrictEqual(
+        rules.map(({ type, value }) => ({ type, value })),
+        [{ type: 'whitelist', value: rule }]
+      );
+      assert.ok(rules[0]?.expiresAt);
+    });
+  }
+
   test('approve is blocked for cross-tenant request', async () => {
     await resetDb();
 

@@ -140,6 +140,15 @@ export const classroomPathI18nEn = {
   'domainApproval.duration.endOfDay': 'Today only',
   'domainApproval.approve.pending': 'Approving...',
   'domainApproval.approve.action': 'Approve domain',
+  'domainApproval.local.title': 'Approve request',
+  'domainApproval.local.requested': 'Requested',
+  'domainApproval.local.approvedTitle': 'Request approved',
+  'domainApproval.local.files': 'Files on the computer',
+  'domainApproval.local.servers': 'Local servers (localhost)',
+  'domainApproval.local.filesWarning':
+    'Approving opens every file saved on the computers of this group, not only the requested one.',
+  'domainApproval.local.serversWarning':
+    'Approving opens every local server on the computers of this group, not only the requested one.',
   // --- Section: validation (form validation messages) ---
   'validation.invalidEmail': 'Invalid email address',
   'validation.weakPassword':
@@ -889,6 +898,15 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'domainApproval.duration.endOfDay': 'Solo hoy',
   'domainApproval.approve.pending': 'Aprobando...',
   'domainApproval.approve.action': 'Aprobar dominio',
+  'domainApproval.local.title': 'Aprobar solicitud',
+  'domainApproval.local.requested': 'Solicitado',
+  'domainApproval.local.approvedTitle': 'Solicitud aprobada',
+  'domainApproval.local.files': 'Archivos del equipo',
+  'domainApproval.local.servers': 'Servidores locales (localhost)',
+  'domainApproval.local.filesWarning':
+    'Al aprobar se podrán abrir todos los archivos guardados en los equipos de este grupo, no solo el solicitado.',
+  'domainApproval.local.serversWarning':
+    'Al aprobar se podrán abrir todos los servidores locales de los equipos de este grupo, no solo el solicitado.',
   // --- Section (es): validation (form validation messages) ---
   'validation.invalidEmail': 'Correo electrónico inválido',
   'validation.weakPassword':

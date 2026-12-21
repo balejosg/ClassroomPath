@@ -33,6 +33,7 @@ import {
   updateSubscriptionScopeOwnedBy,
 } from '../db/openpath-repos/push-subscriptions.repo.js';
 import { getGroupById } from '../db/openpath-repos/groups.repo.js';
+import { getLocalAccessRule } from '../openpath/domain.js';
 import { getApiCopy } from '../lib/api-content.js';
 import { logger } from '../lib/logger.js';
 import { isOrgAdmin } from '../lib/tenant-access.js';
@@ -297,6 +298,13 @@ export async function notifyTenantTeachersOfNewRequest(
   }
 
   const copy = getApiCopy(options.locale).push;
+  const localRule = getLocalAccessRule(request.domain);
+  const localLabel =
+    localRule === null
+      ? null
+      : localRule === 'file://'
+        ? copy.localFilesLabel
+        : copy.localServersLabel;
   const results = await Promise.allSettled(
     subscriptions.map((subscription) => {
       const scope = normalizeStoredScope(subscription.scope);
@@ -304,8 +312,11 @@ export async function notifyTenantTeachersOfNewRequest(
       const scopeLabel =
         scope === 'all' ? (isOwnGroup ? copy.groupOwnLabel : copy.groupCenterLabel) : null;
       const payload = {
-        title: copy.newDomainRequestTitle,
-        body: copy.newDomainRequestGroupBody(request.domain, groupName, scopeLabel),
+        title: localLabel === null ? copy.newDomainRequestTitle : copy.newLocalRequestTitle,
+        body:
+          localLabel === null
+            ? copy.newDomainRequestGroupBody(request.domain, groupName, scopeLabel)
+            : copy.newLocalRequestBody(localLabel, groupName, scopeLabel),
         icon: '/icons/android-chrome-192x192.png',
         badge: '/icons/badge-96x96.png',
         data: {

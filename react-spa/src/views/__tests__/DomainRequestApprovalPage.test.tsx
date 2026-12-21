@@ -167,6 +167,47 @@ describe('DomainRequestApprovalPage', () => {
     expect(await screen.findByText('The domain is allowed for 2 hours.')).toBeInTheDocument();
   });
 
+  it.each([
+    ['file://', 'Files on the computer', /opens every file/],
+    ['localhost', 'Local servers (localhost)', /opens every local server/],
+  ])(
+    'explains a %s request and limits it to the class by default',
+    async (domain, label, warning) => {
+      requestsMocks.list.mockReturnValue({
+        data: [
+          {
+            id: 'req_123',
+            domain,
+            reason: 'Needed for lab',
+            requesterEmail: null,
+            groupId: 'grp-1',
+            status: 'pending',
+            classDurationAvailable: true,
+            createdAt: '2026-01-02T03:04:05.000Z',
+            updatedAt: '2026-01-02T03:04:05.000Z',
+            resolvedAt: null,
+            resolvedBy: null,
+          },
+        ],
+        status: 'success',
+        isLoading: false,
+        isError: false,
+      });
+
+      renderApprovalPage();
+
+      expect(screen.getByText(label)).toBeInTheDocument();
+      expect(screen.getByText(warning)).toBeInTheDocument();
+      expect(screen.getByRole('radio', { name: 'Until class ends' })).toBeChecked();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Approve request' }));
+      await waitFor(() => {
+        expect(requestsMocks.approve).toHaveBeenCalledWith({ id: 'req_123', duration: 'class' });
+      });
+      expect(await screen.findByText(`${label}: Until class ends`)).toBeInTheDocument();
+    }
+  );
+
   it('hides class duration when it is not available for the request', () => {
     renderApprovalPage();
 

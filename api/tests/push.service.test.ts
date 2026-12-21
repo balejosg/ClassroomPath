@@ -319,4 +319,69 @@ describe('push service', () => {
       sendMock.mock.restore();
     }
   });
+
+  it('names local-file requests in the push payload', async () => {
+    process.env.VAPID_PUBLIC_KEY = 'public-key';
+    process.env.VAPID_PRIVATE_KEY = 'private-key';
+    process.env.VAPID_CONTACT = 'mailto:admin@example.test';
+
+    const rows = [
+      {
+        id: 'push_es',
+        userId: 'teacher_1',
+        groupIds: ['grp-1'],
+        scope: 'groups',
+        endpoint: 'https://push.example.test/es',
+        p256dh: 'p256dh-es',
+        auth: 'auth-es',
+        userAgent: 'Test Browser',
+        createdAt: new Date('2026-01-02T03:04:05.000Z'),
+      },
+    ];
+    const groupRow = {
+      id: 'grp-1',
+      name: 'opaque-grp-1',
+      displayName: 'Grupo Ciencia',
+      enabled: 1,
+      ownerUserId: null,
+      createdAt: null,
+      updatedAt: null,
+    };
+    const selectMock = mock.method(openpathDb, 'select', () => ({
+      from: (table: unknown) => ({
+        where: () =>
+          table === whitelistGroups ? { limit: async () => [groupRow] } : Promise.resolve(rows),
+      }),
+    }));
+    const setVapidMock = mock.method(webPush, 'setVapidDetails', () => undefined);
+    const sendMock = mock.method(webPush, 'sendNotification', () =>
+      Promise.resolve({ statusCode: 201 })
+    );
+
+    try {
+      await notifyTenantTeachersOfNewRequest(
+        {
+          id: 'req_push_es',
+          domain: 'file://',
+          reason: 'lesson',
+          requesterEmail: 'student@example.test',
+          groupId: 'grp-1',
+        },
+        { locale: 'es' }
+      );
+
+      const payload = JSON.parse(sendMock.mock.calls[0]?.arguments[1] as string) as {
+        actions?: Array<{ action?: string; title?: string }>;
+        body?: string;
+        title?: string;
+      };
+      assert.strictEqual(payload.title, 'Nueva solicitud de desbloqueo');
+      assert.strictEqual(payload.body, 'Archivos del equipo - Grupo Ciencia');
+      assert.deepStrictEqual(payload.actions, [{ action: 'approve', title: 'Aprobar' }]);
+    } finally {
+      selectMock.mock.restore();
+      setVapidMock.mock.restore();
+      sendMock.mock.restore();
+    }
+  });
 });

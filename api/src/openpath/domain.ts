@@ -1,4 +1,5 @@
 export {
+  getLocalAccessRule,
   getRootDomain,
   normalizeRequestHost,
   ruleValueForApprovalScope,

@@ -18,6 +18,7 @@ const forbiddenOpenPathImports = [
 ];
 
 const allowedOpenPathImportFiles = new Set([
+  'src/openpath/domain.ts',
   'src/openpath/openpath.css',
   'src/openpath/public-auth.ts',
   'src/openpath/public-google.ts',

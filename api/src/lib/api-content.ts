@@ -43,11 +43,16 @@ export const apiCopy = {
     },
     push: {
       newDomainRequestTitle: 'New domain request',
+      newLocalRequestTitle: 'New unblock request',
       newDomainRequestBody: (domain: string) => `${domain} is requesting access`,
       newDomainRequestGroupBody: (domain: string, groupName: string, scopeLabel?: string | null) =>
         scopeLabel
           ? `${domain} is requesting access - ${scopeLabel}: ${groupName}`
           : `${domain} is requesting access - ${groupName}`,
+      newLocalRequestBody: (label: string, groupName: string, scopeLabel?: string | null) =>
+        scopeLabel ? `${label} - ${scopeLabel}: ${groupName}` : `${label} - ${groupName}`,
+      localFilesLabel: 'Files on the computer',
+      localServersLabel: 'Local servers (localhost)',
       groupOwnLabel: 'Your group',
       groupCenterLabel: 'Center',
       approveAction: 'Approve',
@@ -91,11 +96,16 @@ export const apiCopy = {
     },
     push: {
       newDomainRequestTitle: 'Nueva solicitud de dominio',
+      newLocalRequestTitle: 'Nueva solicitud de desbloqueo',
       newDomainRequestBody: (domain: string) => `${domain} solicita acceso`,
       newDomainRequestGroupBody: (domain: string, groupName: string, scopeLabel?: string | null) =>
         scopeLabel
           ? `${domain} solicita acceso - ${scopeLabel}: ${groupName}`
           : `${domain} solicita acceso - ${groupName}`,
+      newLocalRequestBody: (label: string, groupName: string, scopeLabel?: string | null) =>
+        scopeLabel ? `${label} - ${scopeLabel}: ${groupName}` : `${label} - ${groupName}`,
+      localFilesLabel: 'Archivos del equipo',
+      localServersLabel: 'Servidores locales (localhost)',
       groupOwnLabel: 'Tu grupo',
       groupCenterLabel: 'Centro',
       approveAction: 'Aprobar',

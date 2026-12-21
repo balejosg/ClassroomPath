@@ -28,6 +28,7 @@ upstream/openpath/          (git submodule, read-only)
     public-shell.ts
     public-ui.ts
     roles.ts
+    domain.ts
         |
         v
   ClassroomPath components
@@ -50,7 +51,7 @@ upstream/openpath/          (git submodule, read-only)
 
 Note: the Vite alias for `@openpath/shared` bypasses the bridge layer -- imports like
 `@openpath/shared/roles` resolve directly to the submodule. The `roles.ts` bridge re-exports
-`normalizeUserRoleString` as the only currently needed shared symbol.
+`normalizeUserRoleString`, and the `domain.ts` bridge re-exports `getLocalAccessRule`.
 
 ## Decision Rule: Wrapper Work vs. Upstream Proposal
 

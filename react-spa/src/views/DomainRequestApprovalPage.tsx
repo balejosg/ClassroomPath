@@ -4,6 +4,7 @@ import { CheckCircle2, Loader2 } from 'lucide-react';
 
 import { cpTrpcReact } from '../lib/dual-trpc-provider';
 import { useClassroomPathT } from '../i18n/classroompath-i18n';
+import { getLocalAccessRule } from '../openpath/domain';
 import { getCurrentUser } from '../openpath/public-auth';
 
 type ApprovalDuration = 'permanent' | 'class' | '1h' | '2h' | 'end_of_day';
@@ -25,6 +26,14 @@ const DURATION_OPTIONS: readonly {
   { value: 'permanent', labelKey: 'domainApproval.duration.permanent' },
 ];
 
+const DURATION_LABEL_KEY = {
+  permanent: 'domainApproval.duration.permanent',
+  class: 'domainApproval.duration.class',
+  '1h': 'domainApproval.duration.oneHour',
+  '2h': 'domainApproval.duration.twoHours',
+  end_of_day: 'domainApproval.duration.endOfDay',
+} as const satisfies Record<ApprovalDuration, string>;
+
 const APPROVED_BODY_KEY = {
   permanent: 'domainApproval.approved.body',
   class: 'domainApproval.approved.body.class',
@@ -33,10 +42,21 @@ const APPROVED_BODY_KEY = {
   end_of_day: 'domainApproval.approved.body.endOfDay',
 } as const satisfies Record<ApprovalDuration, string>;
 
+const LOCAL_ACCESS_KEYS = {
+  'file://': {
+    label: 'domainApproval.local.files',
+    warning: 'domainApproval.local.filesWarning',
+  },
+  localhost: {
+    label: 'domainApproval.local.servers',
+    warning: 'domainApproval.local.serversWarning',
+  },
+} as const;
+
 export function DomainRequestApprovalPage() {
   const { requestId = '' } = useParams();
-  const [approved, setApproved] = useState(false);
-  const [duration, setDuration] = useState<ApprovalDuration>('permanent');
+  const [approved, setApproved] = useState<{ domain: string } | null>(null);
+  const [selectedDuration, setSelectedDuration] = useState<ApprovalDuration | null>(null);
   const t = useClassroomPathT();
   const requestsQuery = cpTrpcReact.requests.list.useQuery({ status: 'pending' });
   const groupsQuery = cpTrpcReact.requests.listGroups.useQuery();
@@ -59,11 +79,19 @@ export function DomainRequestApprovalPage() {
     requestGroup?.ownerUserId && currentUserId && requestGroup.ownerUserId === currentUserId
   );
 
+  const localRule = getLocalAccessRule(approved?.domain ?? request?.domain ?? '');
+  const localKeys = localRule === null ? null : LOCAL_ACCESS_KEYS[localRule];
+  // Local rules open everything of their kind, so they start limited to the class.
+  const duration: ApprovalDuration =
+    selectedDuration ??
+    (localRule !== null && request?.classDurationAvailable === true ? 'class' : 'permanent');
+
   const approveRequest = async () => {
     if (!request) return;
 
     await approveMutation.mutateAsync({ id: request.id, duration });
-    setApproved(true);
+    setSelectedDuration(duration);
+    setApproved({ domain: request.domain });
   };
 
   if (requestsQuery.isLoading) {
@@ -79,8 +107,14 @@ export function DomainRequestApprovalPage() {
     return (
       <section className="mx-auto max-w-xl rounded-lg border border-emerald-200 bg-emerald-50 p-6 text-center text-slate-900">
         <CheckCircle2 className="mx-auto mb-3 h-10 w-10 text-emerald-600" aria-hidden="true" />
-        <h2 className="text-xl font-semibold">{t('domainApproval.approved.title')}</h2>
-        <p className="mt-2 text-sm text-slate-700">{t(APPROVED_BODY_KEY[duration])}</p>
+        <h2 className="text-xl font-semibold">
+          {t(localKeys ? 'domainApproval.local.approvedTitle' : 'domainApproval.approved.title')}
+        </h2>
+        <p className="mt-2 text-sm text-slate-700">
+          {localKeys
+            ? `${t(localKeys.label)}: ${t(DURATION_LABEL_KEY[duration])}`
+            : t(APPROVED_BODY_KEY[duration])}
+        </p>
         <Link
           className="mt-5 inline-flex min-h-11 items-center justify-center rounded-md border border-emerald-700 px-4 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-100"
           to="/domain-requests"
@@ -119,10 +153,19 @@ export function DomainRequestApprovalPage() {
   return (
     <section className="mx-auto max-w-xl rounded-lg border border-sky-200 bg-white p-6 text-slate-900 shadow-sm">
       <p className="text-sm font-semibold text-sky-700">{t('domainApproval.pending.label')}</p>
-      <h2 className="mt-2 text-2xl font-semibold">{t('domainApproval.pending.title')}</h2>
+      <h2 className="mt-2 text-2xl font-semibold">
+        {t(localKeys ? 'domainApproval.local.title' : 'domainApproval.pending.title')}
+      </h2>
       <div className="mt-5 rounded-md bg-slate-50 p-4">
-        <p className="text-sm text-slate-500">{t('domainApproval.domain.label')}</p>
-        <p className="mt-1 break-all text-xl font-semibold">{request.domain}</p>
+        <p className="text-sm text-slate-500">
+          {t(localKeys ? 'domainApproval.local.requested' : 'domainApproval.domain.label')}
+        </p>
+        <p className="mt-1 break-all text-xl font-semibold">
+          {localKeys ? t(localKeys.label) : request.domain}
+        </p>
+        {localKeys ? (
+          <p className="mt-2 text-sm font-medium text-amber-700">{t(localKeys.warning)}</p>
+        ) : null}
         {groupName ? (
           <>
             <p className="mt-4 text-sm text-slate-500">{t('domainApproval.group.label')}</p>
@@ -187,7 +230,7 @@ export function DomainRequestApprovalPage() {
                 name="approval-duration"
                 value={option.value}
                 checked={duration === option.value}
-                onChange={() => setDuration(option.value)}
+                onChange={() => setSelectedDuration(option.value)}
               />
               <span>{t(option.labelKey)}</span>
             </label>
@@ -200,7 +243,9 @@ export function DomainRequestApprovalPage() {
         onClick={approveRequest}
         type="button"
       >
-        {isApproving ? t('domainApproval.approve.pending') : t('domainApproval.approve.action')}
+        {isApproving
+          ? t('domainApproval.approve.pending')
+          : t(localKeys ? 'domainApproval.local.title' : 'domainApproval.approve.action')}
       </button>
       <Link
         className="mt-3 inline-flex min-h-11 w-full items-center justify-center rounded-md border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
