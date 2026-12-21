@@ -61,6 +61,9 @@ function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellPr
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [selectedGroup, setSelectedGroup] = useState<SelectedGroup | null>(null);
   const [pendingSelectedClassroomId, setPendingSelectedClassroomId] = useState<string | null>(null);
+  const [pendingClassroomDetailTab, setPendingClassroomDetailTab] = useState<{
+    tab: 'apps';
+  } | null>(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const admin = isAdmin();
   const t = useClassroomPathT();
@@ -98,12 +101,14 @@ function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellPr
 
   const navigateToTab = (tab: AppTab) => {
     setPendingSelectedClassroomId(null);
+    setPendingClassroomDetailTab(null);
     setSidebarOpen(false);
     navigate(getPathForTab(tab));
   };
 
   const openPendingRequests = (requestId?: string) => {
     setPendingSelectedClassroomId(null);
+    setPendingClassroomDetailTab(null);
     setSidebarOpen(false);
     navigate(
       requestId
@@ -127,8 +132,16 @@ function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellPr
     navigate('/classrooms');
   };
 
+  const openAppRequest = (classroomId: string) => {
+    setPendingSelectedClassroomId(classroomId);
+    setPendingClassroomDetailTab({ tab: 'apps' });
+    setSidebarOpen(false);
+    navigate(getPathForTab('classrooms'));
+  };
+
   const handlePendingSelectedClassroomIdConsumed = () => {
     setPendingSelectedClassroomId(null);
+    setPendingClassroomDetailTab(null);
   };
 
   const renderDashboard = () =>
@@ -168,6 +181,7 @@ function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellPr
           onMenuClick={() => setSidebarOpen((current) => !current)}
           title={getShellTitle({ activeTab, admin, selectedGroup, t })}
           onOpenPendingRequests={openPendingRequests}
+          onOpenAppRequest={openAppRequest}
         />
 
         {topBanner ? (
@@ -194,6 +208,7 @@ function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellPr
                     canDeleteClassroom={userRole === 'admin' || userRole === 'teacher'}
                     initialSelectedClassroomId={pendingSelectedClassroomId}
                     onInitialSelectedClassroomIdConsumed={handlePendingSelectedClassroomIdConsumed}
+                    initialDetailTab={pendingClassroomDetailTab}
                     renderWindowsInstallAction={
                       admin
                         ? (classroomId) => (

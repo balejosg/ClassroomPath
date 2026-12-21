@@ -26,16 +26,19 @@ vi.mock('../openpath/public-shell', () => ({
     title,
     onMenuClick,
     onOpenPendingRequests,
+    onOpenAppRequest,
   }: {
     title: string;
     onMenuClick: () => void;
     onOpenPendingRequests?: (requestId?: string) => void;
+    onOpenAppRequest?: (classroomId: string) => void;
   }) => (
     <header>
       <button onClick={onMenuClick}>Abrir menú</button>
       <h1>{title}</h1>
       <button onClick={() => onOpenPendingRequests?.('req 7')}>Bell request</button>
       <button onClick={() => onOpenPendingRequests?.()}>Bell view all</button>
+      <button onClick={() => onOpenAppRequest?.('classroom-9')}>Bell app request</button>
     </header>
   ),
   Dashboard: ({
@@ -71,12 +74,14 @@ vi.mock('../openpath/public-shell', () => ({
     canDeleteClassroom,
     initialSelectedClassroomId,
     onInitialSelectedClassroomIdConsumed,
+    initialDetailTab,
     renderWindowsInstallAction,
     renderEnrollmentPinPanel,
   }: {
     canDeleteClassroom?: boolean;
     initialSelectedClassroomId?: string | null;
     onInitialSelectedClassroomIdConsumed?: () => void;
+    initialDetailTab?: { tab: string } | null;
     renderWindowsInstallAction?: (classroomId: string) => React.ReactNode;
     renderEnrollmentPinPanel?: (classroomId: string, variant: 'bar' | 'modal') => React.ReactNode;
   }) => (
@@ -84,6 +89,7 @@ vi.mock('../openpath/public-shell', () => ({
       <div>Classrooms View</div>
       <div>Can delete classrooms: {String(canDeleteClassroom)}</div>
       <div>Initial classroom: {initialSelectedClassroomId ?? 'none'}</div>
+      <div>Initial detail tab: {initialDetailTab?.tab ?? 'none'}</div>
       {renderWindowsInstallAction?.('classroom-selected')}
       {renderEnrollmentPinPanel?.('classroom-selected', 'bar')}
       <button onClick={() => onInitialSelectedClassroomIdConsumed?.()}>
@@ -406,6 +412,22 @@ describe('ClassroomPathShell', () => {
 
     expect(window.location.pathname).toBe('/domain-requests/approve/req%207');
     expect(screen.getByText('Focused Approval View')).toBeInTheDocument();
+  });
+
+  it("opens the classroom's Applications tab for an app request picked from the header bell", () => {
+    window.history.pushState({}, '', '/');
+
+    renderShell();
+    fireEvent.click(screen.getByRole('button', { name: 'Bell app request' }));
+
+    expect(window.location.pathname).toBe('/classrooms');
+    expect(screen.getByText('Initial classroom: classroom-9')).toBeInTheDocument();
+    expect(screen.getByText('Initial detail tab: apps')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Consumir selección inicial' }));
+
+    expect(screen.getByText('Initial classroom: none')).toBeInTheDocument();
+    expect(screen.getByText('Initial detail tab: none')).toBeInTheDocument();
   });
 
   it('opens the request list from the header bell "view all"', () => {
