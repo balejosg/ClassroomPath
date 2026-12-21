@@ -10,6 +10,7 @@
  * Boundary doc: docs/contracts/openpath-public-surface.md
  */
 export {
+  BrandingProvider,
   Classrooms,
   Dashboard,
   DomainRequests,

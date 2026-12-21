@@ -88,6 +88,16 @@ void describe('Docker Compose Configuration', () => {
       'API should default refresh tokens to the ClassroomPath 30-day session policy'
     );
     assert.ok(
+      api.environment?.includes('BRAND_NAME=${BRAND_NAME:-ClassroomPath}'),
+      'API should publish the ClassroomPath name unless the operator configures another'
+    );
+    assert.ok(
+      api.environment?.includes(
+        'BRAND_LOGO_URL=${BRAND_LOGO_URL:-/brand/classroompath-logo-mark.svg}'
+      ),
+      'API should publish the ClassroomPath logo unless the operator configures another'
+    );
+    assert.ok(
       api.extra_hosts?.includes('host.docker.internal:host-gateway'),
       'API should resolve host.docker.internal for host services like PostgreSQL'
     );

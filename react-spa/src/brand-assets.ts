@@ -7,3 +7,9 @@ export const CLASSROOMPATH_BRAND_ASSETS = {
   onboardingGovernance: '/brand/classroompath-onboarding-governance.png',
   waitingRoom: '/brand/classroompath-waiting-room.png',
 } as const;
+
+/** Shown when the server does not configure BRAND_NAME / BRAND_LOGO_URL. */
+export const CLASSROOMPATH_BRANDING = {
+  name: 'ClassroomPath',
+  logoUrl: CLASSROOMPATH_BRAND_ASSETS.logoMark,
+} as const;

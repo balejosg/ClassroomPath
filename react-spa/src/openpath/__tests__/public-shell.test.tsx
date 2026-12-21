@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 
 vi.mock('@openpath/public-shell', () => ({
+  BrandingProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   Classrooms: () => <div>Classrooms</div>,
   Dashboard: () => <div>Dashboard</div>,
   DomainRequests: () => <div>DomainRequests</div>,

@@ -6,6 +6,17 @@ import { BrowserRouter } from 'react-router-dom';
 const mockIsAdmin = vi.fn();
 
 vi.mock('../openpath/public-shell', () => ({
+  BrandingProvider: ({
+    children,
+    fallback,
+  }: {
+    children: React.ReactNode;
+    fallback: { name: string; logoUrl: string };
+  }) => (
+    <div data-testid="branding" data-name={fallback.name} data-logo={fallback.logoUrl}>
+      {children}
+    </div>
+  ),
   Sidebar: ({
     setActiveTab,
   }: {
@@ -176,6 +187,16 @@ describe('ClassroomPathShell', () => {
     mockIsAdmin.mockReset();
     mockIsAdmin.mockReturnValue(true);
     window.history.pushState({}, '', '/users');
+  });
+
+  it('falls back to the ClassroomPath brand when the server configures none', () => {
+    renderShell();
+
+    expect(screen.getByTestId('branding')).toHaveAttribute('data-name', 'ClassroomPath');
+    expect(screen.getByTestId('branding')).toHaveAttribute(
+      'data-logo',
+      '/brand/classroompath-logo-mark.svg'
+    );
   });
 
   it('renders the ClassroomPath users view for admins on the users route', () => {

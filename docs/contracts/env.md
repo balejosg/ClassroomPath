@@ -97,6 +97,8 @@ Runtime mode summary:
 - `VAPID_CONTACT`
 - `LOG_LEVEL`
 - `SCHEDULE_TIMEZONE`
+- `BRAND_NAME`: name shown in the web panel and on the browser blocked page; ClassroomPath defaults to `ClassroomPath`
+- `BRAND_LOGO_URL`: logo next to that name; ClassroomPath defaults to `/brand/classroompath-logo-mark.svg`
 - `RATE_LIMIT_MAX`
 - `RATE_LIMIT_WINDOW_MINUTES`
 

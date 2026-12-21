@@ -12,7 +12,7 @@ export async function waitForPostAuthScreen(page: Page, timeout = 20000): Promis
     page.getByText('Control Mando de Aula'),
     page.getByRole('button', { name: 'Mi panel' }),
     page.getByRole('button', { name: 'Vista general' }),
-    page.getByText('OpenPath'),
+    page.getByTestId('app-brand'),
   ];
 
   await waitForAnyVisible(candidates, timeout, 'a post-auth screen');

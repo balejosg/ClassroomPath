@@ -13,6 +13,7 @@ import React, { useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 
 import {
+  BrandingProvider,
   Classrooms,
   Dashboard,
   Groups,
@@ -23,6 +24,7 @@ import {
   TeacherDashboard,
 } from './openpath/public-shell';
 import { isAdmin } from './openpath/public-auth';
+import { CLASSROOMPATH_BRANDING } from './brand-assets';
 
 import { GroupLibrary } from './components/GroupLibrary';
 import EnrollmentPinPanel from './components/EnrollmentPinPanel';
@@ -277,5 +279,9 @@ function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellPr
 }
 
 export default function ClassroomPathShell(props: ClassroomPathShellProps) {
-  return <ClassroomPathShellContent topBanner={props.topBanner} userRole={props.userRole} />;
+  return (
+    <BrandingProvider fallback={CLASSROOMPATH_BRANDING}>
+      <ClassroomPathShellContent topBanner={props.topBanner} userRole={props.userRole} />
+    </BrandingProvider>
+  );
 }

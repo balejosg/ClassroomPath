@@ -62,7 +62,7 @@ export async function registerUser(page: Page, user: TestUser): Promise<void> {
     page.getByTestId('waiting-check-now'),
     page.getByRole('button', { name: 'Mi panel' }),
     page.getByRole('button', { name: 'Vista general' }),
-    page.getByText('OpenPath'),
+    page.getByTestId('app-brand'),
   ];
 
   if (registerPayload.verificationRequired !== true) {
@@ -152,7 +152,7 @@ export async function loginUser(page: Page, email: string, password: string): Pr
         page.getByTestId('waiting-check-now'),
         page.getByRole('button', { name: 'Mi panel' }),
         page.getByRole('button', { name: 'Vista general' }),
-        page.getByText('OpenPath'),
+        page.getByTestId('app-brand'),
       ];
 
       const errorLocator = page.getByText(
