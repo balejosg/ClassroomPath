@@ -213,3 +213,33 @@ export async function getAccessibleTenantGroupIds(params: {
 
   return groups.filter((g) => identifiers.has(g.id)).map((g) => g.id);
 }
+
+export async function getOwnNotificationGroupIds(params: {
+  organizationId: string;
+  userRole?: string;
+  userId: string;
+}): Promise<string[]> {
+  if (params.userRole !== 'admin') {
+    return getAccessibleTenantGroupIds(params);
+  }
+
+  const orgGroups = await db
+    .select({ groupId: schema.cpOrganizationGroups.groupId })
+    .from(schema.cpOrganizationGroups)
+    .where(eq(schema.cpOrganizationGroups.organizationId, params.organizationId));
+
+  const groupIds = orgGroups.map((group) => group.groupId);
+  if (groupIds.length === 0) return [];
+
+  const ownedGroups = await openpathDb
+    .select({ id: openpathSchema.whitelistGroups.id })
+    .from(openpathSchema.whitelistGroups)
+    .where(
+      and(
+        inArray(openpathSchema.whitelistGroups.id, groupIds),
+        eq(openpathSchema.whitelistGroups.ownerUserId, params.userId)
+      )
+    );
+
+  return ownedGroups.map((group) => group.id);
+}

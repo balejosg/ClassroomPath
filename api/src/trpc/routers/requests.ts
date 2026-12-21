@@ -63,9 +63,14 @@ export const requestsRouter = router({
   }),
 
   list: tenantMemberProcedure
-    .input(z.object({ status: z.enum(['pending', 'approved', 'rejected']).optional() }))
+    .input(
+      z.object({
+        status: z.enum(['pending', 'approved', 'rejected']).optional(),
+        scope: z.enum(['own', 'all']).optional(),
+      })
+    )
     .query(async ({ ctx, input }) => {
-      return listTenantRequests(ctx, input.status);
+      return listTenantRequests(ctx, input.status, input.scope);
     }),
 
   approve: tenantMemberProcedure

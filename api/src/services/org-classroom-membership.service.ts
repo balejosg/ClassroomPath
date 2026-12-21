@@ -1,6 +1,9 @@
 import { and, eq } from 'drizzle-orm';
 import { db } from '../db/index.js';
+import { getClassroomsByIds } from '../db/openpath-repos/classrooms.repo.js';
 import * as schema from '../db/schema.js';
+import { getOwnNotificationGroupIds } from '../lib/tenant-access.js';
+import { getCurrentScheduleGroupByClassroomId } from './schedules/current-group.service.js';
 
 export async function getOrgClassroomIds(params: { organizationId: string }): Promise<string[]> {
   const rows = await db
@@ -9,6 +12,34 @@ export async function getOrgClassroomIds(params: { organizationId: string }): Pr
     .where(eq(schema.cpOrganizationClassrooms.organizationId, params.organizationId));
 
   return rows.map((row) => row.classroomId);
+}
+
+export async function getOwnClassroomIdsForUser(params: {
+  organizationId: string;
+  userRole?: string;
+  userId: string;
+}): Promise<string[]> {
+  const classroomIds = await getOrgClassroomIds({ organizationId: params.organizationId });
+  if (classroomIds.length === 0) return [];
+
+  const ownGroupIds = await getOwnNotificationGroupIds(params);
+  if (ownGroupIds.length === 0) return [];
+
+  const ownGroupIdSet = new Set(ownGroupIds);
+  const [classrooms, scheduleGroupByClassroomId] = await Promise.all([
+    getClassroomsByIds(classroomIds),
+    getCurrentScheduleGroupByClassroomId({ classroomIds }),
+  ]);
+
+  return classrooms
+    .filter((classroom) =>
+      [
+        classroom.defaultGroupId,
+        classroom.activeGroupId,
+        scheduleGroupByClassroomId.get(classroom.id),
+      ].some((groupId) => groupId !== null && groupId !== undefined && ownGroupIdSet.has(groupId))
+    )
+    .map((classroom) => classroom.id);
 }
 
 export async function orgHasClassroom(params: {

@@ -24,13 +24,13 @@ const PUBLISHER = 'O=MICROSOFT CORPORATION, L=REDMOND, S=WASHINGTON, C=US';
 const VSCODE = 'VISUAL STUDIO CODE';
 const TERMINAL = 'WINDOWS TERMINAL';
 
-function callerFor(userId: string, email: string) {
+function callerFor(userId: string, email: string, role: 'teacher' | 'admin' = 'teacher') {
   const context: Context = {
     user: {
       sub: userId,
       email,
       name: userId,
-      roles: [{ role: 'teacher', groupIds: [] }],
+      roles: [{ role, groupIds: [] }],
     },
     token: 'test-access-token',
     req: { headers: {} } as never,
@@ -188,6 +188,105 @@ describe('classroom app approvals for tenants', { concurrency: 1 }, () => {
     } finally {
       await capture.stop();
     }
+  });
+
+  test('own scope only lists app requests from classrooms in groups the admin owns', async () => {
+    await resetDb();
+    const adminId = 'admin_apps_scope';
+    const ownedGroup = 'group_apps_scope_owned';
+    const otherGroup = 'group_apps_scope_other';
+    const ownedClassroom = 'classroom_apps_scope_owned';
+    const otherClassroom = 'classroom_apps_scope_other';
+
+    await openpathDb.insert(openpathSchema.users).values({
+      id: adminId,
+      email: 'admin-apps-scope@example.com',
+      name: 'Admin Apps Scope',
+      passwordHash: 'hashed-password',
+      isActive: true,
+      emailVerified: false,
+    });
+    await db.insert(schema.cpOrganizations).values({
+      id: ORG_A,
+      name: `Org ${ORG_A}`,
+      createdBy: adminId,
+    });
+    await db.insert(schema.cpMemberships).values({
+      id: `mem_${adminId}`,
+      organizationId: ORG_A,
+      userId: adminId,
+      role: 'admin',
+      invitedBy: adminId,
+    });
+    await db.insert(schema.cpOrganizationEntitlements).values({
+      organizationId: ORG_A,
+      source: 'manual_admin',
+      status: 'active',
+      productKind: 'annual',
+      classroomLimit: 25,
+      grantedBy: adminId,
+    });
+    await openpathDb.insert(openpathSchema.whitelistGroups).values([
+      {
+        id: ownedGroup,
+        name: ownedGroup,
+        displayName: 'Owned Group',
+        enabled: 1,
+        ownerUserId: adminId,
+      },
+      {
+        id: otherGroup,
+        name: otherGroup,
+        displayName: 'Other Group',
+        enabled: 1,
+      },
+    ]);
+    await openpathDb.insert(openpathSchema.classrooms).values([
+      {
+        id: ownedClassroom,
+        name: ownedClassroom,
+        displayName: 'Owned Classroom',
+        defaultGroupId: ownedGroup,
+        activeGroupId: ownedGroup,
+      },
+      {
+        id: otherClassroom,
+        name: otherClassroom,
+        displayName: 'Other Classroom',
+        defaultGroupId: otherGroup,
+        activeGroupId: otherGroup,
+      },
+    ]);
+    await db.insert(schema.cpOrganizationGroups).values([
+      {
+        id: 'og_owned_apps_scope',
+        organizationId: ORG_A,
+        groupId: ownedGroup,
+        publicName: 'owned-apps-scope',
+      },
+      {
+        id: 'og_other_apps_scope',
+        organizationId: ORG_A,
+        groupId: otherGroup,
+        publicName: 'other-apps-scope',
+      },
+    ]);
+    await db.insert(schema.cpOrganizationClassrooms).values([
+      { id: 'link_owned_apps_scope', organizationId: ORG_A, classroomId: ownedClassroom },
+      { id: 'link_other_apps_scope', organizationId: ORG_A, classroomId: otherClassroom },
+    ]);
+    await seedRequest(ownedClassroom, VSCODE, 'pc-owned-apps');
+    await seedRequest(otherClassroom, TERMINAL, 'pc-other-apps');
+
+    const admin = callerFor(adminId, 'admin-apps-scope@example.com', 'admin');
+    const allRequests = await admin.listAppRequests({ status: 'pending' });
+    assert.equal(allRequests.length, 2);
+
+    const ownRequests = await admin.listAppRequests({ status: 'pending', scope: 'own' });
+    assert.deepEqual(
+      ownRequests.map((request) => request.classroomId),
+      [ownedClassroom]
+    );
   });
 
   test('all five procedures are classified as tenant-scoped', () => {

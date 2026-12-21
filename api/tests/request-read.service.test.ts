@@ -23,6 +23,7 @@ import { acquireTestDbLock, releaseTestDbLock } from './test-db.js';
 
 const RUN_ID = Math.random().toString(36).slice(2, 10);
 const TEACHER_ID = `req_read_teacher_${RUN_ID}`;
+const ADMIN_ID = `req_read_admin_${RUN_ID}`;
 const ORG_ID = `req_read_org_${RUN_ID}`;
 const VISIBLE_GROUP_ID = `req_read_group_visible_${RUN_ID}`;
 const HIDDEN_GROUP_ID = `req_read_group_hidden_${RUN_ID}`;
@@ -46,6 +47,18 @@ function teacherContext(): TenantProcedureContext {
   } as TenantProcedureContext;
 }
 
+function adminContext(): TenantProcedureContext {
+  return {
+    user: {
+      sub: ADMIN_ID,
+      email: `request-read-admin-${RUN_ID}@example.com`,
+      name: 'Request Read Admin',
+    },
+    organizationId: ORG_ID,
+    userRole: 'admin',
+  } as TenantProcedureContext;
+}
+
 describe('request-read.service', () => {
   before(async () => {
     await acquireTestDbLock();
@@ -60,7 +73,7 @@ describe('request-read.service', () => {
     await openpathDb
       .delete(whitelistGroups)
       .where(inArray(whitelistGroups.id, [VISIBLE_GROUP_ID, HIDDEN_GROUP_ID]));
-    await openpathDb.delete(users).where(eq(users.id, TEACHER_ID));
+    await openpathDb.delete(users).where(inArray(users.id, [TEACHER_ID, ADMIN_ID]));
 
     await db.insert(schema.cpOrganizations).values({
       id: ORG_ID,
@@ -76,13 +89,22 @@ describe('request-read.service', () => {
       invitedBy: TEACHER_ID,
     });
 
-    await openpathDb.insert(users).values({
-      id: TEACHER_ID,
-      email: `request-read-${RUN_ID}@example.com`,
-      name: 'Request Read Teacher',
-      passwordHash: 'hashed-password',
-      isActive: true,
-    });
+    await openpathDb.insert(users).values([
+      {
+        id: TEACHER_ID,
+        email: `request-read-${RUN_ID}@example.com`,
+        name: 'Request Read Teacher',
+        passwordHash: 'hashed-password',
+        isActive: true,
+      },
+      {
+        id: ADMIN_ID,
+        email: `request-read-admin-${RUN_ID}@example.com`,
+        name: 'Request Read Admin',
+        passwordHash: 'hashed-password',
+        isActive: true,
+      },
+    ]);
 
     await openpathDb.insert(whitelistGroups).values([
       {
@@ -97,6 +119,7 @@ describe('request-read.service', () => {
         name: `request-read-hidden-${RUN_ID}`.slice(0, 100),
         displayName: 'Hidden Request Group',
         enabled: 1,
+        ownerUserId: ADMIN_ID,
       },
     ]);
 
@@ -172,7 +195,7 @@ describe('request-read.service', () => {
       await openpathDb
         .delete(whitelistGroups)
         .where(inArray(whitelistGroups.id, [VISIBLE_GROUP_ID, HIDDEN_GROUP_ID]));
-      await openpathDb.delete(users).where(eq(users.id, TEACHER_ID));
+      await openpathDb.delete(users).where(inArray(users.id, [TEACHER_ID, ADMIN_ID]));
     } finally {
       await releaseTestDbLock();
     }
@@ -223,6 +246,22 @@ describe('request-read.service', () => {
       .where(and(eq(requests.id, REQUEST_IDS[2]), eq(requests.groupId, HIDDEN_GROUP_ID)))
       .limit(1);
     assert.strictEqual(hiddenRequest.length, 1);
+  });
+
+  it('own scope limits admins to requests from groups they own', async () => {
+    const ctx = adminContext();
+
+    const allPending = await listTenantRequests(ctx, 'pending');
+    const ownPending = await listTenantRequests(ctx, 'pending', 'own');
+
+    assert.deepStrictEqual(
+      allPending.map((request) => request.id).sort(),
+      [REQUEST_IDS[0], REQUEST_IDS[2]].sort()
+    );
+    assert.deepStrictEqual(
+      ownPending.map((request) => request.id),
+      [REQUEST_IDS[2]]
+    );
   });
 
   it('ignores disabled rules when computing the block cause', async () => {

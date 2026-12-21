@@ -14,6 +14,7 @@ import {
   getOrgGroupLinkOrThrow,
   getOrgClassroomLinkOrThrow,
   getAccessibleTenantGroupIds,
+  getOwnNotificationGroupIds,
   getTeacherGroupIdentifiers,
   requireTeacherOrAdmin,
   teacherCanUseGroup,
@@ -319,6 +320,33 @@ describe('tenant-access', { concurrency: 1 }, () => {
       userId: USER_ID,
     });
     assert.deepStrictEqual(userIds, []);
+  });
+
+  it('getOwnNotificationGroupIds limits admins to groups they own and keeps teacher assignments', async () => {
+    await openpathDb
+      .update(openpathSchema.whitelistGroups)
+      .set({ ownerUserId: USER_ID })
+      .where(eq(openpathSchema.whitelistGroups.id, GROUP_ID_2));
+    try {
+      const adminIds = await getOwnNotificationGroupIds({
+        organizationId: ORG_ID,
+        userRole: 'admin',
+        userId: USER_ID,
+      });
+      assert.deepStrictEqual(adminIds, [GROUP_ID_2]);
+
+      const teacherIds = await getOwnNotificationGroupIds({
+        organizationId: ORG_ID,
+        userRole: 'teacher',
+        userId: USER_ID,
+      });
+      assert.deepStrictEqual(teacherIds, [GROUP_ID]);
+    } finally {
+      await openpathDb
+        .update(openpathSchema.whitelistGroups)
+        .set({ ownerUserId: null })
+        .where(eq(openpathSchema.whitelistGroups.id, GROUP_ID_2));
+    }
   });
 
   it('getAccessibleTenantGroupIds ignores legacy name-only assignments', async () => {

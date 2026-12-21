@@ -11,6 +11,7 @@ import {
 } from '../openpath/domain.js';
 import type { TenantProcedureContext } from '../trpc/tenant-procedure-helpers.js';
 import { findMatchingRules } from './request-approve.service.js';
+import { getOwnNotificationGroupIds } from '../lib/tenant-access.js';
 import { getAccessibleRequestGroupIds, presentTenantRequest } from './request-shared.service.js';
 import { resolveRequestClassContextsByHostname } from './request-approval-class-context.service.js';
 import { getScheduleTimeZone } from './schedules/schedule-time.js';
@@ -165,9 +166,17 @@ async function attachClassDurationAvailability<
 
 export async function listTenantRequests(
   ctx: TenantProcedureContext,
-  status?: 'pending' | 'approved' | 'rejected'
+  status?: 'pending' | 'approved' | 'rejected',
+  scope?: 'own' | 'all'
 ) {
-  const groupIds = await getAccessibleRequestGroupIds(ctx);
+  const groupIds =
+    scope === 'own'
+      ? await getOwnNotificationGroupIds({
+          organizationId: ctx.organizationId,
+          userRole: ctx.userRole,
+          userId: ctx.user.sub,
+        })
+      : await getAccessibleRequestGroupIds(ctx);
 
   if (groupIds.length === 0) return [];
 

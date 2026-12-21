@@ -45,7 +45,10 @@ import {
   rejectAppRequest,
   removeApprovedAppAndNotify,
 } from '../../db/openpath-repos/classroom-apps.repo.js';
-import { getOrgClassroomIds } from '../../services/org-classroom-membership.service.js';
+import {
+  getOrgClassroomIds,
+  getOwnClassroomIdsForUser,
+} from '../../services/org-classroom-membership.service.js';
 
 const CreateClassroomSchema = z.object({
   name: z.string().min(1).max(100),
@@ -80,6 +83,7 @@ const ListApprovedAppsSchema = z.object({
 const ListAppRequestsSchema = z.object({
   classroomId: z.string().min(1).optional(),
   status: z.enum(['pending', 'approved', 'rejected']).optional(),
+  scope: z.enum(['own', 'all']).optional(),
 });
 
 const ApproveAppRequestSchema = z.object({
@@ -279,7 +283,14 @@ export const classroomsRouter = router({
         await assertOrgClassroomAccess(ctx.organizationId, input.classroomId);
         classroomIds = [input.classroomId];
       } else {
-        classroomIds = await getOrgClassroomIds({ organizationId: ctx.organizationId });
+        classroomIds =
+          input.scope === 'own'
+            ? await getOwnClassroomIdsForUser({
+                organizationId: ctx.organizationId,
+                userRole: ctx.userRole,
+                userId: ctx.user.sub,
+              })
+            : await getOrgClassroomIds({ organizationId: ctx.organizationId });
         if (classroomIds.length === 0) {
           return [];
         }
