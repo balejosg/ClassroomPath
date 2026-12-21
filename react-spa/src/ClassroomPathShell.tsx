@@ -129,6 +129,7 @@ function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellPr
 
   const handleNavigateToClassroom = (classroom: { id: string; name: string }) => {
     setPendingSelectedClassroomId(classroom.id);
+    setPendingClassroomDetailTab(null);
     navigate('/classrooms');
   };
 

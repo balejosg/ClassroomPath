@@ -430,6 +430,26 @@ describe('ClassroomPathShell', () => {
     expect(screen.getByText('Initial detail tab: none')).toBeInTheDocument();
   });
 
+  it('clears a stale requested tab when navigating to a classroom from the dashboard', async () => {
+    window.history.pushState({}, '', '/');
+
+    renderShell();
+    fireEvent.click(screen.getByRole('button', { name: 'Bell app request' }));
+    expect(screen.getByText('Initial detail tab: apps')).toBeInTheDocument();
+
+    window.history.pushState({}, '', '/');
+    fireEvent.popState(window);
+    await waitFor(() => {
+      expect(screen.getByText('Dashboard View')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dashboard a aula' }));
+
+    expect(window.location.pathname).toBe('/classrooms');
+    expect(screen.getByText('Initial classroom: classroom-1')).toBeInTheDocument();
+    expect(screen.getByText('Initial detail tab: none')).toBeInTheDocument();
+  });
+
   it('opens the request list from the header bell "view all"', () => {
     mockIsAdmin.mockReturnValue(false);
     window.history.pushState({}, '', '/');
