@@ -39,12 +39,38 @@ env:
   CLASSROOMPATH_PRODUCTION_API_CONFIG_URL: ${{ vars.CLASSROOMPATH_PRODUCTION_API_CONFIG_URL || vars.PRODUCTION_API_CONFIG_URL }}
 
 jobs:
+  # GitHub drops any job output that contains a secret value the job can see. The
+  # staging SSH port secret is "22", and about 1 SHA in 7 contains "22", so the
+  # deployed SHA must come from a job that reads no secrets. Every later job pins
+  # to this output.
+  resolve-target-sha:
+    name: Resolve current main
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.target.outputs.sha }}
+    steps:
+      - name: Resolve current main SHA
+        id: target
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha)"
+          if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Could not resolve main to a commit SHA (got '${sha}')." >&2
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Target SHA: $sha" >> "$GITHUB_STEP_SUMMARY"
+
   deploy-current-main-to-staging:
     name: Deploy current main to staging
+    needs: resolve-target-sha
     runs-on: [self-hosted, Linux, X64, proxmox, classroompath]
     timeout-minutes: 90
     outputs:
-      sha: ${{ steps.release-candidate.outputs.sha }}
       release_candidate_run_id: ${{ steps.release-candidate.outputs.run_id }}
       staging_url: ${{ steps.nightly-staging.outputs.staging_url }}
       windows_firefox_high_risk: ${{ steps.nightly-staging.outputs.windows_firefox_high_risk }}
@@ -71,7 +97,7 @@ jobs:
       - name: Checkout main
         uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ needs.resolve-target-sha.outputs.sha }}
           fetch-depth: 0
           submodules: recursive
 
@@ -140,6 +166,10 @@ jobs:
         run: |
           set -euo pipefail
           target_sha="$(git rev-parse HEAD)"
+          if [ "$target_sha" != "${{ needs.resolve-target-sha.outputs.sha }}" ]; then
+            echo "::error::Checked-out HEAD does not match the resolved target SHA." >&2
+            exit 1
+          fi
           bundle_outputs="$RUNNER_TEMP/release-candidate-bundle.outputs"
           resolve_error_file="$RUNNER_TEMP/resolve-release-candidate.err"
           set +e
@@ -205,7 +235,7 @@ jobs:
             --deploy-outcome "${{ steps.deploy-staging.outcome }}" \
             --resolve-error-file "$RUNNER_TEMP/resolve-release-candidate.err" \
             --deploy-log-file "$RUNNER_TEMP/deploy-staging.log" \
-            --sha "${{ steps.release-candidate.outputs.sha || github.sha }}" \
+            --sha "${{ needs.resolve-target-sha.outputs.sha || github.sha }}" \
             --run-id "${{ github.run_id }}" \
             --run-url "$run_url" \
             --staging-url "$staging_url" \
@@ -216,7 +246,7 @@ jobs:
             --output-env "$GITHUB_OUTPUT"
           cat "$summary_file" >> "$GITHUB_STEP_SUMMARY"
           if [ "${{ inputs.nightly }}" = "true" ]; then
-            issue_title="Nightly staging candidate failed for ${{ steps.release-candidate.outputs.sha || github.sha }}"
+            issue_title="Nightly staging candidate failed for ${{ needs.resolve-target-sha.outputs.sha || github.sha }}"
             existing_issue_url="$(
               gh issue list \
                 --state open \
@@ -289,6 +319,7 @@ jobs:
     timeout-minutes: 20
     needs:
       [
+        resolve-target-sha,
         deploy-current-main-to-staging,
         windows-staging-bootstrap-canary,
         windows-staging-bootstrap-canary-retry,
@@ -304,7 +335,7 @@ jobs:
       - name: Checkout deployed commit
         uses: actions/checkout@v7
         with:
-          ref: ${{ needs.deploy-current-main-to-staging.outputs.sha }}
+          ref: ${{ needs.resolve-target-sha.outputs.sha }}
           fetch-depth: 0
           submodules: recursive
 
@@ -327,7 +358,7 @@ jobs:
           STAGING_PORT: ${{ secrets.STAGING_DEPLOY_LAN_PORT || secrets.STAGING_DEPLOY_PORT }}
           STAGING_USER: ${{ secrets.STAGING_DEPLOY_USER }}
           STAGING_WINDOWS_BOOTSTRAP_CANARY_RESULT: ${{ needs.windows-staging-bootstrap-canary-retry.outputs.canary_result || needs.windows-staging-bootstrap-canary.outputs.canary_result }}
-          STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA: ${{ needs.deploy-current-main-to-staging.outputs.sha }}
+          STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA: ${{ needs.resolve-target-sha.outputs.sha }}
           STAGING_WINDOWS_BOOTSTRAP_CANARY_RUN_ID: ${{ github.run_id }}
           STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_ID: ${{ needs.windows-staging-bootstrap-canary-retry.outputs.failure_boundary_id || needs.windows-staging-bootstrap-canary.outputs.failure_boundary_id || 'none' }}
           STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_MESSAGE: ${{ needs.windows-staging-bootstrap-canary-retry.outputs.failure_boundary_message || needs.windows-staging-bootstrap-canary.outputs.failure_boundary_message || 'Windows staging bootstrap canary completed successfully.' }}
@@ -341,6 +372,7 @@ jobs:
       promotion_ready: ${{ steps.promotion-ready.outputs.promotion_ready }}
     needs:
       [
+        resolve-target-sha,
         deploy-current-main-to-staging,
         windows-staging-bootstrap-canary,
         windows-staging-bootstrap-canary-retry,
@@ -367,7 +399,7 @@ jobs:
       - name: Checkout deployed commit
         uses: actions/checkout@v7
         with:
-          ref: ${{ needs.deploy-current-main-to-staging.outputs.sha }}
+          ref: ${{ needs.resolve-target-sha.outputs.sha }}
           fetch-depth: 0
           submodules: recursive
 
@@ -440,7 +472,7 @@ jobs:
           DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           CLASSROOMPATH_DEPLOY_ROOT: ${{ secrets.CLASSROOMPATH_DEPLOY_ROOT }}
-          TARGET_SHA: ${{ needs.deploy-current-main-to-staging.outputs.sha }}
+          TARGET_SHA: ${{ needs.resolve-target-sha.outputs.sha }}
           OPENPATH_REQUIRED_CHECKS_AUTO_DISPATCH: false
           OPENPATH_REQUIRED_CHECKS_TIMEOUT_SECONDS: 2400
           OPENPATH_REQUIRED_CHECKS_INTERVAL_SECONDS: 10
@@ -480,7 +512,7 @@ jobs:
             echo
             echo "| Field | Value |"
             echo "| --- | --- |"
-            echo "| SHA | \`${{ needs.deploy-current-main-to-staging.outputs.sha }}\` |"
+            echo "| SHA | \`${{ needs.resolve-target-sha.outputs.sha }}\` |"
             echo "| Release-candidate run | \`${{ needs.deploy-current-main-to-staging.outputs.release_candidate_run_id }}\` |"
             echo "| Workflow run | $run_url |"
             echo "| Staging URL | $staging_url |"
@@ -503,14 +535,14 @@ jobs:
           fi
 
           if [ "$status" -ne 0 ] && [ "${{ inputs.nightly }}" = "true" ]; then
-            issue_title="Nightly promotion-readiness gate failed for ${{ needs.deploy-current-main-to-staging.outputs.sha }}"
+            issue_title="Nightly promotion-readiness gate failed for ${{ needs.resolve-target-sha.outputs.sha }}"
             issue_body="$(mktemp)"
             {
               echo "## Nightly promotion-readiness gate failed"
               echo
               echo "| Field | Value |"
               echo "| --- | --- |"
-              echo "| SHA | \`${{ needs.deploy-current-main-to-staging.outputs.sha }}\` |"
+              echo "| SHA | \`${{ needs.resolve-target-sha.outputs.sha }}\` |"
               echo "| Workflow run | $run_url |"
               echo "| Gate exit code | $status |"
               echo "| Failed step | Verify production promotion readiness |"

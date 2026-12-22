@@ -221,6 +221,7 @@ function assertNightlyStagingCandidateGate(
   );
   const persistJob = findWorkflowJob(workflow, 'persist-windows-staging-bootstrap-canary');
   assert.deepEqual(normalizeNeeds(persistJob.needs), [
+    'resolve-target-sha',
     'deploy-current-main-to-staging',
     'windows-staging-bootstrap-canary',
     'windows-staging-bootstrap-canary-retry',
@@ -269,7 +270,23 @@ function assertNightlyStagingCandidateGate(
   );
   assert.match(String(persistStep.run ?? ''), /persist-staging-windows-bootstrap-canary\.sh/);
   // main can move while the nightly runs: every later job must use the deployed commit.
-  const deployedSha = '${{ needs.deploy-current-main-to-staging.outputs.sha }}';
+  // GitHub drops a job output that contains a secret value the job can read (the SSH port
+  // secret "22" is in ~1 SHA in 7), so the SHA comes from a job that reads no secrets.
+  const deployedSha = '${{ needs.resolve-target-sha.outputs.sha }}';
+  const resolveJob = findWorkflowJob(workflow, 'resolve-target-sha');
+  assert.equal(resolveJob.outputs?.sha, '${{ steps.target.outputs.sha }}');
+  assert.doesNotMatch(JSON.stringify(resolveJob), /secrets\./);
+  assert.equal(job.needs, 'resolve-target-sha');
+  assert.equal(job.outputs?.sha, undefined);
+  assert.equal(findWorkflowStepByName(job, 'Checkout main').with?.ref, deployedSha);
+  for (const laterJobName of [
+    'persist-windows-staging-bootstrap-canary',
+    'verify-production-promotion-readiness',
+  ]) {
+    assert.ok(
+      normalizeNeeds(findWorkflowJob(workflow, laterJobName).needs).includes('resolve-target-sha')
+    );
+  }
   assert.equal(persistStep.env?.STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA, deployedSha);
   assert.equal(promotionReadyStep.env?.TARGET_SHA, deployedSha);
   for (const laterJob of [
@@ -352,7 +369,7 @@ describe('Deploy workflow contracts', () => {
       'nightly staging deploy dispatches child canary workflows with GITHUB_TOKEN'
     );
     assert.equal(workflow.permissions?.contents, 'read');
-    assert.ok(workflowText.includes('ref: main'));
+    assert.ok(workflowText.includes('repos/${GITHUB_REPOSITORY}/commits/main'));
     assert.ok(workflowText.includes('scripts/wait-for-release-candidate.mjs resolve-bundle'));
     assert.ok(workflowText.includes('--legacy-manifest-file release-manifest.env'));
     assert.ok(workflowText.includes('STAGING_RELEASE_ID='));
@@ -382,7 +399,7 @@ describe('Deploy workflow contracts', () => {
     );
     assert.equal(
       persistStep.env?.STAGING_WINDOWS_BOOTSTRAP_CANARY_APP_SHA,
-      '${{ needs.deploy-current-main-to-staging.outputs.sha }}'
+      '${{ needs.resolve-target-sha.outputs.sha }}'
     );
     assertOpenPathSubmoduleResetBeforeRecursiveCheckout(
       '.github/workflows/nightly-staging-candidate.yml',
