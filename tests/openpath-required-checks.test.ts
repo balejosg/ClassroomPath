@@ -1131,6 +1131,22 @@ describe('resolveOpenPathRequiredChecks', () => {
     ]);
   });
 
+  it('requires WEDU lab evidence for openpathd and DNS forwarder changes', () => {
+    for (const changedFile of [
+      'rust/crates/openpath-dns-forwarder/src/lib.rs',
+      'rust/crates/openpathd/src/main.rs',
+      'windows/lib/DNS.psm1',
+      'windows/lib/internal/AgentService.Build.ps1',
+      'windows/lib/internal/DNS.AgentService.ps1',
+    ]) {
+      const result = resolveOpenPathRequiredChecks({ changedFiles: [changedFile] as any });
+      assert.ok(
+        result.requiredChecks.includes(OPENPATH_WEDU_CAPTIVE_PORTAL_REQUIRED_CHECK),
+        changedFile
+      );
+    }
+  });
+
   it('keeps non-captive Windows and Firefox changes off the WEDU gate', () => {
     const result = resolveOpenPathRequiredChecks({
       changedFiles: ['windows/OpenPath.psm1', 'firefox-extension/src/lib/request-api.ts'],

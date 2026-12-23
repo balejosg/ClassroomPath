@@ -65,6 +65,11 @@ export const OPENPATH_HIGH_RISK_REQUIRED_CHECKS = [
   {
     check: OPENPATH_WEDU_CAPTIVE_PORTAL_REQUIRED_CHECK,
     patterns: [
+      /^rust\/crates\/openpath-dns-forwarder\//,
+      /^rust\/crates\/openpathd\//,
+      /^windows\/lib\/DNS\.psm1$/,
+      /^windows\/lib\/internal\/AgentService\.Build\.ps1$/,
+      /^windows\/lib\/internal\/DNS\.AgentService\.ps1$/,
       /^windows\/lib\/CaptivePortal\.psm1$/,
       /^windows\/scripts\/Recover-CaptivePortal\.ps1$/,
       /^windows\/lib\/internal\/NativeHost\.Actions\.ps1$/,
