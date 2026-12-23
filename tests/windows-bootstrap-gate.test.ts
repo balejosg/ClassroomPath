@@ -74,6 +74,9 @@ const REQUIRED_WINDOWS_BOOTSTRAP_RUNTIME_FILES = Object.freeze([
   'scripts/Start-SSEListener.ps1',
   'scripts/Test-DNSHealth.ps1',
   'scripts/Update-OpenPath.ps1',
+  'agent/prebuilt/openpathd.exe',
+  'agent/prebuilt/openpathd.prebuilt.json',
+  'native-host/prebuilt/OpenPath-NativeHost.exe',
 ]);
 
 function extractTrpcData<T>(envelope: TrpcEnvelope<T> | undefined): T | undefined {
