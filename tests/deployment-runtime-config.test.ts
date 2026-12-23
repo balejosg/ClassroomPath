@@ -316,6 +316,29 @@ void describe('Docker Compose Configuration', () => {
       'The rust prebuilt copy must follow COPY windows/ so the prebuilt is not overwritten'
     );
     assert.ok(
+      runtimeStage.indexOf('COPY windows/ ./windows/') <
+        runtimeStage.indexOf(
+          'COPY --from=rust-builder /src/windows/agent/prebuilt ./windows/agent/prebuilt'
+        ),
+      'Runtime image should stage the openpathd prebuilt after COPY windows/'
+    );
+    assert.ok(
+      content.includes(
+        'COPY windows/offline-installer/scripts/openpathd-source-hash.mjs ./windows/offline-installer/scripts/openpathd-source-hash.mjs'
+      ),
+      'rust-builder should copy the openpathd source hash script'
+    );
+    assert.match(
+      content,
+      /--target x86_64-pc-windows-msvc -p openpath-native-host -p openpathd;/,
+      'rust-builder should compile both Windows executables'
+    );
+    assert.match(
+      content,
+      /stage_prebuilt openpathd windows\/agent\/prebuilt openpathd openpathd-source-hash\.mjs/,
+      'rust-builder should stage openpathd with its prebuilt metadata'
+    );
+    assert.ok(
       content.includes('FROM --platform=$BUILDPLATFORM rust:1.100.1-bookworm AS rust-builder'),
       'Dockerfile.api should build the Rust Windows native host on the build platform'
     );
