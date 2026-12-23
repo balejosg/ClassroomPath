@@ -2536,3 +2536,33 @@ test('every ClassroomPath workflow job using windows-runner-reset.ps1 holds the 
     );
   }
 });
+
+test('windows runner reset removes the openpathd service and reports it as residue', () => {
+  const script = readFileSync(
+    new URL('../scripts/windows-runner-reset.ps1', import.meta.url),
+    'utf8'
+  );
+  const serviceStep = script.indexOf("Invoke-ResetStep 'openpathd-service'");
+  assert.ok(serviceStep >= 0);
+  assert.ok(serviceStep < script.indexOf("Invoke-ResetStep 'openpath-root'"));
+  assert.match(script, /Remove-ServiceTolerant -Name 'OpenPathAgentSvc'/);
+  assert.match(script, /Stop-Process -Name 'openpathd' -Force -ErrorAction SilentlyContinue/);
+  assert.match(script, /Get-Service -Name 'OpenPathAgentSvc' -ErrorAction SilentlyContinue/);
+  assert.match(script, /Get-Process -Name 'openpathd' -ErrorAction SilentlyContinue/);
+  assert.match(script, /Remove-ServiceTolerant -Name 'AcrylicDNSProxySvc'/);
+});
+
+test('windows canary workflows detect and report the openpathd service next to Acrylic', () => {
+  for (const workflow of [
+    'windows-production-bootstrap-canary.yml',
+    'production-client-update-canary.yml',
+    'windows-firefox-canary.yml',
+  ]) {
+    const text = readFileSync(new URL(`../.github/workflows/${workflow}`, import.meta.url), 'utf8');
+    const lookups = text.match(/Get-Service -Name 'AcrylicDNSProxySvc'[^\n]*/g) ?? [];
+    assert.ok(lookups.length > 0, workflow);
+    for (const lookup of lookups) {
+      assert.match(lookup, /'AcrylicDNSProxySvc', 'OpenPathAgentSvc'/, workflow);
+    }
+  }
+});

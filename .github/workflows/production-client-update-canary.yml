@@ -420,7 +420,7 @@ jobs:
         run: |
           # Setup Node.js and npm ci need public DNS, which a leftover OpenPath client blocks.
           $leftover = (Test-Path 'C:\OpenPath') -or
-            [bool](Get-Service -Name 'AcrylicDNSProxySvc' -ErrorAction SilentlyContinue) -or
+            [bool](Get-Service -Name 'AcrylicDNSProxySvc', 'OpenPathAgentSvc' -ErrorAction SilentlyContinue) -or
             (@(Get-ScheduledTask -TaskName 'OpenPath-*' -ErrorAction SilentlyContinue).Count -gt 0)
           if (-not $leftover) {
             Write-Host 'No leftover OpenPath client detected.'
@@ -688,7 +688,7 @@ jobs:
             currentVersion = [string]$updatedConfig.version
             lastAgentUpdateAt = [string]$updatedConfig.lastAgentUpdateAt
             scheduledTasks = @(Get-ScheduledTask -TaskName 'OpenPath-*' -ErrorAction SilentlyContinue | ForEach-Object { $_.TaskName })
-            services = @(Get-Service -Name 'AcrylicDNSProxySvc' -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name):$($_.Status)" })
+            services = @(Get-Service -Name 'AcrylicDNSProxySvc', 'OpenPathAgentSvc' -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name):$($_.Status)" })
           }
           $openPathStatusJson = ConvertTo-Json -Compress -Depth 6 -InputObject $openPathStatus
           "OPENPATH_STATUS_JSON=$openPathStatusJson" >> $env:GITHUB_ENV

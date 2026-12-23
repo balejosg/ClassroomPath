@@ -100,6 +100,13 @@ Invoke-ResetStep 'firewall-rules' {
     Remove-NetFirewallRule -ErrorAction SilentlyContinue
 }
 
+# openpathd.exe lives under the OpenPath root: delete the service before killing the
+# process, or the SCM restarts it and the root cannot be removed.
+Invoke-ResetStep 'openpathd-service' {
+  Remove-ServiceTolerant -Name 'OpenPathAgentSvc'
+  Stop-Process -Name 'openpathd' -Force -ErrorAction SilentlyContinue
+}
+
 Invoke-ResetStep 'acrylic-service' {
   Stop-Process -Name 'AcrylicService' -Force -ErrorAction SilentlyContinue
   Remove-ServiceTolerant -Name 'AcrylicDNSProxySvc'
@@ -190,6 +197,13 @@ if (Test-Path $OpenPathRoot) { $residue.Add("$OpenPathRoot still exists") | Out-
 $leftoverService = Get-Service -Name 'AcrylicDNSProxySvc' -ErrorAction SilentlyContinue
 if ($leftoverService -and $leftoverService.Status -ne 'Stopped') {
   $residue.Add("AcrylicDNSProxySvc still present (status $($leftoverService.Status))") | Out-Null
+}
+$leftoverAgentService = Get-Service -Name 'OpenPathAgentSvc' -ErrorAction SilentlyContinue
+if ($leftoverAgentService -and $leftoverAgentService.Status -ne 'Stopped') {
+  $residue.Add("OpenPathAgentSvc still present (status $($leftoverAgentService.Status))") | Out-Null
+}
+if (Get-Process -Name 'openpathd' -ErrorAction SilentlyContinue) {
+  $residue.Add('openpathd.exe still running') | Out-Null
 }
 if (@(Get-ScheduledTask -TaskName 'OpenPath-*' -ErrorAction SilentlyContinue).Count -gt 0) {
   $residue.Add('OpenPath-* scheduled tasks still registered') | Out-Null

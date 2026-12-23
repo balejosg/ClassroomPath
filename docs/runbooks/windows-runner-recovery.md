@@ -105,8 +105,8 @@ repository's Actions runner list before re-queuing blocked jobs. Use
 
 - The persistent Windows canary state reset is a single versioned script,
   `scripts/windows-runner-reset.ps1`, shared by the production bootstrap and client-update
-  canaries. Each sub-step is isolated (a hung Acrylic uninstaller is killed after a timeout,
-  `sc.exe delete` tolerates already-removed services, residual AppLocker policy is cleared with
+  canaries. Each sub-step is isolated (the `OpenPathAgentSvc` and `AcrylicDNSProxySvc` services
+  of either DNS engine are removed, `sc.exe delete` tolerates already-removed services, residual AppLocker policy is cleared with
   an empty policy when the OpenPath AppControl module is gone). Residue that cannot be removed
   emits `OPENPATH_RUNNER_RESET_INFRA_FAILURE` and `failure_class=infra`.
 - The production bootstrap canary reports `failure_class` (`infra` or `product`). In `deploy.yml`
