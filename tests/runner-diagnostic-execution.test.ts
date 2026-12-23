@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { resolve } from 'node:path';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { describe, test } from 'node:test';
 
 import {
@@ -7,6 +9,8 @@ import {
   buildRunnerDiagnosticPlan,
   buildWindowsAjaxCanaryGuestEnvironment,
   emitRunnerDiagnosticEnvironment,
+  selectWindowsOpenPathBinaryOverlays,
+  selectWindowsOpenPathOverlays,
   summarizeRunnerDiagnosticPlan,
   summarizeRunnerDiagnosticArtifact,
   uploadRunnerDiagnosticPlanFiles,
@@ -116,6 +120,62 @@ describe('runner diagnostic execution plan', () => {
 
     assert.deepEqual(validateRunnerDiagnosticPlan(plan), []);
     assert.match(summarizeRunnerDiagnosticPlan(plan).join('\n'), /firefox_mode=selenium/);
+  });
+
+  test('overlays the DNS engine files only for an OpenPath checkout that loads them', () => {
+    const engineSources = [
+      'windows/lib/internal/AgentService.Build.ps1',
+      'windows/lib/internal/DNS.AgentService.ps1',
+    ];
+    const overlaySources = (openpathRoot: string) =>
+      selectWindowsOpenPathOverlays(openpathRoot).map((upload) => upload.source);
+    const root = mkdtempSync(join(tmpdir(), 'openpath-overlays-'));
+    try {
+      // A checkout that cannot be read keeps every entry, so the existence check reports it.
+      for (const source of engineSources) {
+        assert.ok(overlaySources(root).includes(source));
+      }
+
+      mkdirSync(join(root, 'windows/lib'), { recursive: true });
+      writeFileSync(join(root, 'windows/lib/DNS.psm1'), '# Acrylic only\n');
+      for (const source of engineSources) {
+        assert.ok(!overlaySources(root).includes(source));
+      }
+      assert.ok(overlaySources(root).includes('windows/lib/internal/DNS.Acrylic.Config.ps1'));
+
+      writeFileSync(
+        join(root, 'windows/lib/DNS.psm1'),
+        ". (Join-Path $p 'DNS.AgentService.ps1')\n. (Join-Path $p 'AgentService.Build.ps1')\n"
+      );
+      // Required from here on, whether or not the files are in the checkout.
+      for (const source of engineSources) {
+        assert.ok(overlaySources(root).includes(source));
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('uploads a locally built openpathd pair and rejects half of one', () => {
+    const root = mkdtempSync(join(tmpdir(), 'openpath-prebuilt-'));
+    try {
+      assert.deepEqual(selectWindowsOpenPathBinaryOverlays(root), []);
+
+      mkdirSync(join(root, 'windows/agent/prebuilt'), { recursive: true });
+      writeFileSync(join(root, 'windows/agent/prebuilt/openpathd.exe'), 'MZ');
+      assert.throws(() => selectWindowsOpenPathBinaryOverlays(root), /openpathd\.prebuilt\.json/);
+
+      writeFileSync(join(root, 'windows/agent/prebuilt/openpathd.prebuilt.json'), '{}');
+      assert.deepEqual(
+        selectWindowsOpenPathBinaryOverlays(root).map((upload) => upload.destination),
+        [
+          'C:\\OpenPath\\agent\\prebuilt\\openpathd.exe',
+          'C:\\OpenPath\\agent\\prebuilt\\openpathd.prebuilt.json',
+        ]
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test('requires explicit confirmation for production Windows diagnostics', () => {

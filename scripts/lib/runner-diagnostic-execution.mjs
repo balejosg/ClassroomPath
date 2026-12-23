@@ -6,7 +6,7 @@
  * Env: GITHUB_TOKEN, SSH_HOST.
  */
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 
 import { PLACEHOLDER_HOSTS, readEnvLocalEntries } from './env-local.mjs';
 
@@ -84,6 +84,17 @@ export const WINDOWS_OPENPATH_OVERLAYS = [
     source: 'windows/lib/internal/DNS.Acrylic.Service.ps1',
     destination: `${OPENPATH_ROOT_ON_WINDOWS}\\lib\\internal\\DNS.Acrylic.Service.ps1`,
   },
+  // DNS engine files: `loadedBy` keeps them off checkouts that predate openpathd.
+  {
+    source: 'windows/lib/internal/DNS.AgentService.ps1',
+    destination: `${OPENPATH_ROOT_ON_WINDOWS}\\lib\\internal\\DNS.AgentService.ps1`,
+    loadedBy: 'windows/lib/DNS.psm1',
+  },
+  {
+    source: 'windows/lib/internal/AgentService.Build.ps1',
+    destination: `${OPENPATH_ROOT_ON_WINDOWS}\\lib\\internal\\AgentService.Build.ps1`,
+    loadedBy: 'windows/lib/DNS.psm1',
+  },
   {
     source: 'windows/lib/internal/DNS.Diagnostics.ps1',
     destination: `${OPENPATH_ROOT_ON_WINDOWS}\\lib\\internal\\DNS.Diagnostics.ps1`,
@@ -149,6 +160,40 @@ export const WINDOWS_OPENPATH_OVERLAYS = [
     destination: `${OPENPATH_ROOT_ON_WINDOWS}\\browser-extension\\firefox\\native\\NativeHost.Actions.ps1`,
   },
 ];
+
+const WINDOWS_AGENT_SERVICE_PREBUILTS = ['openpathd.exe', 'openpathd.prebuilt.json'];
+
+/**
+ * Overlays that apply to one OpenPath checkout. An entry with `loadedBy` is required once that
+ * loader names it; a loader that cannot be read keeps the entry so its absence is reported.
+ */
+export function selectWindowsOpenPathOverlays(openpathRoot) {
+  return WINDOWS_OPENPATH_OVERLAYS.filter(({ source, loadedBy }) => {
+    if (!loadedBy || !openpathRoot) return true;
+    const loaderPath = resolve(openpathRoot, loadedBy);
+    return !existsSync(loaderPath) || readFileSync(loaderPath, 'utf8').includes(basename(source));
+  });
+}
+
+/**
+ * The openpathd executable and its metadata when the checkout has a local build. The prebuilts are
+ * not in git, so without a build the guest keeps the pair its install brought.
+ */
+export function selectWindowsOpenPathBinaryOverlays(openpathRoot) {
+  if (!openpathRoot) return [];
+  const uploads = WINDOWS_AGENT_SERVICE_PREBUILTS.map((name) => ({
+    source: `windows/agent/prebuilt/${name}`,
+    destination: `${OPENPATH_ROOT_ON_WINDOWS}\\agent\\prebuilt\\${name}`,
+  }));
+  const missing = uploads.filter((upload) => !existsSync(resolve(openpathRoot, upload.source)));
+  if (missing.length === uploads.length) return [];
+  if (missing.length > 0) {
+    throw new Error(
+      `Incomplete local openpathd build, missing: ${missing.map((upload) => upload.source).join(', ')}`
+    );
+  }
+  return uploads;
+}
 
 export const WINDOWS_CANARY_SCRIPT_UPLOADS = [
   {
@@ -217,6 +262,7 @@ export function buildRunnerDiagnosticPlan(input) {
     canary: {},
     firefox: {},
     openpathOverlays: [],
+    openpathBinaryOverlays: /** @type {{ source: string, destination: string }[]} */ ([]),
     canaryScriptUploads: [],
     artifacts: {},
     environmentVariables: {},
@@ -231,7 +277,8 @@ export function buildRunnerDiagnosticPlan(input) {
     };
     plan.firefox = { mode: input.firefoxMode ?? 'selenium' };
     plan.openpathRoot = input.openpathRoot;
-    plan.openpathOverlays = WINDOWS_OPENPATH_OVERLAYS;
+    plan.openpathOverlays = selectWindowsOpenPathOverlays(input.openpathRoot);
+    plan.openpathBinaryOverlays = selectWindowsOpenPathBinaryOverlays(input.openpathRoot);
     plan.canaryScriptUploads = WINDOWS_CANARY_SCRIPT_UPLOADS;
     plan.canary = {
       command: 'scripts/windows-ajax-auto-allow-canary.mjs',

@@ -283,14 +283,14 @@ export const WINDOWS_AUTO_ALLOW_FAILURE_BOUNDARIES = Object.freeze({
     label: 'Explicit probe traffic',
     message: 'Explicitly whitelisted browser probes still did not reach the canary server.',
     recommendedNextAction:
-      'Inspect Windows DNS/firewall application, Acrylic state, Firefox DNS cache, and native protocol check output.',
+      'Inspect Windows DNS/firewall application, active DNS engine state (Acrylic or OpenPathAgentSvc), Firefox DNS cache, and native protocol check output.',
   },
   'external-allowlisted-navigation': {
     label: 'External allowlisted navigation',
     message:
       'Firefox could not navigate to an externally resolved allowlisted domain after explicit whitelist application.',
     recommendedNextAction:
-      'Inspect upstream DNS resolution, Acrylic forwarding, Windows firewall policy, and real Firefox navigation for non-sslip allowlisted domains.',
+      'Inspect upstream DNS resolution, active DNS engine forwarding (Acrylic or openpathd), Windows firewall policy, and real Firefox navigation for non-sslip allowlisted domains.',
   },
   'artifact-written': {
     label: 'Evidence artifact written',

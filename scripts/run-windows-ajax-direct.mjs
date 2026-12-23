@@ -1387,6 +1387,10 @@ async function main() {
       writeText: (sourcePath, destinationPath) =>
         writeGuestText(options, sourcePath, destinationPath),
     });
+    // Binaries need the chunked upload: the text overlays would corrupt them.
+    for (const upload of plan.openpathBinaryOverlays) {
+      writeGuestBinary(options, resolve(options.openpathRoot, upload.source), upload.destination);
+    }
     registerOpenPathRuntimeTasksAndNativeHost(options);
     refreshOpenPathIntegrity(options);
     runOpenPathUpdateAndSse(options);
