@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { RequestHandler } from 'express';
 import express from 'express';
-import type { Server } from 'node:http';
+import { createServer, request, type Server } from 'node:http';
 import { dirname, resolve } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { composeGatewayApp } from '../src/lib/gateway/compose-gateway.ts';
 import { registerGatewayProxyRoutes } from '../src/lib/gateway/proxy-routes.ts';
 
 let server: Server | undefined;
@@ -194,5 +195,213 @@ await describe('proxy-routes', { concurrency: false }, async () => {
     assert.equal(typeof source.registerGatewayProxyRoutes, 'function');
     assert.match(moduleText, /rewriteOpenPathProxyUrl/);
     assert.ok(!moduleText.includes('switch (requestPath)'));
+  });
+});
+
+const TOKEN_REJECTION = {
+  success: false,
+  code: 'MACHINE_TOKEN_REJECTED',
+  error: 'Invalid machine token',
+};
+
+await describe('machine routes through the composed gateway', { concurrency: false }, async () => {
+  const upstreamRequests: string[] = [];
+  let rotationHits = 0;
+  let upstream: Server | undefined;
+  let gateway: Server | undefined;
+  let gatewayPort = 0;
+
+  async function listen(candidate: Server): Promise<number> {
+    await new Promise<void>((resolveListen) => candidate.listen(0, '127.0.0.1', resolveListen));
+    const address = candidate.address();
+    assert.ok(address && typeof address === 'object', 'server should expose a bound address');
+    return address.port;
+  }
+
+  // node:http sends the path verbatim; fetch would normalize dot segments first.
+  async function send(method: string, path: string): Promise<number> {
+    return new Promise((resolveStatus, reject) => {
+      const outgoing = request(
+        { host: '127.0.0.1', port: gatewayPort, method, path },
+        (response) => {
+          response.resume();
+          response.on('end', () => resolveStatus(response.statusCode ?? 0));
+        }
+      );
+      outgoing.on('error', reject);
+      outgoing.end();
+    });
+  }
+
+  before(async () => {
+    // Same routing defaults as the upstream API: case-insensitive, non-strict.
+    const upstreamApp = express();
+    upstreamApp.use((req, _res, next) => {
+      upstreamRequests.push(`${req.method} ${req.originalUrl}`);
+      next();
+    });
+    // The upstream answer for a machine token it refuses.
+    upstreamApp.get('/w/refused/whitelist.txt', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-OpenPath-Token-Status', 'rejected');
+      res.status(403).json(TOKEN_REJECTION);
+    });
+    upstreamApp.post('/api/machines/:hostname/rotate-download-token', (_req, res) => {
+      rotationHits += 1;
+      res.json({ rotated: true });
+    });
+    upstreamApp.use((_req, res) => {
+      res.json({ upstream: true });
+    });
+    upstream = createServer(upstreamApp);
+    const upstreamPort = await listen(upstream);
+
+    const unused: RequestHandler = (_req, res) => {
+      res.status(204).end();
+    };
+    gateway = createServer(
+      composeGatewayApp({
+        app: express(),
+        corsOrigins: ['http://127.0.0.1:4173'],
+        publicOrigin: 'http://127.0.0.1:4173',
+        rateLimitMiddleware: null,
+        openPathApiTarget: `http://127.0.0.1:${String(upstreamPort)}`,
+        getGatewayReadiness: async () => ({
+          ready: true,
+          upstreamAvailable: true,
+          databaseConnected: true,
+          databaseSchemaReady: true,
+          missingTables: [],
+          offlineInstallerReady: true,
+          offlineInstallerCode: 'OK',
+        }),
+        jsonBodyLimit: '1kb',
+        trpcMiddleware: unused,
+        stripeWebhookHandler: unused,
+        notificationApproveDomainRequestHandler: unused,
+        clientCanaryManualBillingApprovalHandler: unused,
+        clientCanaryGroupDiagnosticsHandler: unused,
+        clientCanaryFleetHealthHandler: unused,
+        serveSpa: false,
+        reactSpaPath: '/nonexistent-spa',
+      })
+    );
+    gatewayPort = await listen(gateway);
+  });
+
+  after(async () => {
+    for (const candidate of [gateway, upstream]) {
+      candidate?.closeAllConnections();
+      await new Promise<void>((resolveClose) => {
+        if (!candidate) {
+          resolveClose();
+          return;
+        }
+        candidate.close(() => resolveClose());
+      });
+    }
+  });
+
+  // Agents act on a rejection only when both the status and the header arrive.
+  test('passes a machine token rejection through untouched', async () => {
+    for (const method of ['GET', 'HEAD']) {
+      const response = await fetch(
+        `http://127.0.0.1:${String(gatewayPort)}/w/refused/whitelist.txt`,
+        { method }
+      );
+
+      assert.equal(response.status, 403, method);
+      assert.equal(response.headers.get('x-openpath-token-status'), 'rejected', method);
+      assert.equal(response.headers.get('cache-control'), 'no-store', method);
+      assert.equal(
+        await response.text(),
+        method === 'HEAD' ? '' : JSON.stringify(TOKEN_REJECTION),
+        method
+      );
+    }
+  });
+
+  test('forwards exactly the machine routes that agents use', async () => {
+    const agentRequests = [
+      ['POST', '/api/machines/register'],
+      ['GET', '/api/machines/client-config'],
+      ['GET', '/api/machines/events'],
+      ['POST', '/api/machines/decommission/ack'],
+      ['POST', '/api/machines/app-requests'],
+      ['GET', '/api/machines/app-requests/appreq_123'],
+    ] as const;
+
+    for (const [method, path] of agentRequests) {
+      upstreamRequests.length = 0;
+      assert.equal(await send(method, path), 200, `${method} ${path}`);
+      assert.deepEqual(upstreamRequests, [`${method} ${path}`]);
+    }
+  });
+
+  test('never forwards any other machine route', async () => {
+    const rotate = 'rotate-download-token';
+    const blockedRequests = [
+      ['POST', `/api/machines/pc-01/${rotate}`],
+      ['POST', '/API/Machines/pc-01/Rotate-Download-Token'],
+      ['POST', `/api/machines/pc-01/${rotate}/`],
+      ['POST', `/api/machines/pc-01/${rotate}?source=agent`],
+      ['POST', `/api/machines/events/${rotate}`],
+      ['POST', `/API/MACHINES/EVENTS/${rotate}`],
+      ['POST', `/api/machines/app-requests/${rotate}`],
+      ['POST', `/api/machines/register/${rotate}`],
+      ['POST', `/api/machines/client-config/${rotate}`],
+      ['POST', `/api/machines/decommission/${rotate}`],
+      ['POST', `/api/machines/pc-01%2F${rotate}`],
+      ['GET', '/api/machines'],
+      ['GET', '/api/machines/'],
+      ['GET', '/api/machines/events/pc-01'],
+      ['DELETE', '/api/machines/pc-01'],
+    ] as const;
+
+    for (const [method, path] of blockedRequests) {
+      upstreamRequests.length = 0;
+      assert.equal(await send(method, path), 403, `${method} ${path}`);
+      assert.deepEqual(upstreamRequests, [], `${method} ${path}`);
+    }
+  });
+
+  test('does not forward an agent route requested with another method', async () => {
+    const wrongMethods = [
+      ['GET', '/api/machines/register'],
+      ['POST', '/api/machines/client-config'],
+      ['POST', '/api/machines/events'],
+      ['GET', '/api/machines/decommission/ack'],
+      ['POST', '/api/machines/app-requests/appreq_123'],
+      ['DELETE', '/api/machines/app-requests/appreq_123'],
+    ] as const;
+
+    for (const [method, path] of wrongMethods) {
+      upstreamRequests.length = 0;
+      assert.equal(await send(method, path), 403, `${method} ${path}`);
+      assert.deepEqual(upstreamRequests, [], `${method} ${path}`);
+    }
+  });
+
+  test('cannot reach the rotation route through another proxied prefix', async () => {
+    const target = 'machines/pc-01/rotate-download-token';
+    const detours = [
+      `/w/../api/${target}`,
+      `/w/%2e%2e/api/${target}`,
+      `/api/enroll/../${target}`,
+      `/api/requests/status/../../${target}`,
+      `/api/agent/windows/../../${target}`,
+      `/api/agent/windows/file?path=../../../${target}`,
+      `/api/agent/windows/bootstrap/file?path=../../../../${target}`,
+      `/api/extensions/chromium/../../${target}`,
+      `/trpc/healthReports.submit/../../api/${target}`,
+      `http://openpath.test/api/${target}`,
+    ];
+
+    rotationHits = 0;
+    for (const path of detours) {
+      await send('POST', path);
+    }
+
+    assert.equal(rotationHits, 0);
   });
 });

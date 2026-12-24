@@ -24,8 +24,12 @@ void describe('openpath-proxy-policy', () => {
         '/cp/api/requests/status',
         '/api/agent/windows',
         '/api/agent/linux',
+        '/api/machines/register',
+        '/api/machines/client-config',
         '/api/machines/events',
-        '/api/machines',
+        '/api/machines/decommission/ack',
+        '/api/machines/app-requests',
+        '/api/machines/app-requests/:id',
         '/w',
         '/trpc/healthReports.submit',
       ]
@@ -135,7 +139,7 @@ void describe('openpath-proxy-policy', () => {
     assert.strictEqual(findBlockedOpenPathPassthroughPath('/api/machines/register'), null);
     assert.strictEqual(
       findBlockedOpenPathPassthroughPath('/api/machines/pc-01/rotate-download-token'),
-      null
+      '/api/machines/pc-01/rotate-download-token'
     );
     assert.strictEqual(findBlockedOpenPathPassthroughPath('/api/machines/app-requests'), null);
     assert.strictEqual(
@@ -144,6 +148,40 @@ void describe('openpath-proxy-policy', () => {
     );
     assert.strictEqual(findBlockedOpenPathPassthroughPath('/w/token-123/whitelist.txt'), null);
     assert.strictEqual(findBlockedOpenPathPassthroughPath('/api/users?page=1'), '/api/users');
+  });
+
+  test('exposes only the agent machine routes, however the path is written', () => {
+    for (const path of [
+      '/api/machines/register',
+      '/API/Machines/Register/',
+      '/api/machines/client-config?x=1',
+      '/api/machines/events',
+      '/api/machines/decommission/ack',
+    ]) {
+      assert.strictEqual(findBlockedOpenPathPassthroughPath(path), null, path);
+    }
+
+    for (const path of [
+      '/API/Machines/pc-01/Rotate-Download-Token',
+      '/api/machines/events/rotate-download-token',
+      '/api/machines/app-requests/rotate-download-token/',
+      '/api/machines/app-requests/appreq_123/rotate-download-token',
+      '/api/machines',
+    ]) {
+      assert.strictEqual(findBlockedOpenPathPassthroughPath(path, 'POST'), path, path);
+    }
+  });
+
+  test('keeps the event stream free of proxy timeouts', () => {
+    const events = OPENPATH_PROXY_MANIFEST.proxyRoutes.find(
+      (route) => route.path === '/api/machines/events'
+    );
+    assert.deepStrictEqual(events, {
+      method: 'get',
+      path: '/api/machines/events',
+      proxyTimeout: 0,
+      timeout: 0,
+    });
   });
 
   test('blocks exact matches', () => {

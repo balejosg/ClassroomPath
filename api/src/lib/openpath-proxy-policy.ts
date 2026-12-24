@@ -1,5 +1,5 @@
 export interface OpenPathProxyRoutePolicy {
-  method: 'get' | 'use';
+  method: 'get' | 'post' | 'use';
   path: string;
   proxyTimeout?: number;
   timeout?: number;
@@ -72,15 +72,33 @@ export const OPENPATH_PROXY_MANIFEST = {
       method: 'use',
       path: '/api/agent/linux',
     },
+    // Closed list: only what the endpoint agents call. A machine token is readable
+    // on the endpoint, so no other /api/machines route may be reachable from outside.
     {
-      method: 'use',
+      method: 'post',
+      path: '/api/machines/register',
+    },
+    {
+      method: 'get',
+      path: '/api/machines/client-config',
+    },
+    {
+      method: 'get',
       path: '/api/machines/events',
       proxyTimeout: 0,
       timeout: 0,
     },
     {
-      method: 'use',
-      path: '/api/machines',
+      method: 'post',
+      path: '/api/machines/decommission/ack',
+    },
+    {
+      method: 'post',
+      path: '/api/machines/app-requests',
+    },
+    {
+      method: 'get',
+      path: '/api/machines/app-requests/:id',
     },
     {
       method: 'use',
@@ -141,6 +159,34 @@ function normalizeRequestPath(reqUrl: string): string {
   return reqUrl.split('?')[0] || '/';
 }
 
+// Mirrors how Express dispatches the manifest: case-insensitive, `use` routes by
+// prefix, `get`/`post` routes exactly (one optional trailing slash).
+function matchesProxyRoute(
+  requestPath: string,
+  route: OpenPathProxyRoutePolicy,
+  method: string | undefined
+): boolean {
+  const routePath = route.path.toLowerCase();
+  if (route.method === 'use') {
+    return matchesPathPrefix(requestPath, routePath);
+  }
+
+  // Express answers HEAD with the `get` route.
+  const routeMethod = method?.toLowerCase().replace(/^head$/, 'get');
+  if (routeMethod && routeMethod !== route.method) {
+    return false;
+  }
+
+  const requested = requestPath.replace(/\/$/, '').split('/');
+  const expected = routePath.split('/');
+  return (
+    requested.length === expected.length &&
+    expected.every((segment, index) =>
+      segment.startsWith(':') ? requested[index] !== '' : segment === requested[index]
+    )
+  );
+}
+
 export function rewriteOpenPathProxyUrl(reqUrl: string): string {
   const requestPath = normalizeRequestPath(reqUrl);
 
@@ -169,18 +215,19 @@ function isAllowedProcedure(proc: string): boolean {
   );
 }
 
-export function findBlockedOpenPathPassthroughPath(reqUrl: string): string | null {
+export function findBlockedOpenPathPassthroughPath(reqUrl: string, method?: string): string | null {
   const requestPath = normalizeRequestPath(reqUrl);
+  const comparablePath = requestPath.toLowerCase();
 
   const isKnownProxyRoute = OPENPATH_PROXY_MANIFEST.proxyRoutes.some((route) =>
-    matchesPathPrefix(requestPath, route.path)
+    matchesProxyRoute(comparablePath, route, method)
   );
   if (isKnownProxyRoute) {
     return null;
   }
 
   const blocked = OPENPATH_PROXY_MANIFEST.blockedPassthroughPrefixes.find((prefix) =>
-    matchesPathPrefix(requestPath, prefix)
+    matchesPathPrefix(comparablePath, prefix)
   );
   return blocked ? requestPath : null;
 }

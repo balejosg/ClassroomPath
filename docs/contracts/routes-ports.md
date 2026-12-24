@@ -2,7 +2,7 @@
 
 > Status: maintained
 > Applies to: ClassroomPath gateway, OpenPath upstream, and public host routing
-> Last verified: 2026-08-28
+> Last verified: 2026-12-24
 > Source of truth: `docs/contracts/routes-ports.md`
 
 Source files:
@@ -64,7 +64,12 @@ policy/API entrypoints.
 - `/api/requests/submit`
 - `/api/agent/windows/*`
 - `/api/agent/linux/*`
-- `/api/machines/*`
+- `POST /api/machines/register`
+- `GET /api/machines/client-config`
+- `GET /api/machines/events`
+- `POST /api/machines/decommission/ack`
+- `POST /api/machines/app-requests`
+- `GET /api/machines/app-requests/:id`
 - `/w/*`
 - `/trpc/healthReports.submit`
 
@@ -74,6 +79,9 @@ policy/API entrypoints.
 - `/export` -> `404`
 - raw `/trpc/*` is blocked except `healthReports.submit`
 - unknown raw `/api/*` passthroughs are rejected by gateway policy
+- every other `/api/machines` path or method -> `403`, never forwarded. The machine token is
+  readable on the endpoint, so this list is closed: it holds only what the Windows and Linux
+  agents call. A new agent route must be added here and to the proxy manifest
 - `/cp/api/windows-offline-installer/download` -> `404`; the retired ClassroomPath binary route is not a compatibility alias
 
 ## SSE

@@ -46,17 +46,17 @@ export function registerGatewayProxyRoutes(app: Express, options: GatewayProxyRo
       ...('timeout' in route ? { timeout: route.timeout } : {}),
     });
 
-    if (route.method === 'get') {
-      app.get(route.path, handler);
+    if (route.method === 'use') {
+      app.use(route.path, handler);
       continue;
     }
 
-    app.use(route.path, handler);
+    app[route.method](route.path, handler);
   }
 
   app.use((req, res, next) => {
     if (!req.url.startsWith('/trpc')) {
-      const blockedPath = findBlockedOpenPathPassthroughPath(req.url);
+      const blockedPath = findBlockedOpenPathPassthroughPath(req.url, req.method);
       if (blockedPath) {
         res.status(403).json(
           createGatewayErrorBody('FORBIDDEN', 'Direct upstream passthrough disabled', {
