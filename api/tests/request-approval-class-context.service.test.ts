@@ -4,6 +4,7 @@ import { inArray } from 'drizzle-orm';
 
 import { classrooms, machines, openpathDb, whitelistGroups } from '../src/db/openpath.js';
 import {
+  resolveClassroomClassContext,
   resolveRequestClassContext,
   resolveRequestClassContextsByHostname,
   resolveScheduleEndAt,
@@ -108,6 +109,28 @@ describe('request-approval-class-context.service (1:1 named)', () => {
         resolveScheduleEndAt({ recurrence: 'weekly', endTime: pastEnd } as ScheduleArg, now),
         null
       );
+    });
+  });
+
+  describe('resolveClassroomClassContext', () => {
+    it('gives the same class by classroom as by the hostname of one of its machines', async () => {
+      const { classroomId, hostname } = await seedMachine({
+        suffix: 'byroom',
+        activeGroupId: `rcc_group_${RUN_ID}_byroom`,
+      });
+
+      const byClassroom = await resolveClassroomClassContext(classroomId);
+      assert.equal(byClassroom?.source, 'manual');
+      assert.deepEqual(
+        byClassroom,
+        await resolveRequestClassContext({ machineHostname: hostname })
+      );
+    });
+
+    it('returns null without a current group or without a classroom', async () => {
+      const { classroomId } = await seedMachine({ suffix: 'byroom-empty', activeGroupId: null });
+      assert.equal(await resolveClassroomClassContext(classroomId), null);
+      assert.equal(await resolveClassroomClassContext(`rcc_missing_${RUN_ID}`), null);
     });
   });
 

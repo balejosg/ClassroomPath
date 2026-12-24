@@ -22,3 +22,9 @@ export {
   type TemporaryApprovalBounds,
   type TemporaryGroupSource,
 } from '@openpath/domain-db/temporary-approval';
+export {
+  resolveVmInternetAllowance,
+  resolveVmInternetState,
+  summarizeVmInternetPostures,
+  type VmInternetAllowDuration,
+} from '@openpath/domain-db/classroom-vm-internet';

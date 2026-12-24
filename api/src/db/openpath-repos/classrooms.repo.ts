@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 
+import { logger } from '../../lib/logger.js';
 import { classrooms, machines, openpathDb } from '../openpath.js';
 import { notifyOpenPathClassroomChanged, notifyOpenPathMachinesRefresh } from './publish.js';
 
@@ -296,6 +297,25 @@ export async function getClassroomsByIds(classroomIds: readonly string[]): Promi
 
 export async function getMachinesByClassroomId(classroomId: string): Promise<MachineRow[]> {
   return openpathDb.select().from(machines).where(eq(machines.classroomId, classroomId));
+}
+
+// Best-effort wake-up of every machine in a classroom, for settings that change
+// the agent client-config without changing the group. Call it after the write
+// has committed: a failure here must not turn a saved change into an error,
+// because agents also pick the change up on their next poll.
+export async function notifyClassroomMachinesRefresh(classroomId: string): Promise<void> {
+  try {
+    const rows = await getMachinesByClassroomId(classroomId);
+    const hostnames = rows
+      .map((machine) => machine.hostname)
+      .filter((hostname) => hostname.trim().length > 0);
+    await notifyOpenPathMachinesRefresh(hostnames);
+  } catch (err) {
+    logger.warn('Failed to notify classroom machines after a settings change', {
+      classroomId,
+      message: err instanceof Error ? err.message : String(err),
+    });
+  }
 }
 
 export async function getMachinesByHostnames(hostnames: readonly string[]): Promise<MachineRow[]> {

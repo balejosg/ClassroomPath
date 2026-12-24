@@ -99,6 +99,12 @@ export const classrooms = pgTable('classrooms', {
     .array()
     .default(sql`'{}'::text[]`)
     .notNull(),
+  // Internet and USB of virtual machines. Written only by
+  // openpath-repos/classroom-vm-internet.repo.ts.
+  vmInternetBlocked: boolean('vm_internet_blocked').default(true).notNull(),
+  vmInternetAllowedUntil: timestamp('vm_internet_allowed_until', { withTimezone: true }),
+  vmInternetBoundGroupId: varchar('vm_internet_bound_group_id', { length: 50 }),
+  vmInternetBoundGroupSource: varchar('vm_internet_bound_group_source', { length: 16 }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
 });

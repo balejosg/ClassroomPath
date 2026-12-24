@@ -9,3 +9,10 @@ void test('domain-db adapter exposes the canonical machine-exemption primitives'
   assert.equal(typeof domainDb.getMachineExemptionById, 'function');
   assert.equal(typeof domainDb.upsertMachineExemption, 'function');
 });
+
+void test('domain-db adapter exposes the canonical virtual machine Internet primitives', () => {
+  assert.equal(typeof domainDb.clearClassroomVmInternetAllowance, 'function');
+  assert.equal(typeof domainDb.getClassroomVmInternet, 'function');
+  assert.equal(typeof domainDb.setClassroomVmInternetAllowance, 'function');
+  assert.equal(typeof domainDb.setClassroomVmInternetDefault, 'function');
+});

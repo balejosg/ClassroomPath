@@ -34,6 +34,12 @@ import {
   requestClassroomMachinesDecommissionForTenant,
   requestMachineDecommissionForTenant,
 } from '../../services/classrooms/classroom-machine-removal.service.js';
+import {
+  allowVmInternetForTenant,
+  blockVmInternetForTenant,
+  getVmInternetForTenant,
+  setVmInternetDefaultForTenant,
+} from '../../services/classrooms/classroom-vm-internet.service.js';
 import { assertOrgClassroomAccess } from '../../lib/tenant-access.js';
 import {
   ClassroomAppError,
@@ -97,6 +103,19 @@ const RejectAppRequestSchema = z.object({
 
 const RemoveApprovedAppSchema = z.object({
   approvedAppId: z.string().min(1),
+});
+
+// Same names and input as OpenPath's procedures, so the shared SPA works unchanged.
+const VmInternetSchema = z.object({
+  classroomId: z.string().min(1),
+});
+
+const AllowVmInternetSchema = VmInternetSchema.extend({
+  duration: z.enum(['class', '1h', '2h', 'end_of_day']),
+});
+
+const SetVmInternetDefaultSchema = VmInternetSchema.extend({
+  blocked: z.boolean(),
 });
 
 function throwClassroomAppError(error: unknown): never {
@@ -362,6 +381,28 @@ export const classroomsRouter = router({
       } catch (error: unknown) {
         throwClassroomAppError(error);
       }
+    }),
+
+  getVmInternet: teacherOrAdminProcedure.input(VmInternetSchema).query(async ({ ctx, input }) => {
+    return getVmInternetForTenant({ organizationId: ctx.organizationId, ...input });
+  }),
+
+  allowVmInternet: teacherOrAdminProcedure
+    .input(AllowVmInternetSchema)
+    .mutation(async ({ ctx, input }) => {
+      return allowVmInternetForTenant({ organizationId: ctx.organizationId, ...input });
+    }),
+
+  blockVmInternet: teacherOrAdminProcedure
+    .input(VmInternetSchema)
+    .mutation(async ({ ctx, input }) => {
+      return blockVmInternetForTenant({ organizationId: ctx.organizationId, ...input });
+    }),
+
+  setVmInternetDefault: tenantAdminProcedure
+    .input(SetVmInternetDefaultSchema)
+    .mutation(async ({ ctx, input }) => {
+      return setVmInternetDefaultForTenant({ organizationId: ctx.organizationId, ...input });
     }),
 
   create: teacherOrAdminProcedure.input(CreateClassroomSchema).mutation(async ({ ctx, input }) => {

@@ -12,10 +12,8 @@ import {
   type ClassroomAppRequestStatus,
   type DbExecutor,
 } from '../../openpath/domain-db.js';
-import { logger } from '../../lib/logger.js';
 import { openpathDb } from '../openpath.js';
-import { getMachinesByClassroomId } from './classrooms.repo.js';
-import { notifyOpenPathMachinesRefresh } from './publish.js';
+import { notifyClassroomMachinesRefresh } from './classrooms.repo.js';
 
 // Owning module for classroom_app_requests and classroom_approved_apps writes.
 // Persistence is delegated to @openpath/domain-db/classroom-apps through the
@@ -68,24 +66,6 @@ function toAppRequestDto(row: AppRequestRow): ClassroomAppRequest {
   };
 }
 
-// Best-effort wake-up after the write has committed: a failure here must not
-// turn a saved approval or removal into an error, because agents also pick the
-// change up on their next poll.
-async function notifyClassroomMachines(classroomId: string): Promise<void> {
-  try {
-    const machines = await getMachinesByClassroomId(classroomId);
-    const hostnames = machines
-      .map((machine) => machine.hostname)
-      .filter((hostname) => hostname.trim().length > 0);
-    await notifyOpenPathMachinesRefresh(hostnames);
-  } catch (err) {
-    logger.warn('Failed to notify classroom machines after an app list change', {
-      classroomId,
-      message: err instanceof Error ? err.message : String(err),
-    });
-  }
-}
-
 export async function listApprovedAppsForClassroom(
   classroomId: string
 ): Promise<ClassroomApprovedApp[]> {
@@ -114,7 +94,7 @@ export async function approveAppRequestAndNotify(
   approvedBy: string
 ): Promise<{ classroomId: string; approvedAppId: string }> {
   const approved = await approveClassroomAppRequest(domainDbExecutor, { requestId, approvedBy });
-  await notifyClassroomMachines(approved.classroomId);
+  await notifyClassroomMachinesRefresh(approved.classroomId);
   return approved;
 }
 
@@ -130,6 +110,6 @@ export async function removeApprovedAppAndNotify(
   approvedAppId: string
 ): Promise<{ classroomId: string }> {
   const removed = await removeClassroomApprovedApp(domainDbExecutor, { approvedAppId });
-  await notifyClassroomMachines(removed.classroomId);
+  await notifyClassroomMachinesRefresh(removed.classroomId);
   return removed;
 }

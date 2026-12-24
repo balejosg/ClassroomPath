@@ -10,5 +10,6 @@ export {
 export type {
   ClassroomAppRequest,
   ClassroomApprovedApp,
+  ClassroomVmInternetStatus,
   MachineDecommissionStatus,
 } from '@openpath/shared';

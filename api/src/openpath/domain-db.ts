@@ -41,3 +41,11 @@ export {
   type SubmitClassroomAppRequestInput,
   type SubmitClassroomAppRequestResult,
 } from '@openpath/domain-db/classroom-apps';
+export {
+  clearClassroomVmInternetAllowance,
+  getClassroomVmInternet,
+  setClassroomVmInternetAllowance,
+  setClassroomVmInternetDefault,
+  type ClassroomVmInternetRow,
+  type VmInternetAllowance,
+} from '@openpath/domain-db/classroom-vm-internet';

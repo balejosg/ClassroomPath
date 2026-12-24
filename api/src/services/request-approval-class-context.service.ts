@@ -59,6 +59,33 @@ function buildContext(
   };
 }
 
+async function resolveClassContextsByClassroomId(
+  classroomIds: readonly string[],
+  now: Date
+): Promise<Map<string, RequestApprovalClassContext>> {
+  const contexts = new Map<string, RequestApprovalClassContext>();
+  const classrooms = await getClassroomsByIds([...new Set(classroomIds)]);
+  await Promise.all(
+    classrooms.map(async (classroom) => {
+      const schedule = await getCurrentScheduleForClassroom({
+        classroomId: classroom.id,
+        date: now,
+      });
+      const context = buildContext(classroom, schedule, now);
+      if (context) contexts.set(classroom.id, context);
+    })
+  );
+  return contexts;
+}
+
+export async function resolveClassroomClassContext(
+  classroomId: string,
+  now: Date = new Date()
+): Promise<RequestApprovalClassContext | null> {
+  const contexts = await resolveClassContextsByClassroomId([classroomId], now);
+  return contexts.get(classroomId) ?? null;
+}
+
 export async function resolveRequestClassContextsByHostname(
   hostnames: readonly (string | null | undefined)[],
   now: Date = new Date()
@@ -71,32 +98,15 @@ export async function resolveRequestClassContextsByHostname(
     return contexts;
   }
 
-  const classroomIds = [
-    ...new Set(
-      machines
-        .map((machine) => machine.classroomId)
-        .filter((classroomId): classroomId is string => classroomId !== null)
-    ),
-  ];
-  if (classroomIds.length === 0) return contexts;
-
-  const classrooms = await getClassroomsByIds(classroomIds);
-  const classroomsById = new Map(classrooms.map((classroom) => [classroom.id, classroom]));
-  const schedulesByClassroomId = new Map<string, ScheduleRow | undefined>();
-  await Promise.all(
-    classroomIds.map(async (classroomId) => {
-      schedulesByClassroomId.set(
-        classroomId,
-        await getCurrentScheduleForClassroom({ classroomId, date: now })
-      );
-    })
+  const contextsByClassroomId = await resolveClassContextsByClassroomId(
+    machines
+      .map((machine) => machine.classroomId)
+      .filter((classroomId): classroomId is string => classroomId !== null),
+    now
   );
-
   for (const machine of machines) {
     if (!machine.classroomId) continue;
-    const classroom = classroomsById.get(machine.classroomId);
-    if (!classroom) continue;
-    const context = buildContext(classroom, schedulesByClassroomId.get(machine.classroomId), now);
+    const context = contextsByClassroomId.get(machine.classroomId);
     if (context) {
       contexts.set(machine.hostname.trim().toLowerCase(), context);
     }
