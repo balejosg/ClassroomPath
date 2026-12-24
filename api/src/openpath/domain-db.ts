@@ -1,4 +1,5 @@
 export type { DbExecutor } from '@openpath/domain-db/executor';
+export { removeMachines } from '@openpath/domain-db/removed-machine-tokens';
 export {
   deleteMachineExemption,
   getActiveMachineExemptionsByClassroom,

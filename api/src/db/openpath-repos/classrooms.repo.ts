@@ -4,6 +4,7 @@ import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { logger } from '../../lib/logger.js';
 import { classrooms, machines, openpathDb } from '../openpath.js';
 import { notifyOpenPathClassroomChanged, notifyOpenPathMachinesRefresh } from './publish.js';
+import { removeMachines } from '../../openpath/domain-db.js';
 
 // Owning module for classrooms/machines writes. Mixed flavors, all preserving
 // the pre-refactor pairings exactly (plan F5/F13):
@@ -158,9 +159,10 @@ export async function deleteMachineFromClassroom(
   machineId: string,
   classroomId: string
 ): Promise<void> {
-  await openpathDb
-    .delete(machines)
-    .where(and(eq(machines.id, machineId), eq(machines.classroomId, classroomId)));
+  await removeMachines(
+    openpathDb,
+    and(eq(machines.id, machineId), eq(machines.classroomId, classroomId))
+  );
   await notifyOpenPathClassroomChanged(classroomId);
 }
 
@@ -200,10 +202,7 @@ export async function requestClassroomMachinesDecommission(
 
 /** Removes every machine row of the classroom without uninstalling the agent. */
 export async function forgetClassroomMachines(classroomId: string): Promise<{ removed: number }> {
-  const removed = await openpathDb
-    .delete(machines)
-    .where(eq(machines.classroomId, classroomId))
-    .returning({ hostname: machines.hostname });
+  const removed = await removeMachines(openpathDb, eq(machines.classroomId, classroomId));
 
   // Mirrors deleteMachineFromClassroom: the classroom event is unconditional.
   await notifyOpenPathClassroomChanged(classroomId);
