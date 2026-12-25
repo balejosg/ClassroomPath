@@ -202,6 +202,10 @@ export const CROSS_TENANT_CASES: Record<string, CrossTenantCase> = {
 
   // ---- schedules ----
   'schedules.getMine': scoped(() => undefined, 'per-teacher list; returns caller schedules only'),
+  'schedules.listMine': scoped(
+    () => undefined,
+    'weekly and one-off lists limited to the caller and to classrooms of the caller org'
+  ),
   'schedules.getByClassroom': reject('NOT_FOUND', (a) => ({ classroomId: a.classroomId })),
   'schedules.create': reject('NOT_FOUND', (a) => ({
     classroomId: a.classroomId,
