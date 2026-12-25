@@ -14,6 +14,7 @@ import {
 import {
   getClassroomSchedulesForTenant,
   getTeacherSchedulesForTenant,
+  listTeacherSchedulesForTenant,
 } from '../../services/schedules/schedule-read.service.js';
 
 const CreateScheduleSchema = z.object({
@@ -61,6 +62,10 @@ export const schedulesRouter = router({
 
   getMine: teacherOrAdminProcedure.query(async ({ ctx }) => {
     return getTeacherSchedulesForTenant({ ctx });
+  }),
+
+  listMine: teacherOrAdminProcedure.query(async ({ ctx }) => {
+    return listTeacherSchedulesForTenant({ ctx });
   }),
 
   create: teacherOrAdminProcedure.input(CreateScheduleSchema).mutation(async ({ ctx, input }) => {

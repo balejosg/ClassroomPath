@@ -74,11 +74,27 @@ export async function createOperationalClassroomExemptionForTenant(params: {
   ctx: ClassroomWriteContext;
   input: CreateOperationalClassroomExemptionInput;
 }) {
-  if (
-    !Number.isInteger(params.input.durationHours) ||
-    params.input.durationHours < 1 ||
-    params.input.durationHours > 24
+  let durationMs: number;
+  if (params.input.durationMinutes !== undefined) {
+    if (
+      !Number.isInteger(params.input.durationMinutes) ||
+      params.input.durationMinutes < 5 ||
+      params.input.durationMinutes > 24 * 60
+    ) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'Duration must be between 5 and 1440 minutes',
+      });
+    }
+    durationMs = params.input.durationMinutes * 60 * 1000;
+  } else if (
+    params.input.durationHours !== undefined &&
+    Number.isInteger(params.input.durationHours) &&
+    params.input.durationHours >= 1 &&
+    params.input.durationHours <= 24
   ) {
+    durationMs = params.input.durationHours * 60 * 60 * 1000;
+  } else {
     throw new TRPCError({
       code: 'BAD_REQUEST',
       message: 'Duration must be between 1 and 24 hours',
@@ -102,7 +118,7 @@ export async function createOperationalClassroomExemptionForTenant(params: {
 
   await assertUsableGroupIfProvided(params.ctx, params.input.groupId);
 
-  const expiresAt = new Date(Date.now() + params.input.durationHours * 60 * 60 * 1000);
+  const expiresAt = new Date(Date.now() + durationMs);
   const id = `exempt_${nanoid(10)}`;
   const row = await createOperationalExemptionAndNotify({
     id,

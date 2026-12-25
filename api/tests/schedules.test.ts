@@ -16,6 +16,7 @@ describe('Schedules Router', () => {
 
     const procedures = schedulesRouter._def.procedures;
     assert.ok(procedures.getMine, 'should have getMine procedure');
+    assert.ok(procedures.listMine, 'should have listMine procedure');
     assert.ok(procedures.getByClassroom, 'should have getByClassroom procedure');
     assert.ok(procedures.create, 'should have create procedure');
     assert.ok(procedures.createOneOff, 'should have createOneOff procedure');

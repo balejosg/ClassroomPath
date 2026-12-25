@@ -64,6 +64,23 @@ export async function getWeeklySchedulesForTeacher(params: {
     .orderBy(schedules.dayOfWeek, schedules.startTime);
 }
 
+export async function getOneOffSchedulesForTeacher(params: {
+  teacherId: string;
+  classroomIds: readonly string[];
+}): Promise<ScheduleRow[]> {
+  return openpathDb
+    .select()
+    .from(schedules)
+    .where(
+      and(
+        eq(schedules.teacherId, params.teacherId),
+        inArray(schedules.classroomId, [...params.classroomIds]),
+        eq(schedules.recurrence, 'one_off')
+      )
+    )
+    .orderBy(schedules.startAt);
+}
+
 export async function findConflictingOneOffScheduleId(params: {
   classroomId: string;
   startAt: Date;

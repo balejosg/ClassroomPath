@@ -7,6 +7,7 @@ import { openpathDb, openpathSchema } from '../src/db/openpath.js';
 import {
   getClassroomSchedulesForTenant,
   getTeacherSchedulesForTenant,
+  listTeacherSchedulesForTenant,
 } from '../src/services/schedules/schedule-read.service.js';
 
 const RUN_ID = Math.random().toString(36).slice(2, 10);
@@ -228,5 +229,52 @@ describe('schedule-read.service', () => {
     assert.strictEqual(schedules[0]?.classroomId, CLASSROOM_ID);
     assert.strictEqual(schedules[0]?.groupDisplayName, 'Plan Visible');
     assert.strictEqual(schedules[0]?.teacherName, 'Teacher Reader');
+  });
+
+  it('lists both weekly and one-off teacher schedules scoped to tenant classrooms', async () => {
+    const teacherOneOffId = '00000000-0000-0000-0000-00000000bb15';
+    const externalOneOffId = '00000000-0000-0000-0000-00000000bb16';
+    await openpathDb.insert(openpathSchema.schedules).values([
+      {
+        id: teacherOneOffId,
+        classroomId: CLASSROOM_ID,
+        teacherId: TEACHER_ID,
+        groupId: GROUP_ID,
+        dayOfWeek: null,
+        startTime: null,
+        endTime: null,
+        startAt: new Date('2026-03-07T10:00:00.000Z'),
+        endAt: new Date('2026-03-07T11:00:00.000Z'),
+        recurrence: 'one_off',
+      },
+      {
+        id: externalOneOffId,
+        classroomId: EXTERNAL_CLASSROOM_ID,
+        teacherId: TEACHER_ID,
+        groupId: GROUP_ID,
+        dayOfWeek: null,
+        startTime: null,
+        endTime: null,
+        startAt: new Date('2026-03-07T12:00:00.000Z'),
+        endAt: new Date('2026-03-07T13:00:00.000Z'),
+        recurrence: 'one_off',
+      },
+    ]);
+
+    try {
+      const result = await listTeacherSchedulesForTenant({ ctx: teacherCtx });
+      assert.strictEqual(result.schedules.length, 1);
+      assert.strictEqual(result.schedules[0]?.id, WEEKLY_TEACHER_ID);
+      assert.strictEqual(result.schedules[0]?.isMine, true);
+      assert.strictEqual(result.schedules[0]?.canEdit, true);
+      assert.strictEqual(result.oneOffSchedules.length, 1);
+      assert.strictEqual(result.oneOffSchedules[0]?.id, teacherOneOffId);
+      assert.strictEqual(result.oneOffSchedules[0]?.isMine, true);
+      assert.strictEqual(result.oneOffSchedules[0]?.canEdit, true);
+    } finally {
+      await openpathDb
+        .delete(openpathSchema.schedules)
+        .where(inArray(openpathSchema.schedules.id, [teacherOneOffId, externalOneOffId]));
+    }
   });
 });

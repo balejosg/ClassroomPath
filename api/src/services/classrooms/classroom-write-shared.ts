@@ -29,7 +29,8 @@ export interface CreateClassroomExemptionInput {
 export interface CreateOperationalClassroomExemptionInput {
   machineId: string;
   classroomId: string;
-  durationHours: number;
+  durationHours?: number;
+  durationMinutes?: number;
   reason: string;
   groupId?: string | null;
 }

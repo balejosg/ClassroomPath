@@ -530,4 +530,40 @@ describe('classroom-exemptions.service', () => {
     assert.strictEqual(listedAfterNull.exemptions.length, 1);
     assert.strictEqual(listedAfterNull.exemptions[0]?.groupId, null);
   });
+
+  it('creates sub-hour operational exemptions using durationMinutes', async () => {
+    const classroom = await createClassroomForTenant({
+      ctx: adminCtx,
+      input: {
+        name: 'classroom-subhour-exemptions',
+        displayName: 'Classroom Subhour Exemptions',
+        defaultGroupId: GROUP_ID,
+      },
+    });
+
+    const machineId = `machine_subhour_exemptions_${RUN_ID}`;
+    await openpathDb.insert(openpathSchema.machines).values({
+      id: machineId,
+      hostname: `machine-subhour-exemptions-${RUN_ID}.test`,
+      classroomId: classroom.id,
+      version: '1.0.0',
+    });
+
+    const before = Date.now();
+    const created = await createOperationalClassroomExemptionForTenant({
+      ctx: teacherCtx,
+      input: {
+        machineId,
+        classroomId: classroom.id,
+        durationMinutes: 15,
+        reason: 'Actividad en clase',
+        groupId: null,
+      },
+    });
+
+    const deltaMs = new Date(created.expiresAt).getTime() - before;
+    assert.ok(deltaMs >= 14 * 60 * 1000 && deltaMs <= 16 * 60 * 1000);
+    assert.strictEqual(created.source, 'operational');
+    assert.strictEqual(created.reason, 'Actividad en clase');
+  });
 });

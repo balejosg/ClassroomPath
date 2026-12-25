@@ -139,13 +139,24 @@ function resolveApprovedBy(user: { email?: string | null; sub: string }): string
   return email.length > 0 ? email : user.sub;
 }
 
-const CreateOperationalExemptionSchema = z.object({
-  machineId: z.string().min(1),
-  classroomId: z.string().min(1),
-  durationHours: z.number().int().min(1).max(24),
-  reason: z.string().trim().min(3).max(500),
-  groupId: z.string().min(1).nullable().optional(),
-});
+const CreateOperationalExemptionSchema = z
+  .object({
+    machineId: z.string().min(1),
+    classroomId: z.string().min(1),
+    durationHours: z.number().int().min(1).max(24).optional(),
+    durationMinutes: z
+      .number()
+      .int()
+      .min(5)
+      .max(24 * 60)
+      .optional(),
+    reason: z.string().trim().min(3).max(500),
+    groupId: z.string().min(1).nullable().optional(),
+  })
+  .refine((input) => input.durationHours !== undefined || input.durationMinutes !== undefined, {
+    message: 'Either durationHours or durationMinutes is required',
+    path: ['durationHours'],
+  });
 
 export const classroomsRouter = router({
   list: tenantMemberProcedure.query(async ({ ctx }) => {
