@@ -37,7 +37,21 @@ function labelForEnum(
   return translated === key ? value : translated;
 }
 
-export function PlatformAdminPanel() {
+/** Lower-cased and without accents, so "aguila" finds "Águila". */
+function normalizeSearch(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase();
+}
+
+type PlatformAdminPanelProps = {
+  onLogout?: () => void;
+  /** Given when this administrator also belongs to a school and can return to its panel. */
+  onBackToOrganization?: () => void;
+};
+
+export function PlatformAdminPanel({ onLogout, onBackToOrganization }: PlatformAdminPanelProps) {
   const { locale, t } = useClassroomPathI18n();
   const requestsQuery = usePlatformManualBillingRequests({ refetchInterval: 30000 });
   const entitlementsQuery = usePlatformEntitlements({ refetchInterval: 30000 });
@@ -48,52 +62,106 @@ export function PlatformAdminPanel() {
   const entitlements = entitlementsQuery.data ?? [];
   const auditTrail = auditTrailQuery.data ?? [];
   const [resolutionNotes, setResolutionNotes] = useState<ResolutionNotes>({});
-  const [error, setError] = useState('');
+  const [requestErrors, setRequestErrors] = useState<Record<string, string>>({});
+  const [statusFilter, setStatusFilter] = useState<'pending' | 'all'>('pending');
+  const [search, setSearch] = useState('');
 
   const pendingRequests = useMemo(
     () => requests.filter((request) => request.status === 'pending'),
     [requests]
   );
 
+  const query = normalizeSearch(search.trim());
+  const matchesSearch = (name: string) => normalizeSearch(name).includes(query);
+  const visibleRequests = (
+    statusFilter === 'pending'
+      ? pendingRequests
+      : [...pendingRequests, ...requests.filter((request) => request.status !== 'pending')]
+  ).filter((request) => matchesSearch(request.organizationName));
+  const visibleEntitlements = entitlements.filter((entitlement) =>
+    matchesSearch(entitlement.organizationName)
+  );
+
   function noteFor(requestId: string): string {
     return resolutionNotes[requestId] ?? '';
   }
 
+  function setRequestError(requestId: string, message: string) {
+    setRequestErrors((current) => ({ ...current, [requestId]: message }));
+  }
+
   function requireResolutionNote(requestId: string): string | null {
     const note = noteFor(requestId).trim();
-    if (!note) {
-      setError(t('platform.noteRequired'));
-      return null;
-    }
-    setError('');
-    return note;
+    setRequestError(requestId, note ? '' : t('platform.noteRequired'));
+    return note || null;
   }
 
   return (
     <div className="min-h-screen bg-gray-50 p-6">
       <div className="mx-auto max-w-6xl space-y-8">
+        {onLogout || onBackToOrganization ? (
+          <div className="flex justify-end gap-3">
+            {onBackToOrganization ? (
+              <Button type="button" variant="outline" onClick={onBackToOrganization}>
+                {t('platform.backToOrganization')}
+              </Button>
+            ) : null}
+            {onLogout ? (
+              <Button type="button" variant="outline" onClick={onLogout}>
+                {t('platform.signOut')}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+
         <div>
           <h1 className="text-3xl font-bold text-slate-900">{t('platform.title')}</h1>
           <p className="mt-2 text-sm text-slate-600">{t('platform.subtitle')}</p>
         </div>
 
-        {error ? (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
-          </div>
-        ) : null}
+        <Input
+          type="search"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          aria-label={t('platform.searchSchools')}
+          placeholder={t('platform.searchSchools')}
+        />
 
         <Card className="p-6">
-          <h2 className="text-xl font-bold text-slate-900">{t('platform.manualRequests')}</h2>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-xl font-bold text-slate-900">{t('platform.manualRequests')}</h2>
+            <div className="flex gap-1 rounded-lg bg-slate-100 p-1">
+              {(['pending', 'all'] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={statusFilter === value}
+                  onClick={() => setStatusFilter(value)}
+                  className={`rounded-md px-3 py-1.5 text-sm font-medium ${
+                    statusFilter === value
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {t(`platform.filter.${value}`)}
+                </button>
+              ))}
+            </div>
+          </div>
           {requestsQuery.isLoading ? (
             <p className="mt-4 text-sm text-slate-500">{t('platform.loadingRequests')}</p>
           ) : requests.length === 0 ? (
             <p className="mt-4 text-sm text-slate-500">{t('platform.noRequests')}</p>
+          ) : visibleRequests.length === 0 ? (
+            <p className="mt-4 text-sm text-slate-500">
+              {query ? t('platform.noMatches') : t('platform.noPendingRequests')}
+            </p>
           ) : (
             <div className="mt-4 grid gap-4">
-              {requests.map((request) => (
+              {visibleRequests.map((request) => (
                 <div
                   key={request.id}
+                  data-testid={`manual-request-${request.id}`}
                   className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-4">
@@ -120,14 +188,28 @@ export function PlatformAdminPanel() {
                           type="text"
                           name={`resolution-note-${request.id}`}
                           value={noteFor(request.id)}
-                          onChange={(event) =>
+                          onChange={(event) => {
+                            setRequestError(request.id, '');
                             setResolutionNotes((current) => ({
                               ...current,
                               [request.id]: event.target.value,
-                            }))
-                          }
+                            }));
+                          }}
                           placeholder={t('platform.notePlaceholder')}
+                          aria-invalid={requestErrors[request.id] ? true : undefined}
+                          aria-describedby={
+                            requestErrors[request.id] ? `note-error-${request.id}` : undefined
+                          }
                         />
+                        {requestErrors[request.id] ? (
+                          <p
+                            id={`note-error-${request.id}`}
+                            role="alert"
+                            className="text-sm text-red-600"
+                          >
+                            {requestErrors[request.id]}
+                          </p>
+                        ) : null}
                         <div className="flex gap-3">
                           <Button
                             type="button"
@@ -173,9 +255,11 @@ export function PlatformAdminPanel() {
             <p className="mt-4 text-sm text-slate-500">{t('platform.loadingSchools')}</p>
           ) : entitlements.length === 0 ? (
             <p className="mt-4 text-sm text-slate-500">{t('platform.noEntitlements')}</p>
+          ) : visibleEntitlements.length === 0 ? (
+            <p className="mt-4 text-sm text-slate-500">{t('platform.noMatches')}</p>
           ) : (
             <div className="mt-4 grid gap-4 md:grid-cols-2">
-              {entitlements.map((entitlement) => (
+              {visibleEntitlements.map((entitlement) => (
                 <div
                   key={entitlement.organizationId}
                   className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm"

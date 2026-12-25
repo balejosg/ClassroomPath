@@ -45,7 +45,21 @@ vi.mock('../../views/Onboarding', () => ({
 }));
 
 vi.mock('../../components/PlatformAdminPanel', () => ({
-  PlatformAdminPanel: () => <div>Platform Admin Panel</div>,
+  PlatformAdminPanel: ({
+    onLogout,
+    onBackToOrganization,
+  }: {
+    onLogout?: () => void;
+    onBackToOrganization?: () => void;
+  }) => (
+    <div>
+      <div>Platform Admin Panel</div>
+      <button onClick={onLogout}>Logout platform</button>
+      {onBackToOrganization ? (
+        <button onClick={onBackToOrganization}>Back to organization</button>
+      ) : null}
+    </div>
+  ),
 }));
 
 function activeBilling(
@@ -329,5 +343,43 @@ describe('OnboardingAccessGate', () => {
     );
 
     expect(screen.getByText('Authenticated Shell')).toBeInTheDocument();
+  });
+
+  it('lets a platform admin without a school sign out, with nothing to switch back to', () => {
+    setClassroomPathTestLocale('en');
+    const onLogoutToLogin = vi.fn();
+    renderGate({
+      status: createStatus({ platformAdmin: true, hasMembership: false, billing: null }),
+      onLogoutToLogin,
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Logout platform' }));
+
+    expect(onLogoutToLogin).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Back to organization' })).not.toBeInTheDocument();
+  });
+
+  it('lets a platform admin with a school switch between both panels', () => {
+    setClassroomPathTestLocale('en');
+    renderGate({
+      status: createStatus({ platformAdmin: true }),
+      authenticatedContent: <div>Organization panel</div>,
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Platform administration' }));
+    expect(screen.getByText('Platform Admin Panel')).toBeInTheDocument();
+    expect(screen.queryByText('Organization panel')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back to organization' }));
+    expect(screen.getByText('Organization panel')).toBeInTheDocument();
+  });
+
+  it('offers no platform switch to ordinary members', () => {
+    setClassroomPathTestLocale('en');
+    renderGate();
+
+    expect(
+      screen.queryByRole('button', { name: 'Platform administration' })
+    ).not.toBeInTheDocument();
   });
 });

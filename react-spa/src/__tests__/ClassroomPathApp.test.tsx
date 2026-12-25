@@ -589,5 +589,8 @@ describe('ClassroomPathApp', () => {
     });
 
     expect(shellProps.at(-1)?.topBanner).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gestionar suscripción' }));
+    expect(window.location.pathname).toBe('/settings');
   });
 });

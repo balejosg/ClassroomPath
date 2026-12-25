@@ -9,7 +9,7 @@
  * ClassroomPathShell. CP-local and adapter components are never imported directly from upstream.
  */
 import React from 'react';
-import { BrowserRouter } from 'react-router-dom';
+import { BrowserRouter, useNavigate } from 'react-router-dom';
 
 import { DualTRPCProvider } from './lib/dual-trpc-provider';
 import { AdminPanel } from './components/AdminPanel';
@@ -21,6 +21,7 @@ import { BillingSuccess } from './views/BillingSuccess';
 import {
   BillingStatusBanner,
   shouldShowBillingStatusBanner,
+  type BillingInfo,
 } from './components/BillingStatusBanner';
 import { ClassroomPathI18nProvider, useClassroomPathT } from './i18n/classroompath-i18n';
 
@@ -34,6 +35,18 @@ function FullScreenLoader({ label }: { label: string }) {
         <p className="font-medium text-gray-600">{label}</p>
       </div>
     </div>
+  );
+}
+
+function ManageableBillingBanner({ billing, role }: { billing: BillingInfo; role?: string }) {
+  const navigate = useNavigate();
+
+  return (
+    <BillingStatusBanner
+      billing={billing}
+      // Only administrators can act on the plan (see the card in /settings).
+      onManageBilling={role === 'admin' ? () => navigate('/settings') : undefined}
+    />
   );
 }
 
@@ -68,7 +81,7 @@ function AppContent() {
 
   const userRole = boot.status?.organization?.role;
   const billingBanner = shouldShowBillingStatusBanner(boot.status?.billing) ? (
-    <BillingStatusBanner billing={boot.status.billing} />
+    <ManageableBillingBanner billing={boot.status.billing} role={userRole} />
   ) : null;
   // AdminPanel may render nothing; the shell hides the banner area while it is empty.
   const topBanner =
@@ -95,7 +108,11 @@ function AppContent() {
       onOrgCreated={boot.onOrgCreated}
       authenticatedContent={
         <React.Suspense fallback={<FullScreenLoader label={t('app.loader.panel')} />}>
-          <ClassroomPathShell topBanner={topBanner} userRole={userRole} />
+          <ClassroomPathShell
+            topBanner={topBanner}
+            userRole={userRole}
+            organizationName={boot.status?.organization?.name}
+          />
         </React.Suspense>
       }
     />

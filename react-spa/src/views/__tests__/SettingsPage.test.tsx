@@ -9,6 +9,10 @@ vi.mock('../../pwa/PushNotificationControl', () => ({
   PushNotificationControl: () => <div>Push Notification Control</div>,
 }));
 
+vi.mock('../../components/OrganizationBillingCard', () => ({
+  OrganizationBillingCard: () => <div>Organization Billing Card</div>,
+}));
+
 import { SettingsPage } from '../SettingsPage';
 
 describe('SettingsPage', () => {
@@ -17,5 +21,6 @@ describe('SettingsPage', () => {
 
     expect(screen.getByText('Push Notification Control')).toBeInTheDocument();
     expect(screen.getByText('OpenPath Settings View')).toBeInTheDocument();
+    expect(screen.getByText('Organization Billing Card')).toBeInTheDocument();
   });
 });

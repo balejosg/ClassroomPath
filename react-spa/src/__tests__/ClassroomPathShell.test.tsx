@@ -58,11 +58,13 @@ vi.mock('../openpath/public-shell', () => ({
   ),
   Header: ({
     title,
+    contextLabel,
     onMenuClick,
     onOpenPendingRequests,
     onOpenAppRequest,
   }: {
     title: string;
+    contextLabel?: string;
     onMenuClick: () => void;
     onOpenPendingRequests?: (requestId?: string) => void;
     onOpenAppRequest?: (classroomId: string) => void;
@@ -70,6 +72,7 @@ vi.mock('../openpath/public-shell', () => ({
     <header>
       <button onClick={onMenuClick}>Abrir menú</button>
       <h1>{title}</h1>
+      <p data-testid="header-context">{contextLabel}</p>
       <button onClick={() => onOpenPendingRequests?.('req 7')}>Bell request</button>
       <button onClick={() => onOpenPendingRequests?.()}>Bell view all</button>
       <button onClick={() => onOpenAppRequest?.('classroom-9')}>Bell app request</button>
@@ -250,6 +253,12 @@ describe('ClassroomPathShell', () => {
 
     expect(screen.getByRole('heading', { name: 'User administration' })).toBeInTheDocument();
     expect(screen.getByText('Organization Users View')).toBeInTheDocument();
+  });
+
+  it('tells the header which organization the user is working in', () => {
+    renderShell({ organizationName: 'North School' });
+
+    expect(screen.getByTestId('header-context')).toHaveTextContent('North School');
   });
 
   it('renders a top banner between the header and main content', () => {

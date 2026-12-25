@@ -10,7 +10,10 @@ export type BillingInfo = {
   cancelAtPeriodEnd?: boolean;
 };
 
-function formatDate(value: string | null | undefined, locale: ProductLocale): string | null {
+export function formatBillingDate(
+  value: string | null | undefined,
+  locale: ProductLocale
+): string | null {
   if (!value) return null;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
@@ -40,15 +43,33 @@ export function shouldShowBillingStatusBanner(
   );
 }
 
-export function BillingStatusBanner({ billing }: { billing: BillingInfo | null | undefined }) {
+export function BillingStatusBanner({
+  billing,
+  onManageBilling,
+}: {
+  billing: BillingInfo | null | undefined;
+  /** When provided, the banner offers to open the screen where the plan is managed. */
+  onManageBilling?: () => void;
+}) {
   const { locale, t } = useClassroomPathI18n();
   if (!shouldShowBillingStatusBanner(billing)) return null;
+
+  const action = onManageBilling ? (
+    <button
+      type="button"
+      onClick={onManageBilling}
+      className="ml-3 font-semibold underline underline-offset-2 hover:no-underline"
+    >
+      {t('billing.banner.manage')}
+    </button>
+  ) : null;
 
   if (billing.status === 'grace_period') {
     return (
       <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
         {t('billing.banner.grace')}{' '}
-        <strong>{formatDate(billing.graceEndsAt, locale) ?? t('app.common.pending')}</strong>.
+        <strong>{formatBillingDate(billing.graceEndsAt, locale) ?? t('app.common.pending')}</strong>
+        .{action}
       </div>
     );
   }
@@ -57,7 +78,10 @@ export function BillingStatusBanner({ billing }: { billing: BillingInfo | null |
     return (
       <div className="rounded-lg border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-900">
         {t('billing.banner.cancel')}{' '}
-        <strong>{formatDate(billing.currentPeriodEnd, locale) ?? t('app.common.pending')}</strong>.
+        <strong>
+          {formatBillingDate(billing.currentPeriodEnd, locale) ?? t('app.common.pending')}
+        </strong>
+        .{action}
       </div>
     );
   }
@@ -65,7 +89,8 @@ export function BillingStatusBanner({ billing }: { billing: BillingInfo | null |
   if (isPilotExpiringSoon(billing)) {
     return (
       <div className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
-        {t('billing.banner.pilot', { date: formatDate(billing.expiresAt, locale) ?? '' })}
+        {t('billing.banner.pilot', { date: formatBillingDate(billing.expiresAt, locale) ?? '' })}
+        {action}
       </div>
     );
   }

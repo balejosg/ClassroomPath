@@ -1,7 +1,8 @@
-import { AlertCircle, KeyRound, Loader2, Mail, Trash2 } from 'lucide-react';
+import { AlertCircle, KeyRound, Loader2, Mail, Send, Trash2, UserCog } from 'lucide-react';
 import { Button } from '../../openpath/public-ui';
 
 import {
+  InvitationRow,
   MemberRow,
   TableRow,
   getRoleLabel,
@@ -20,6 +21,10 @@ export function OrganizationUsersTable({
   onRetry,
   onRequestReset,
   onRequestRevoke,
+  onRequestRoleChange,
+  onResendInvitation,
+  currentUserId = null,
+  resendingInvitationId = null,
   t = defaultT,
   locale = 'en',
 }: {
@@ -30,6 +35,10 @@ export function OrganizationUsersTable({
   onRetry: () => void;
   onRequestReset: (row: MemberRow) => void;
   onRequestRevoke: (row: TableRow) => void;
+  onRequestRoleChange?: (row: MemberRow) => void;
+  onResendInvitation?: (row: InvitationRow) => void;
+  currentUserId?: string | null;
+  resendingInvitationId?: string | null;
   t?: ClassroomPathT;
   locale?: string;
 }) {
@@ -117,6 +126,26 @@ export function OrganizationUsersTable({
                     <div className="flex justify-end gap-2">
                       {row.kind === 'member' ? (
                         <>
+                          {onRequestRoleChange && row.status === 'active' && row.role !== 'user' ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="gap-2"
+                              disabled={row.id === currentUserId}
+                              title={
+                                row.id === currentUserId
+                                  ? t('orgUsers.table.ownRoleHint')
+                                  : undefined
+                              }
+                              onClick={() => onRequestRoleChange(row)}
+                            >
+                              <UserCog size={14} />
+                              {row.role === 'admin'
+                                ? t('orgUsers.table.makeTeacher')
+                                : t('orgUsers.table.makeAdmin')}
+                            </Button>
+                          ) : null}
                           <Button
                             type="button"
                             variant="outline"
@@ -139,16 +168,33 @@ export function OrganizationUsersTable({
                           </Button>
                         </>
                       ) : (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="gap-2 text-red-600 hover:bg-red-50 hover:text-red-700"
-                          onClick={() => onRequestRevoke(row)}
-                        >
-                          <Trash2 size={14} />
-                          {t('orgUsers.revokeInvitation')}
-                        </Button>
+                        <>
+                          {onResendInvitation ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="gap-2"
+                              disabled={resendingInvitationId !== null}
+                              isLoading={resendingInvitationId === row.id}
+                              onClick={() => onResendInvitation(row)}
+                            >
+                              <Send size={14} />
+                              {t('orgUsers.table.resend')}
+                            </Button>
+                          ) : null}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="gap-2 text-red-600 hover:bg-red-50 hover:text-red-700"
+                            disabled={resendingInvitationId === row.id}
+                            onClick={() => onRequestRevoke(row)}
+                          >
+                            <Trash2 size={14} />
+                            {t('orgUsers.revokeInvitation')}
+                          </Button>
+                        </>
                       )}
                     </div>
                   </td>

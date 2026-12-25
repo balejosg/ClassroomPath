@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import PendingUsers from '../PendingUsers';
 import { setClassroomPathTestLocale } from '../../test/locale';
@@ -24,10 +24,6 @@ describe('PendingUsers', () => {
   beforeEach(() => {
     setClassroomPathTestLocale('es');
     vi.clearAllMocks();
-    vi.stubGlobal(
-      'confirm',
-      vi.fn(() => true)
-    );
     mockUsePendingUsers.mockReturnValue({
       data: [
         {
@@ -95,6 +91,9 @@ describe('PendingUsers', () => {
     render(<PendingUsers />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Rechazar' }));
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Rechazar solicitud' })
+    );
 
     await waitFor(() => {
       expect(mockRejectMutateAsync).toHaveBeenCalledWith({
@@ -102,5 +101,17 @@ describe('PendingUsers', () => {
       });
     });
     expect(mockReportError).toHaveBeenCalled();
+    expect(await screen.findByRole('alert')).toHaveTextContent('reject failed');
+  });
+
+  it('asks for confirmation naming the requester before rejecting', () => {
+    render(<PendingUsers />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Rechazar' }));
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('Pending User');
+    expect(dialog).toHaveTextContent('pending@example.com');
+    expect(mockRejectMutateAsync).not.toHaveBeenCalled();
   });
 });

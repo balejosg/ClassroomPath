@@ -112,4 +112,21 @@ describe('BillingStatusBanner', () => {
 
     expect(container).toBeEmptyDOMElement();
   });
+
+  it('offers to manage the subscription only when an action is provided', () => {
+    const onManageBilling = vi.fn();
+    const billing = {
+      status: 'grace_period',
+      productKind: 'annual',
+      expiresAt: null,
+      graceEndsAt: '2026-04-20T00:00:00.000Z',
+    };
+    const { rerender } = render(<BillingStatusBanner billing={billing} />);
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+
+    rerender(<BillingStatusBanner billing={billing} onManageBilling={onManageBilling} />);
+    screen.getByRole('button', { name: 'Manage subscription' }).click();
+
+    expect(onManageBilling).toHaveBeenCalledTimes(1);
+  });
 });

@@ -56,13 +56,18 @@ import { useClassroomPathT } from './i18n/classroompath-i18n';
 type ClassroomPathShellProps = {
   topBanner?: React.ReactNode;
   userRole?: string;
+  organizationName?: string;
 };
 
 function cx(...classes: Array<string | false | null | undefined>): string {
   return classes.filter(Boolean).join(' ');
 }
 
-function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellProps) {
+function ClassroomPathShellContent({
+  topBanner,
+  userRole,
+  organizationName,
+}: ClassroomPathShellProps) {
   const location = useLocation();
   const navigate = useNavigate();
   const pathname = normalizeShellPathname(location.pathname);
@@ -100,6 +105,10 @@ function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellPr
   >;
   const SidebarWithBadges = Sidebar as React.ComponentType<
     React.ComponentProps<typeof Sidebar> & { badges?: Partial<Record<string, number>> }
+  >;
+
+  const HeaderWithContext = Header as React.ComponentType<
+    React.ComponentProps<typeof Header> & { contextLabel?: string }
   >;
 
   const shellClassName = cx(
@@ -196,7 +205,8 @@ function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellPr
       ) : null}
 
       <div data-testid="classroompath-shell-content" className={contentShellClassName}>
-        <Header
+        <HeaderWithContext
+          contextLabel={organizationName}
           onMenuClick={() => setSidebarOpen((current) => !current)}
           title={getShellTitle({ activeTab, admin, selectedGroup, t })}
           onOpenPendingRequests={openPendingRequests}
@@ -275,7 +285,11 @@ function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellPr
 export default function ClassroomPathShell(props: ClassroomPathShellProps) {
   return (
     <BrandingProvider fallback={CLASSROOMPATH_BRANDING}>
-      <ClassroomPathShellContent topBanner={props.topBanner} userRole={props.userRole} />
+      <ClassroomPathShellContent
+        topBanner={props.topBanner}
+        userRole={props.userRole}
+        organizationName={props.organizationName}
+      />
     </BrandingProvider>
   );
 }

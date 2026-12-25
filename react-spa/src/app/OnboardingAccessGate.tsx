@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import type {
   CreateOrganizationSuccessDto,
   OnboardingStatusDto,
@@ -83,6 +83,7 @@ function PendingInvitationTransferCard(props: {
 
 export function OnboardingAccessGate(props: OnboardingAccessGateProps) {
   const t = useClassroomPathT();
+  const [showPlatformPanel, setShowPlatformPanel] = useState(false);
   if (props.isLoading) {
     if (props.loadingTimedOut) {
       return (
@@ -173,17 +174,40 @@ export function OnboardingAccessGate(props: OnboardingAccessGateProps) {
   }
 
   if (props.status?.platformAdmin && !props.status.hasMembership) {
-    return <PlatformAdminPanel />;
+    return <PlatformAdminPanel onLogout={props.onLogoutToLogin} />;
+  }
+
+  // A platform admin who also has a school starts there and can move between both panels.
+  const platformSwitch = props.status?.platformAdmin ? (
+    <button
+      type="button"
+      onClick={() => setShowPlatformPanel(true)}
+      className="fixed bottom-4 right-4 z-30 rounded-full bg-slate-900 px-4 py-2 text-sm font-medium text-white shadow-lg hover:bg-slate-700"
+    >
+      {t('platform.title')}
+    </button>
+  ) : null;
+
+  if (props.status?.platformAdmin && showPlatformPanel) {
+    return (
+      <PlatformAdminPanel
+        onLogout={props.onLogoutToLogin}
+        onBackToOrganization={() => setShowPlatformPanel(false)}
+      />
+    );
   }
 
   if (props.status?.hasMembership && props.status.billing?.hasActiveEntitlement === false) {
     return (
-      <Onboarding
-        initialOrgName={props.status.organization?.name}
-        onOrgCreated={props.onOrgCreated}
-        onWaitClick={props.onStatusChange}
-        onLogout={props.onLogoutToLogin}
-      />
+      <>
+        <Onboarding
+          initialOrgName={props.status.organization?.name}
+          onOrgCreated={props.onOrgCreated}
+          onWaitClick={props.onStatusChange}
+          onLogout={props.onLogoutToLogin}
+        />
+        {platformSwitch}
+      </>
     );
   }
 
@@ -197,5 +221,10 @@ export function OnboardingAccessGate(props: OnboardingAccessGateProps) {
     );
   }
 
-  return <>{props.authenticatedContent}</>;
+  return (
+    <>
+      {props.authenticatedContent}
+      {platformSwitch}
+    </>
+  );
 }

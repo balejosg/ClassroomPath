@@ -46,7 +46,20 @@ export function usePendingUsersState() {
   const [selectedRoles, setSelectedRoles] = useState<Record<string, RoleOption>>({});
   const [processingUser, setProcessingUser] = useState<string | null>(null);
 
+  const [rejectTarget, setRejectTarget] = useState<PendingUser | null>(null);
+  const [rejectError, setRejectError] = useState('');
+
   const users = (pendingUsers as PendingUser[]) || [];
+
+  const requestReject = (user: PendingUser) => {
+    setRejectError('');
+    setRejectTarget(user);
+  };
+
+  const cancelReject = () => {
+    setRejectTarget(null);
+    setRejectError('');
+  };
 
   const handleApprove = async (userId: string) => {
     const role = selectedRoles[userId] || 'teacher';
@@ -67,14 +80,18 @@ export function usePendingUsersState() {
     }
   };
 
-  const handleReject = async (userId: string) => {
-    if (!confirm(t('pendingUsers.rejectConfirm'))) return;
+  const confirmReject = async () => {
+    if (!rejectTarget) return;
+    const { userId } = rejectTarget;
 
+    setRejectError('');
     setProcessingUser(userId);
     try {
       await rejectMutation.mutateAsync({ userId });
+      setRejectTarget(null);
       refetch();
     } catch (err) {
+      setRejectError(err instanceof Error ? err.message : t('pendingUsers.rejectFailed'));
       reportError('Error rejecting user', err, {
         action: 'reject-pending-user',
         userRole: 'admin',
@@ -94,7 +111,11 @@ export function usePendingUsersState() {
     selectedRoles,
     setSelectedRoles,
     handleApprove,
-    handleReject,
+    rejectTarget,
+    rejectError,
+    requestReject,
+    cancelReject,
+    confirmReject,
     summaryLabel: getPendingUsersSummaryLabel(users.length, t),
     locale,
     t,

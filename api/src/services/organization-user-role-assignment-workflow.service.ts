@@ -6,7 +6,11 @@ import * as schema from '../db/schema.js';
 import { reconcileSubscriptionsForUserRoleChange } from '../db/openpath-repos/push-subscriptions.repo.js';
 import { getOrCreateOrganizationMutationOperation } from '../lib/organization-mutation-workflow/operations.js';
 import { runLocalFirstMutationWorkflow } from '../lib/cross-system-workflow-engine.js';
-import { getMutationResult } from '../lib/cross-system-mutations.js';
+import {
+  getMutationResult,
+  setMutationOperationProgress,
+  type MutationOperationRecord,
+} from '../lib/cross-system-mutations.js';
 import { getAccessibleTenantGroupIds } from '../lib/tenant-access.js';
 import { synchronizeOpenPathRole } from '../lib/openpath-roles.js';
 import { recordUserRoleAssignedAuditEvent } from './audit.service.js';
@@ -25,10 +29,23 @@ export type AssignedRoleResult = {
   createdBy: string;
 };
 
+async function restartOperation(
+  operation: MutationOperationRecord
+): Promise<MutationOperationRecord> {
+  await setMutationOperationProgress(operation.id, {
+    step: 'pending',
+    status: 'in_progress',
+    result: {},
+    lastError: null,
+  });
+
+  return { ...operation, status: 'in_progress', currentStep: 'pending', result: {} };
+}
+
 export async function assignOrganizationUserRoleWorkflow(
   params: AssignmentParams
 ): Promise<AssignedRoleResult> {
-  const operation = await getOrCreateOrganizationMutationOperation({
+  const storedOperation = await getOrCreateOrganizationMutationOperation({
     kind: 'userAssignRole',
     organizationId: params.organizationId,
     userId: params.userId,
@@ -37,10 +54,14 @@ export async function assignOrganizationUserRoleWorkflow(
     groupIds: [...params.groupIds],
   });
 
+  // The idempotency key only names the target role, so a completed operation says
+  // nothing about the current one: the role may have been changed since. Only an
+  // unfinished operation is resumed; a completed one runs again from the start.
+  const operation =
+    storedOperation.status === 'completed'
+      ? await restartOperation(storedOperation)
+      : storedOperation;
   const storedResult = getMutationResult<AssignedRoleResult>(operation);
-  if (operation.status === 'completed' && storedResult) {
-    return storedResult;
-  }
 
   const workflow = await runLocalFirstMutationWorkflow({
     operation,

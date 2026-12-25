@@ -11,6 +11,9 @@ const mockGenerateResetTokenMutateAsync = vi.fn();
 const mockUsersRefetch = vi.fn();
 const mockInvitationsRefetch = vi.fn();
 const mockReportError = vi.fn();
+const mockAssignRoleMutateAsync = vi.fn();
+const mockUsePendingUsers = vi.fn();
+let currentUserId = 'someone-else';
 const createInvitationMutationState = { isPending: false };
 const revokeInvitationMutationState = { isPending: false };
 const deleteUserMutationState = { isPending: false };
@@ -40,6 +43,9 @@ vi.mock('../../lib/dual-trpc-provider', () => ({
           isPending: revokeInvitationMutationState.isPending,
         })),
       },
+      assignRole: {
+        useMutation: vi.fn(() => ({ mutateAsync: mockAssignRoleMutateAsync, isPending: false })),
+      },
       delete: {
         useMutation: vi.fn(() => ({
           mutateAsync: mockDeleteUserMutateAsync,
@@ -58,6 +64,16 @@ vi.mock('../../lib/dual-trpc-provider', () => ({
   },
 }));
 
+vi.mock('../../lib/hooks', () => ({
+  usePendingUsers: () => mockUsePendingUsers(),
+  useApproveUser: () => ({ mutateAsync: vi.fn() }),
+  useRejectUser: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
+
+vi.mock('../../openpath/public-auth', () => ({
+  getCurrentUser: () => ({ id: currentUserId }),
+}));
+
 vi.mock('../../lib/reportError', () => ({
   reportError: (...args: unknown[]) => mockReportError(...args),
 }));
@@ -71,6 +87,13 @@ describe('OrganizationUsers', () => {
     deleteUserMutationState.isPending = false;
     resetPasswordMutationState.isPending = false;
 
+    currentUserId = 'someone-else';
+    mockUsePendingUsers.mockReturnValue({
+      data: [],
+      isLoading: false,
+      error: null,
+      refetch: vi.fn(),
+    });
     mockUsersRefetch.mockResolvedValue(undefined);
     mockInvitationsRefetch.mockResolvedValue(undefined);
 
@@ -482,5 +505,136 @@ describe('OrganizationUsers', () => {
     await waitFor(() => {
       expect(screen.queryByRole('heading', { name: 'Revocar invitación' })).not.toBeInTheDocument();
     });
+  });
+
+  it('offers access requests in their own tab with a pending count', () => {
+    mockUsePendingUsers.mockReturnValue({
+      data: [{ userId: 'p-1', email: 'new@example.com', name: 'New Person', createdAt: null }],
+      isLoading: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    render(<OrganizationUsers />);
+
+    expect(screen.getByRole('tab', { name: 'Miembros e invitaciones' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    expect(screen.queryByText('new@example.com')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Solicitudes de acceso 1' }));
+
+    expect(screen.getByText('new@example.com')).toBeInTheDocument();
+    expect(screen.queryByTestId('users-table')).not.toBeInTheDocument();
+  });
+
+  it('refreshes members when returning from the access requests tab', () => {
+    render(<OrganizationUsers />);
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Solicitudes de acceso' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Miembros e invitaciones' }));
+
+    expect(mockUsersRefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('changes a member role after confirmation and keeps the assigned groups', async () => {
+    usersQueryState.data = [
+      {
+        id: 'user-3',
+        name: 'Teacher Active',
+        email: 'active@example.com',
+        isActive: true,
+        roles: [{ role: 'teacher', groupIds: ['group-a'] }],
+      },
+    ];
+    mockAssignRoleMutateAsync.mockResolvedValue({ success: true });
+
+    render(<OrganizationUsers />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hacer administrador' }));
+    expect(mockAssignRoleMutateAsync).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cambiar rol' })
+    );
+
+    await waitFor(() => {
+      expect(mockAssignRoleMutateAsync).toHaveBeenCalledWith({
+        userId: 'user-3',
+        role: 'admin',
+        groupIds: ['group-a'],
+      });
+    });
+    expect(await screen.findByText('Rol actualizado')).toBeInTheDocument();
+    expect(mockUsersRefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows role change failures inside the confirmation', async () => {
+    mockAssignRoleMutateAsync.mockRejectedValue(new Error('No se puede quitar el último admin'));
+
+    render(<OrganizationUsers />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hacer docente' }));
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Cambiar rol' })
+    );
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'No se puede quitar el último admin'
+    );
+  });
+
+  it('does not let the signed-in admin change their own role', () => {
+    currentUserId = 'user-1';
+
+    render(<OrganizationUsers />);
+
+    expect(screen.getByRole('button', { name: 'Hacer docente' })).toBeDisabled();
+  });
+
+  it('resends an invitation by replacing it with a new one', async () => {
+    mockRevokeInvitationMutateAsync.mockResolvedValue({ success: true });
+    mockCreateInvitationMutateAsync.mockResolvedValue({
+      email: 'teacher@example.com',
+      emailSent: true,
+    });
+
+    render(<OrganizationUsers />);
+    fireEvent.click(screen.getByRole('button', { name: 'Reenviar' }));
+
+    expect(await screen.findByText('Invitación enviada')).toBeInTheDocument();
+    expect(mockRevokeInvitationMutateAsync).toHaveBeenCalledWith({ invitationId: 'inv-1' });
+    expect(mockCreateInvitationMutateAsync).toHaveBeenCalledWith({
+      name: 'Teacher Pending',
+      email: 'teacher@example.com',
+      role: 'teacher',
+    });
+    expect(mockInvitationsRefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the invitee data for a retry when the new invitation cannot be sent', async () => {
+    mockRevokeInvitationMutateAsync.mockResolvedValue({ success: true });
+    mockCreateInvitationMutateAsync.mockRejectedValue(new Error('El correo no se pudo enviar'));
+
+    render(<OrganizationUsers />);
+    fireEvent.click(screen.getByRole('button', { name: 'Reenviar' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'La invitación anterior se ha revocado'
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('El correo no se pudo enviar');
+    expect(screen.getByLabelText('Correo electrónico')).toHaveValue('teacher@example.com');
+    expect(screen.getByLabelText('Nombre')).toHaveValue('Teacher Pending');
+    expect(mockInvitationsRefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the invitation alone when it cannot be revoked for a resend', async () => {
+    mockRevokeInvitationMutateAsync.mockRejectedValue(new Error('No disponible'));
+
+    render(<OrganizationUsers />);
+    fireEvent.click(screen.getByRole('button', { name: 'Reenviar' }));
+
+    expect(await screen.findByText('No se pudo reenviar la invitación')).toBeInTheDocument();
+    expect(mockCreateInvitationMutateAsync).not.toHaveBeenCalled();
   });
 });

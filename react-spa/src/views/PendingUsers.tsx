@@ -5,6 +5,7 @@ import {
   type RoleOption,
   usePendingUsersState,
 } from './pending-users-state';
+import { DangerConfirmDialog } from '../openpath/public-ui';
 import type { ClassroomPathT } from '../i18n/classroompath-i18n';
 
 const RoleSelector: React.FC<{
@@ -126,7 +127,7 @@ export function PendingUsers() {
                           {t('app.common.approve')}
                         </button>
                         <button
-                          onClick={() => void state.handleReject(user.userId)}
+                          onClick={() => state.requestReject(user)}
                           disabled={state.processingUser === user.userId}
                           className="flex items-center gap-1.5 px-3 py-1.5 bg-red-100 text-red-700 rounded-lg text-sm font-medium hover:bg-red-200 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                         >
@@ -147,6 +148,25 @@ export function PendingUsers() {
           </div>
         </div>
       )}
+
+      <DangerConfirmDialog
+        isOpen={state.rejectTarget !== null}
+        title={t('pendingUsers.rejectTitle')}
+        confirmLabel={t('pendingUsers.rejectTitle')}
+        isLoading={
+          state.rejectTarget !== null && state.processingUser === state.rejectTarget.userId
+        }
+        errorMessage={state.rejectError || undefined}
+        onClose={state.cancelReject}
+        onConfirm={() => void state.confirmReject()}
+      >
+        <p className="text-sm text-slate-600">
+          {t('pendingUsers.rejectBody', {
+            name: state.rejectTarget?.name ?? '',
+            email: state.rejectTarget?.email ?? '',
+          })}
+        </p>
+      </DangerConfirmDialog>
     </div>
   );
 }

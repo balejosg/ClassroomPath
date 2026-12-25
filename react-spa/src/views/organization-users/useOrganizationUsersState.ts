@@ -6,6 +6,7 @@ import {
   type DeliveryNotice,
   type InviteRole,
   type InvitationRecord,
+  type InvitationRow,
   type MemberRow,
   type MemberRecord,
   type TableRow,
@@ -14,6 +15,7 @@ import {
   filterOrganizationUserRows,
   getDeliveryNoticeFromInvitationResult,
   getDeliveryNoticeFromResetResult,
+  getRoleLabel,
   getSummaryLabel,
 } from '../organization-users-helpers';
 import { useClassroomPathI18n, type ClassroomPathT } from '../../i18n/classroompath-i18n';
@@ -31,6 +33,12 @@ export type RevokeTarget =
       name: string;
       email: string;
     };
+
+export type RoleChangeTarget = {
+  id: string;
+  name: string;
+  nextRole: InviteRole;
+};
 
 export function toRevokeTarget(row: TableRow): RevokeTarget {
   return {
@@ -85,6 +93,7 @@ export function useOrganizationUsersState() {
   const revokeInvitationMutation = cpTrpcReact.users.revokeInvitation.useMutation();
   const deleteUserMutation = cpTrpcReact.users.delete.useMutation();
   const resetPasswordMutation = cpTrpcReact.auth.generateResetToken.useMutation();
+  const assignRoleMutation = cpTrpcReact.users.assignRole.useMutation();
 
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [inviteName, setInviteName] = useState('');
@@ -97,6 +106,9 @@ export function useOrganizationUsersState() {
   const [revokeError, setRevokeError] = useState('');
   const [resetTarget, setResetTarget] = useState<MemberRow | null>(null);
   const [resetError, setResetError] = useState('');
+  const [roleTarget, setRoleTarget] = useState<RoleChangeTarget | null>(null);
+  const [roleError, setRoleError] = useState('');
+  const [resendingInvitationId, setResendingInvitationId] = useState<string | null>(null);
 
   const refetchAll = async () => {
     await Promise.all([usersQuery.refetch(), invitationsQuery.refetch()]);
@@ -212,7 +224,113 @@ export function useOrganizationUsersState() {
     }
   };
 
+  const requestRoleChange = (row: MemberRow) => {
+    setRoleError('');
+    setRoleTarget({
+      id: row.id,
+      name: row.name,
+      nextRole: row.role === 'admin' ? 'teacher' : 'admin',
+    });
+  };
+
+  const cancelRoleChange = () => {
+    if (assignRoleMutation.isPending) return;
+    setRoleTarget(null);
+    setRoleError('');
+  };
+
+  const handleConfirmRoleChange = async () => {
+    if (!roleTarget) return;
+
+    setRoleError('');
+    setNotice(null);
+
+    try {
+      const user = usersQuery.data?.find((candidate) => candidate.id === roleTarget.id);
+      // Keep the groups already assigned: an empty list would take them away.
+      const groupIds = [
+        ...new Set(user?.roles.flatMap((entry) => ('groupIds' in entry ? entry.groupIds : []))),
+      ];
+      await assignRoleMutation.mutateAsync({
+        userId: roleTarget.id,
+        role: roleTarget.nextRole,
+        groupIds,
+      });
+
+      setRoleTarget(null);
+      setNotice({
+        tone: 'success',
+        title: t('orgUsers.roleChange.successTitle'),
+        description: t('orgUsers.roleChange.successBody', {
+          name: roleTarget.name,
+          role: getRoleLabel(roleTarget.nextRole, t),
+        }),
+      });
+      await refetchAll();
+    } catch (error) {
+      reportError('Failed to change organization user role', error);
+      setRoleError(error instanceof Error ? error.message : t('orgUsers.roleChange.failed'));
+    }
+  };
+
+  // Invitations are unique per email and cannot be re-sent in place, so a resend
+  // revokes the old one (its link stops working) and creates a new one.
+  const handleResendInvitation = async (row: InvitationRow) => {
+    setResendingInvitationId(row.id);
+    setNotice(null);
+
+    try {
+      await revokeInvitationMutation.mutateAsync({ invitationId: row.id });
+    } catch (error) {
+      reportError('Failed to revoke invitation before resending it', error);
+      setNotice({
+        tone: 'warning',
+        title: t('orgUsers.resendFailed'),
+        description: error instanceof Error ? error.message : t('orgUsers.inviteFailed'),
+      });
+      setResendingInvitationId(null);
+      return;
+    }
+
+    try {
+      const result = await createInvitationMutation.mutateAsync({
+        name: row.name,
+        email: row.email,
+        role: row.role,
+      });
+      setNotice(getDeliveryNoticeFromInvitationResult({ ...result, t }));
+    } catch (error) {
+      reportError('Failed to create the replacement invitation', error);
+      // The old invitation is gone: hand the data back so it is not lost.
+      setInviteName(row.name);
+      setInviteEmail(row.email);
+      setInviteRole(row.role);
+      setInviteError(
+        t('orgUsers.resendRevokedRetry', {
+          error: error instanceof Error ? error.message : t('orgUsers.inviteFailed'),
+        })
+      );
+      setShowInviteModal(true);
+    }
+
+    try {
+      await refetchAll();
+    } catch (error) {
+      reportError('Failed to refresh organization users after resending', error);
+    } finally {
+      setResendingInvitationId(null);
+    }
+  };
+
   return {
+    assignRoleMutation,
+    roleTarget,
+    roleError,
+    resendingInvitationId,
+    requestRoleChange,
+    cancelRoleChange,
+    handleConfirmRoleChange,
+    handleResendInvitation,
     createInvitationMutation,
     revokeInvitationMutation,
     deleteUserMutation,

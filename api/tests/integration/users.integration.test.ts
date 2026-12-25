@@ -757,6 +757,37 @@ describe('ClassroomPath users integration (/cp/trpc)', { concurrency: 1 }, async
     assert.strictEqual(persistedUser?.isActive, false);
   });
 
+  test('users.assignRole applies a role again after it was changed back and forth', async () => {
+    const stamp = Date.now();
+    const scenario = getScenario();
+    const { actor: admin, organization } = await scenario.seedOrgAdmin({
+      userId: `u-admin-toggle-${stamp}`,
+      organizationName: `Org toggle ${stamp}`,
+    });
+    const teacher = await scenario.seedMember({
+      organizationId: organization.organizationId,
+      invitedBy: admin.userId,
+      role: 'teacher',
+      userId: `u-teacher-toggle-${stamp}`,
+    });
+
+    for (const role of ['admin', 'teacher', 'admin', 'teacher'] as const) {
+      const response = await trpcMutate(
+        integration.baseUrl,
+        'users.assignRole',
+        { userId: teacher.userId, role, groupIds: [] },
+        bearerAuth(admin.token)
+      );
+      assertStatus(response, 200);
+
+      const [membership] = await db
+        .select()
+        .from(cpSchema.cpMemberships)
+        .where(eq(cpSchema.cpMemberships.userId, teacher.userId));
+      assert.strictEqual(membership?.role, role);
+    }
+  });
+
   test('users.assignRole and users.revokeRole keep tenant role state authoritative across ClassroomPath and OpenPath', async () => {
     const orgId = `org-users-role-${Date.now()}`;
     const adminUserId = `u-admin-role-${Date.now()}`;
