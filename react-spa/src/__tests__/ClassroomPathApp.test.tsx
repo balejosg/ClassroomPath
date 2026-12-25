@@ -497,7 +497,7 @@ describe('ClassroomPathApp', () => {
         data: {
           hasMembership: true,
           isWaiting: false,
-          organization: { role: 'admin' },
+          organization: { role: 'teacher' },
           platformAdmin: false,
           billing: {
             hasActiveEntitlement: true,
@@ -521,6 +521,40 @@ describe('ClassroomPathApp', () => {
     });
 
     expect(shellProps.at(-1)?.topBanner).toBeUndefined();
+  });
+
+  it('places the pending users bar in the shell banner slot for admins', async () => {
+    mockHasSessionMarker.mockReturnValue(true);
+    mockUseOnboardingStatus.mockReturnValue(
+      makeOnboardingQuery({
+        data: {
+          hasMembership: true,
+          isWaiting: false,
+          organization: { role: 'admin' },
+          platformAdmin: false,
+          billing: {
+            hasActiveEntitlement: true,
+            source: 'stripe',
+            status: 'active',
+            productKind: 'annual',
+            classroomLimit: 12,
+            currentPeriodEnd: null,
+            graceEndsAt: null,
+            cancelAtPeriodEnd: false,
+            expiresAt: null,
+          },
+        },
+      })
+    );
+
+    render(<ClassroomPathApp />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Shell View')).toBeInTheDocument();
+    });
+
+    expect(shellProps.at(-1)?.topBanner).toBeDefined();
+    expect(screen.getAllByText('Admin Panel admin')).toHaveLength(1);
   });
 
   it('passes billing status chrome into the authenticated shell', async () => {

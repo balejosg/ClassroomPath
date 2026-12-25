@@ -132,6 +132,21 @@ export const classroomPathI18nEn = {
   'domainApproval.reason.label': 'Reason',
   'domainApproval.source.label': 'Source',
   'domainApproval.errorType.label': 'Error type',
+  'domainApproval.scope.label': 'What to approve',
+  'domainApproval.scope.host': 'Only {host}',
+  'domainApproval.scope.family': 'All {root} and its subdomains',
+  'domainApproval.unblockPermanentHint': 'Removing a block can only be approved permanently.',
+  'domainApproval.blockedByRule.warning':
+    'Explicitly blocked by rule {rule}. To approve it, also remove the blocking rule.',
+  'domainApproval.blockedByRule.broader':
+    'The rule {rule} is broader than the requested site: removing it also unblocks all of {base}, not just {host}.',
+  'domainApproval.blockedByRule.unblock': 'Remove the blocking rule {rule}',
+  'domainApproval.blockedByRule.unblockBroader':
+    'Remove the blocking rule {rule} (unblocks all of {base})',
+  'domainApproval.alreadyAllowedWarning':
+    'Already allowed by {rule}; the block comes from somewhere else',
+  'domainApproval.disabledInWhitelistWarning':
+    'Rule {rule} is disabled in this group; approving turns it back on',
   'domainApproval.duration.label': 'How long?',
   'domainApproval.duration.permanent': 'Permanent',
   'domainApproval.duration.class': 'Until class ends',
@@ -912,6 +927,21 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'domainApproval.reason.label': 'Motivo',
   'domainApproval.source.label': 'Fuente',
   'domainApproval.errorType.label': 'Tipo de error',
+  'domainApproval.scope.label': '¿Qué se aprueba?',
+  'domainApproval.scope.host': 'Solo {host}',
+  'domainApproval.scope.family': 'Todo {root} y sus subdominios',
+  'domainApproval.unblockPermanentHint': 'Al quitar un bloqueo, la aprobación es permanente.',
+  'domainApproval.blockedByRule.warning':
+    'Bloqueado expresamente por la regla {rule}. Para aprobarla, quita también la regla de bloqueo.',
+  'domainApproval.blockedByRule.broader':
+    'La regla {rule} es más amplia que lo solicitado: al quitarla se desbloquea todo {base}, no solo {host}.',
+  'domainApproval.blockedByRule.unblock': 'Quitar la regla de bloqueo {rule}',
+  'domainApproval.blockedByRule.unblockBroader':
+    'Quitar la regla de bloqueo {rule} (desbloquea todo {base})',
+  'domainApproval.alreadyAllowedWarning':
+    'Ya está permitido por {rule}; el bloqueo viene de otro sitio',
+  'domainApproval.disabledInWhitelistWarning':
+    'La regla {rule} está desactivada en este grupo; al aprobar se volverá a activar',
   'domainApproval.duration.label': '¿Durante cuánto tiempo?',
   'domainApproval.duration.permanent': 'Permanente',
   'domainApproval.duration.class': 'Hasta que acabe la clase',

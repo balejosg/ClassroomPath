@@ -38,8 +38,9 @@ describe('AdminPanel', () => {
 
     expect(screen.getByText('2 usuarios esperando aprobación')).toBeInTheDocument();
     const banner = screen.getByTestId('admin-pending-users-banner');
-    expect(banner).toHaveClass('top-16');
-    expect(banner).not.toHaveClass('top-0');
+    // In normal flow, so it follows the sidebar width and never covers other content.
+    expect(banner).not.toHaveClass('fixed');
+    expect(banner).not.toHaveClass('top-16');
 
     fireEvent.click(screen.getByRole('button', { name: 'Revisar' }));
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 
 const requestsMocks = vi.hoisted(() => ({
   list: vi.fn(),
@@ -122,6 +122,8 @@ describe('DomainRequestApprovalPage', () => {
       expect(requestsMocks.approve).toHaveBeenCalledWith({
         id: 'req_123',
         duration: '1h',
+        scope: 'family',
+        unblock: false,
       });
     });
     expect(await screen.findByText('Domain approved')).toBeInTheDocument();
@@ -171,6 +173,8 @@ describe('DomainRequestApprovalPage', () => {
       expect(requestsMocks.approve).toHaveBeenCalledWith({
         id: 'req_123',
         duration: 'permanent',
+        scope: 'family',
+        unblock: false,
       });
     });
     expect(
@@ -250,7 +254,12 @@ describe('DomainRequestApprovalPage', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Approve request' }));
       await waitFor(() => {
-        expect(requestsMocks.approve).toHaveBeenCalledWith({ id: 'req_123', duration: 'class' });
+        expect(requestsMocks.approve).toHaveBeenCalledWith({
+          id: 'req_123',
+          duration: 'class',
+          scope: 'family',
+          unblock: false,
+        });
       });
       expect(await screen.findByText(`${label}: Until class ends`)).toBeInTheDocument();
     }
@@ -376,5 +385,124 @@ describe('DomainRequestApprovalPage', () => {
     renderApprovalPage();
 
     expect(screen.getByText('No owner')).toBeInTheDocument();
+  });
+
+  const withRequest = (overrides: Record<string, unknown>) => {
+    requestsMocks.list.mockReturnValue({
+      data: [
+        {
+          id: 'req_123',
+          domain: 'cdn.science.example',
+          groupId: 'grp-1',
+          status: 'pending',
+          ...overrides,
+        },
+      ],
+      status: 'success',
+      isLoading: false,
+      isError: false,
+    });
+  };
+
+  it('lets the teacher approve only the requested host', async () => {
+    withRequest({});
+    renderApprovalPage();
+
+    expect(
+      screen.getByRole('radio', { name: 'All science.example and its subdomains' })
+    ).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Only cdn.science.example' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Approve domain' }));
+
+    await waitFor(() => {
+      expect(requestsMocks.approve).toHaveBeenCalledWith({
+        id: 'req_123',
+        duration: '1h',
+        scope: 'host',
+        unblock: false,
+      });
+    });
+  });
+
+  it('offers no scope choice for local access requests', () => {
+    withRequest({ domain: 'localhost' });
+    renderApprovalPage();
+
+    expect(screen.queryByRole('radio', { name: /^Only / })).not.toBeInTheDocument();
+  });
+
+  it('requires removing the block rule, which makes the approval permanent', async () => {
+    withRequest({ blockCause: { kind: 'blocked_by_rule', matchedRule: 'science.example' } });
+    renderApprovalPage();
+
+    const approve = screen.getByRole('button', { name: 'Approve domain' });
+    expect(approve).toBeDisabled();
+    expect(
+      screen.getByRole('checkbox', { name: /unblocks all of science\.example/ })
+    ).toBeInTheDocument();
+
+    const unblock = screen.getByRole('checkbox', { name: /Remove the blocking rule/ });
+    fireEvent.click(unblock);
+    expect(screen.getByRole('radio', { name: 'Permanent' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: '1 hour' })).toBeDisabled();
+
+    fireEvent.click(unblock);
+    expect(screen.getByRole('radio', { name: '1 hour' })).toBeChecked();
+    fireEvent.click(unblock);
+    fireEvent.click(approve);
+
+    await waitFor(() => {
+      expect(requestsMocks.approve).toHaveBeenCalledWith({
+        id: 'req_123',
+        duration: 'permanent',
+        scope: 'family',
+        unblock: true,
+      });
+    });
+  });
+
+  it.each([
+    ['already_allowed', 'Already allowed by science.example; the block comes from somewhere else'],
+    [
+      'disabled_in_whitelist',
+      'Rule science.example is disabled in this group; approving turns it back on',
+    ],
+  ])('warns when the request is %s', (kind, warning) => {
+    withRequest({ blockCause: { kind, matchedRule: 'science.example' } });
+    renderApprovalPage();
+
+    expect(screen.getByText(warning)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve domain' })).toBeEnabled();
+  });
+
+  it('does not carry an unblock choice over to another request', () => {
+    const blockCause = { kind: 'blocked_by_rule', matchedRule: 'science.example' };
+    const request = { groupId: 'grp-1', status: 'pending', blockCause };
+    requestsMocks.list.mockReturnValue({
+      data: [
+        { ...request, id: 'req_123', domain: 'cdn.science.example' },
+        { ...request, id: 'req_456', domain: 'img.science.example' },
+      ],
+      status: 'success',
+      isLoading: false,
+      isError: false,
+    });
+    render(
+      <MemoryRouter initialEntries={['/domain-requests/approve/req_123']}>
+        <Link to="/domain-requests/approve/req_456">Next request</Link>
+        <Routes>
+          <Route
+            path="/domain-requests/approve/:requestId"
+            element={<DomainRequestApprovalPage />}
+          />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /Remove the blocking rule/ }));
+    fireEvent.click(screen.getByRole('link', { name: 'Next request' }));
+
+    expect(screen.getByText('img.science.example')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /Remove the blocking rule/ })).not.toBeChecked();
   });
 });

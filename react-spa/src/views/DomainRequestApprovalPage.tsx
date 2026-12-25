@@ -5,7 +5,7 @@ import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
 import { cpTrpcReact } from '../lib/dual-trpc-provider';
 import { formatMachineName } from '../lib/machine-name';
 import { useClassroomPathT } from '../i18n/classroompath-i18n';
-import { getLocalAccessRule } from '../openpath/domain';
+import { getBroaderBlockRuleBase, getLocalAccessRule, getRootDomain } from '../openpath/domain';
 import { getCurrentUser } from '../openpath/public-auth';
 
 type ApprovalDuration = 'permanent' | 'class' | '1h' | '2h' | 'end_of_day';
@@ -56,12 +56,20 @@ const LOCAL_ACCESS_KEYS = {
 
 export function DomainRequestApprovalPage() {
   const { requestId = '' } = useParams();
+
+  // Keyed so that no choice made for one request carries over to the next one.
+  return <DomainRequestApproval key={requestId} requestId={requestId} />;
+}
+
+function DomainRequestApproval({ requestId }: { requestId: string }) {
   const [approved, setApproved] = useState<{ domain: string } | null>(null);
   const [rejected, setRejected] = useState<{ domain: string } | null>(null);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
   const [selectedDuration, setSelectedDuration] = useState<ApprovalDuration | null>(null);
+  const [scope, setScope] = useState<'host' | 'family'>('family');
+  const [unblock, setUnblock] = useState(false);
   const t = useClassroomPathT();
   const requestsQuery = cpTrpcReact.requests.list.useQuery({ status: 'pending' });
   const groupsQuery = cpTrpcReact.requests.listGroups.useQuery();
@@ -91,15 +99,21 @@ export function DomainRequestApprovalPage() {
   const localKeys = localRule === null ? null : LOCAL_ACCESS_KEYS[localRule];
   // Default to temporary access (until class ends when in a scheduled slot, otherwise 1 hour)
   // so quick classroom approvals do not leave sites open permanently by accident.
-  const duration: ApprovalDuration =
-    selectedDuration ?? (request?.classDurationAvailable === true ? 'class' : '1h');
+  // Lifting a block is permanent; undoing that returns to the previous choice.
+  const duration: ApprovalDuration = unblock
+    ? 'permanent'
+    : (selectedDuration ?? (request?.classDurationAvailable === true ? 'class' : '1h'));
+  const blockCause = request?.blockCause;
+  const blockedRule = blockCause?.kind === 'blocked_by_rule' ? blockCause.matchedRule : null;
+  const broaderBlockBase =
+    blockedRule && request ? getBroaderBlockRuleBase(blockedRule, request.domain) : null;
 
   const approveRequest = async () => {
     if (!request) return;
 
     setActionError(null);
     try {
-      await approveMutation.mutateAsync({ id: request.id, duration });
+      await approveMutation.mutateAsync({ id: request.id, duration, scope, unblock });
       setSelectedDuration(duration);
       setApproved({ domain: request.domain });
     } catch {
@@ -267,6 +281,29 @@ export function DomainRequestApprovalPage() {
           </>
         ) : null}
       </div>
+      {localKeys ? null : (
+        <fieldset className="mt-5 space-y-2">
+          <legend className="text-sm font-semibold text-slate-700">
+            {t('domainApproval.scope.label')}
+          </legend>
+          {(['host', 'family'] as const).map((value) => (
+            <label key={value} className="flex items-center gap-2 text-sm text-slate-700">
+              <input
+                type="radio"
+                name="approval-scope"
+                value={value}
+                checked={scope === value}
+                onChange={() => setScope(value)}
+              />
+              <span className="break-all">
+                {value === 'host'
+                  ? t('domainApproval.scope.host', { host: request.domain })
+                  : t('domainApproval.scope.family', { root: getRootDomain(request.domain) })}
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
       <fieldset className="mt-5 space-y-2">
         <legend className="text-sm font-semibold text-slate-700">
           {t('domainApproval.duration.label')}
@@ -282,13 +319,56 @@ export function DomainRequestApprovalPage() {
                 name="approval-duration"
                 value={option.value}
                 checked={duration === option.value}
+                disabled={unblock && option.value !== 'permanent'}
                 onChange={() => setSelectedDuration(option.value)}
               />
               <span>{t(option.labelKey)}</span>
             </label>
           );
         })}
+        {unblock ? (
+          <p className="text-xs text-slate-500">{t('domainApproval.unblockPermanentHint')}</p>
+        ) : null}
       </fieldset>
+      {blockedRule ? (
+        <div className="mt-5 space-y-2 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          <p>{t('domainApproval.blockedByRule.warning', { rule: blockedRule })}</p>
+          {broaderBlockBase ? (
+            <p className="font-medium">
+              {t('domainApproval.blockedByRule.broader', {
+                rule: blockedRule,
+                base: broaderBlockBase,
+                host: request.domain,
+              })}
+            </p>
+          ) : null}
+          <label className="flex items-center gap-2 font-medium">
+            <input
+              type="checkbox"
+              checked={unblock}
+              onChange={(event) => setUnblock(event.target.checked)}
+            />
+            <span>
+              {broaderBlockBase
+                ? t('domainApproval.blockedByRule.unblockBroader', {
+                    rule: blockedRule,
+                    base: broaderBlockBase,
+                  })
+                : t('domainApproval.blockedByRule.unblock', { rule: blockedRule })}
+            </span>
+          </label>
+        </div>
+      ) : null}
+      {blockCause?.kind === 'already_allowed' ? (
+        <p className="mt-5 text-sm text-amber-700">
+          {t('domainApproval.alreadyAllowedWarning', { rule: blockCause.matchedRule })}
+        </p>
+      ) : null}
+      {blockCause?.kind === 'disabled_in_whitelist' ? (
+        <p className="mt-5 text-sm text-amber-700">
+          {t('domainApproval.disabledInWhitelistWarning', { rule: blockCause.matchedRule })}
+        </p>
+      ) : null}
       {actionError ? (
         <p
           role="alert"
@@ -299,7 +379,7 @@ export function DomainRequestApprovalPage() {
       ) : null}
       <button
         className="mt-6 inline-flex min-h-12 w-full items-center justify-center rounded-md bg-emerald-700 px-5 py-3 text-base font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-400"
-        disabled={isBusy}
+        disabled={isBusy || (blockedRule !== null && !unblock)}
         onClick={() => void approveRequest()}
         type="button"
       >

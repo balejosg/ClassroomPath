@@ -3,4 +3,8 @@
  *
  * Boundary doc: docs/contracts/openpath-public-surface.md
  */
-export { getLocalAccessRule } from '@openpath/shared/domain';
+export {
+  getBroaderBlockRuleBase,
+  getLocalAccessRule,
+  getRootDomain,
+} from '@openpath/shared/domain';

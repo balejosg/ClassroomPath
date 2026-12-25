@@ -66,9 +66,18 @@ function AppContent() {
     return <BillingCancel onBack={boot.onBillingCancelBack} onLogout={boot.onBillingLogout} />;
   }
 
-  const topBanner = shouldShowBillingStatusBanner(boot.status?.billing) ? (
+  const userRole = boot.status?.organization?.role;
+  const billingBanner = shouldShowBillingStatusBanner(boot.status?.billing) ? (
     <BillingStatusBanner billing={boot.status.billing} />
-  ) : undefined;
+  ) : null;
+  // AdminPanel may render nothing; the shell hides the banner area while it is empty.
+  const topBanner =
+    billingBanner || userRole === 'admin' ? (
+      <>
+        {billingBanner}
+        <AdminPanel userRole={userRole} />
+      </>
+    ) : undefined;
 
   return (
     <OnboardingAccessGate
@@ -86,8 +95,7 @@ function AppContent() {
       onOrgCreated={boot.onOrgCreated}
       authenticatedContent={
         <React.Suspense fallback={<FullScreenLoader label={t('app.loader.panel')} />}>
-          <AdminPanel userRole={boot.status?.organization?.role} />
-          <ClassroomPathShell topBanner={topBanner} userRole={boot.status?.organization?.role} />
+          <ClassroomPathShell topBanner={topBanner} userRole={userRole} />
         </React.Suspense>
       }
     />

@@ -37,11 +37,8 @@ export function AdminPanel({ userRole }: AdminPanelProps) {
     <>
       {/* Notification Bar */}
       {pendingCount > 0 && !isExpanded && (
-        <div
-          data-testid="admin-pending-users-banner"
-          className="fixed top-16 left-0 right-0 z-30 md:left-64"
-        >
-          <div className="bg-amber-500 text-amber-950 px-4 py-2 flex items-center justify-between shadow-md">
+        <div data-testid="admin-pending-users-banner">
+          <div className="flex items-center justify-between gap-3 rounded-lg bg-amber-500 px-4 py-2 text-amber-950">
             <div className="flex items-center gap-3">
               <div className="bg-amber-600 rounded-full p-1.5">
                 <UserPlus size={16} />

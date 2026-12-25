@@ -8,7 +8,7 @@
  * The open classroom (/classrooms/:id?tab=) and group (/policies/:id) live in the URL, so
  * reload, Back/Forward and shared links reach the same screen.
  * isAdmin() comes from src/openpath/public-auth.  The topBanner slot is injected by
- * ClassroomPathApp (BillingStatusBanner).  This module has no boot or auth responsibility --
+ * ClassroomPathApp (BillingStatusBanner and the AdminPanel pending-users bar).  This module has no boot or auth responsibility --
  * all auth/onboarding gating is handled upstream in ClassroomPathApp via useClassroomPathBoot.
  */
 import React, { useState } from 'react';
@@ -189,9 +189,9 @@ function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellPr
         {topBanner ? (
           <div
             data-testid="classroompath-shell-banner"
-            className="border-b border-slate-200 bg-white px-4 py-3 md:px-8"
+            className="border-b border-slate-200 bg-white px-4 py-3 has-[>div:empty]:hidden md:px-8"
           >
-            <div className="mx-auto max-w-7xl">{topBanner}</div>
+            <div className="mx-auto max-w-7xl space-y-2">{topBanner}</div>
           </div>
         ) : null}
 

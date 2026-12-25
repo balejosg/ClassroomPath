@@ -247,6 +247,14 @@ describe('ClassroomPathShell', () => {
     expect(screen.getByTestId('classroompath-shell-main')).toBeInTheDocument();
   });
 
+  it('stacks banners and collapses the banner chrome while they render nothing', () => {
+    renderShell({ topBanner: <div>Billing alert</div> });
+
+    const banner = screen.getByTestId('classroompath-shell-banner');
+    expect(banner).toHaveClass('has-[>div:empty]:hidden');
+    expect(banner.firstElementChild).toHaveClass('space-y-2');
+  });
+
   it('applies desktop viewport containment on the classrooms route', () => {
     window.history.pushState({}, '', '/classrooms');
 
