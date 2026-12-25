@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
 
 import { logger } from '../../lib/logger.js';
 import { classrooms, machines, openpathDb } from '../openpath.js';
 import { notifyOpenPathClassroomChanged, notifyOpenPathMachinesRefresh } from './publish.js';
-import { removeMachines } from '../../openpath/domain-db.js';
+import { removeMachines, type DbExecutor } from '../../openpath/domain-db.js';
 
 // Owning module for classrooms/machines writes. Mixed flavors, all preserving
 // the pre-refactor pairings exactly (plan F5/F13):
@@ -33,6 +33,16 @@ export type DeleteClassroomByIdResult =
   | { status: 'deleted' }
   | { status: 'not_found' }
   | { status: 'has_machines'; machineCount: number };
+
+// The workspace adapter may resolve a separate copy of the same drizzle version
+// through the submodule install. Both copies share the same entity symbols at
+// runtime, so these casts bridge only the duplicate type identity.
+function removeOpenPathMachines(condition: SQL | undefined): ReturnType<typeof removeMachines> {
+  return removeMachines(
+    openpathDb as unknown as DbExecutor,
+    condition as unknown as Parameters<typeof removeMachines>[1]
+  );
+}
 
 export async function createClassroom(values: NewClassroom): Promise<ClassroomRow> {
   const [created] = await openpathDb.insert(classrooms).values(values).returning();
@@ -159,8 +169,7 @@ export async function deleteMachineFromClassroom(
   machineId: string,
   classroomId: string
 ): Promise<void> {
-  await removeMachines(
-    openpathDb,
+  await removeOpenPathMachines(
     and(eq(machines.id, machineId), eq(machines.classroomId, classroomId))
   );
   await notifyOpenPathClassroomChanged(classroomId);
@@ -202,7 +211,7 @@ export async function requestClassroomMachinesDecommission(
 
 /** Removes every machine row of the classroom without uninstalling the agent. */
 export async function forgetClassroomMachines(classroomId: string): Promise<{ removed: number }> {
-  const removed = await removeMachines(openpathDb, eq(machines.classroomId, classroomId));
+  const removed = await removeOpenPathMachines(eq(machines.classroomId, classroomId));
 
   // Mirrors deleteMachineFromClassroom: the classroom event is unconditional.
   await notifyOpenPathClassroomChanged(classroomId);
