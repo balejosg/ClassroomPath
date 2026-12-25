@@ -242,7 +242,7 @@ describe('DomainRequestApprovalPage', () => {
           groupId: 'grp-1',
           status: 'pending',
           source: 'firefox-extension',
-          machineHostname: 'lab-pc-09',
+          machineHostname: 'lab-pc-09--0a1b2c3d4e5f',
           originHost: 'portal.science.example',
           originPage: 'javascript:alert(1)',
           clientVersion: '2.4.0',

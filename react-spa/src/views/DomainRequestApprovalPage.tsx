@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { CheckCircle2, Loader2 } from 'lucide-react';
 
 import { cpTrpcReact } from '../lib/dual-trpc-provider';
+import { formatMachineName } from '../lib/machine-name';
 import { useClassroomPathT } from '../i18n/classroompath-i18n';
 import { getLocalAccessRule } from '../openpath/domain';
 import { getCurrentUser } from '../openpath/public-auth';
@@ -187,7 +188,9 @@ export function DomainRequestApprovalPage() {
         {request.machineHostname ? (
           <>
             <p className="mt-4 text-sm text-slate-500">{t('domainApproval.machine.label')}</p>
-            <p className="mt-1 break-all font-medium">{request.machineHostname}</p>
+            <p className="mt-1 break-all font-medium">
+              {formatMachineName(request.machineHostname)}
+            </p>
           </>
         ) : null}
         {request.originHost ? (
