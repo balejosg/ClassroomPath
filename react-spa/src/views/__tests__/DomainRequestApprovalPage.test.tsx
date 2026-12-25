@@ -6,6 +6,7 @@ const requestsMocks = vi.hoisted(() => ({
   list: vi.fn(),
   listGroups: vi.fn(),
   approve: vi.fn(),
+  reject: vi.fn(),
 }));
 
 vi.mock('../../lib/dual-trpc-provider', () => ({
@@ -20,6 +21,12 @@ vi.mock('../../lib/dual-trpc-provider', () => ({
       approve: {
         useMutation: () => ({
           mutateAsync: requestsMocks.approve,
+          status: 'idle',
+        }),
+      },
+      reject: {
+        useMutation: () => ({
+          mutateAsync: requestsMocks.reject,
           status: 'idle',
         }),
       },
@@ -98,28 +105,30 @@ describe('DomainRequestApprovalPage', () => {
       isLoading: false,
     });
     requestsMocks.approve.mockResolvedValue({ success: true });
+    requestsMocks.reject.mockResolvedValue({ success: true });
   });
 
-  it('approves the pending request with one focused action', async () => {
+  it('approves the pending request with temporary 1h default when no class is active', async () => {
     renderApprovalPage();
 
     expect(screen.getByRole('heading', { name: 'Approve domain' })).toBeInTheDocument();
     expect(screen.getByText('science.example')).toBeInTheDocument();
     expect(screen.getByText('Grupo A')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: '1 hour' })).toBeChecked();
 
     fireEvent.click(screen.getByRole('button', { name: 'Approve domain' }));
 
     await waitFor(() => {
       expect(requestsMocks.approve).toHaveBeenCalledWith({
         id: 'req_123',
-        duration: 'permanent',
+        duration: '1h',
       });
     });
     expect(await screen.findByText('Domain approved')).toBeInTheDocument();
-    expect(screen.getByText('The domain has been added to the allowlist.')).toBeInTheDocument();
+    expect(screen.getByText('The domain is allowed for 1 hour.')).toBeInTheDocument();
   });
 
-  it('offers duration choices and sends the selected duration', async () => {
+  it('defaults to Until class ends when a class is active and allows selecting permanent', async () => {
     requestsMocks.list.mockReturnValue({
       data: [
         {
@@ -144,27 +153,66 @@ describe('DomainRequestApprovalPage', () => {
     renderApprovalPage();
 
     expect(screen.getByText('How long?')).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: 'Permanent' })).toBeChecked();
-    expect(screen.getByRole('radio', { name: 'Until class ends' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Until class ends' })).toBeChecked();
     expect(screen.getByRole('radio', { name: '1 hour' })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: '2 hours' })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Today only' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Permanent' })).not.toBeChecked();
 
     const values = Array.from(
       document.querySelectorAll<HTMLInputElement>('input[name="approval-duration"]')
     ).map((input) => input.value);
     expect(values).toEqual(['class', '1h', '2h', 'end_of_day', 'permanent']);
 
-    fireEvent.click(screen.getByRole('radio', { name: '2 hours' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Permanent' }));
     fireEvent.click(screen.getByRole('button', { name: 'Approve domain' }));
 
     await waitFor(() => {
       expect(requestsMocks.approve).toHaveBeenCalledWith({
         id: 'req_123',
-        duration: '2h',
+        duration: 'permanent',
       });
     });
-    expect(await screen.findByText('The domain is allowed for 2 hours.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('The domain has been added to the allowlist.')
+    ).toBeInTheDocument();
+  });
+
+  it('allows rejecting a pending request directly with an optional reason', async () => {
+    renderApprovalPage();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reject request' }));
+    fireEvent.change(screen.getByLabelText('Rejection reason (optional)'), {
+      target: { value: '  Not part of today lesson  ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm rejection' }));
+
+    await waitFor(() => {
+      expect(requestsMocks.reject).toHaveBeenCalledWith({
+        id: 'req_123',
+        reason: 'Not part of today lesson',
+      });
+    });
+    expect(await screen.findByText('Request rejected')).toBeInTheDocument();
+    expect(
+      screen.getByText('The unblock request for science.example has been rejected.')
+    ).toBeInTheDocument();
+  });
+
+  it('shows inline error alerts when approve or reject fails', async () => {
+    requestsMocks.approve.mockRejectedValueOnce(new Error('network error'));
+    requestsMocks.reject.mockRejectedValueOnce(new Error('network error'));
+
+    renderApprovalPage();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Approve domain' }));
+    expect(
+      await screen.findByText('Could not approve the request. Try again.')
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reject request' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm rejection' }));
+    expect(await screen.findByText('Could not reject the request. Try again.')).toBeInTheDocument();
   });
 
   it.each([

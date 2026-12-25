@@ -7,7 +7,7 @@
  * ClassroomPathI18nProvider (wraps OpenPathI18nProvider), useClassroomPathT, useClassroomPathI18n,
  * translateClassroomPathText, classroomPathI18nCatalogs and resolveClassroomPathLocale.
  */
-import React, { createContext, useContext, useMemo } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 
 import {
   OpenPathI18nProvider,
@@ -33,6 +33,24 @@ interface ClassroomPathI18nContextValue {
 
 const ClassroomPathI18nContext = createContext<ClassroomPathI18nContextValue | null>(null);
 
+const LOCALE_STORAGE_KEY = 'openpath.locale';
+const LOCALE_CHANGE_EVENT = 'openpath:locale-change';
+
+function getStoredLocaleOverride(): ProductLocale | null {
+  if (typeof window === 'undefined') return null;
+
+  try {
+    const raw = window.localStorage.getItem(LOCALE_STORAGE_KEY);
+    if (raw === 'en' || raw === 'es') {
+      return raw;
+    }
+  } catch {
+    // ignore storage errors
+  }
+
+  return null;
+}
+
 function getHydrationLocale(): string | null {
   if (typeof document === 'undefined') return null;
 
@@ -46,7 +64,7 @@ function getHydrationLocale(): string | null {
 export function resolveClassroomPathLocale(
   locale?: string | readonly string[] | null
 ): ProductLocale {
-  return resolveProductLocale(locale ?? getHydrationLocale());
+  return resolveProductLocale(locale ?? getStoredLocaleOverride() ?? getHydrationLocale());
 }
 
 export function ClassroomPathI18nProvider({
@@ -56,7 +74,29 @@ export function ClassroomPathI18nProvider({
   children: React.ReactNode;
   locale?: string | readonly string[] | null;
 }) {
-  const resolvedLocale = resolveClassroomPathLocale(locale);
+  const [storedOverride, setStoredOverride] = useState<ProductLocale | null>(() =>
+    getStoredLocaleOverride()
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const handleLocaleChange = () => {
+      setStoredOverride(getStoredLocaleOverride());
+    };
+
+    window.addEventListener(LOCALE_CHANGE_EVENT, handleLocaleChange);
+    window.addEventListener('storage', handleLocaleChange);
+    return () => {
+      window.removeEventListener(LOCALE_CHANGE_EVENT, handleLocaleChange);
+      window.removeEventListener('storage', handleLocaleChange);
+    };
+  }, []);
+
+  const resolvedLocale =
+    locale !== undefined && locale !== null
+      ? resolveProductLocale(locale)
+      : resolveProductLocale(storedOverride ?? getHydrationLocale());
   const value = useMemo<ClassroomPathI18nContextValue>(
     () => ({
       locale: resolvedLocale,

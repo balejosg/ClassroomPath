@@ -44,6 +44,31 @@ describe('classroompath-i18n', () => {
     expect(resolveClassroomPathLocale('ca-ES')).toBe('en');
   });
 
+  it('honors a stored locale preference override when no explicit locale is passed', () => {
+    const store = new Map<string, string>([['openpath.locale', 'es']]);
+    const originalStorage = Object.getOwnPropertyDescriptor(window, 'localStorage');
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => {
+          store.set(key, value);
+        },
+        removeItem: (key: string) => {
+          store.delete(key);
+        },
+      },
+    });
+    try {
+      expect(resolveClassroomPathLocale()).toBe('es');
+      expect(resolveClassroomPathLocale('en-US')).toBe('en');
+    } finally {
+      if (originalStorage) {
+        Object.defineProperty(window, 'localStorage', originalStorage);
+      }
+    }
+  });
+
   it('formats ClassroomPath text in the requested locale', () => {
     expect(
       translateClassroomPathText('en', 'app.title.rules.group', { groupName: 'Science' })

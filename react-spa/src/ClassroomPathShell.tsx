@@ -19,7 +19,6 @@ import {
   Groups,
   Header,
   RulesManager,
-  Settings,
   Sidebar,
   TeacherDashboard,
 } from './openpath/public-shell';
@@ -33,6 +32,7 @@ import { PolicyLibraryButton } from './components/PolicyLibraryButton';
 import { OrganizationUsers } from './views/OrganizationUsers';
 import { DomainRequestsPage } from './views/DomainRequestsPage';
 import { DomainRequestApprovalPage } from './views/DomainRequestApprovalPage';
+import { SettingsPage } from './views/SettingsPage';
 import {
   getPathForTab,
   getTabFromPathname,
@@ -77,6 +77,11 @@ function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellPr
   const ClassroomsWithEnrollmentPin = Classrooms as React.ComponentType<
     React.ComponentProps<typeof Classrooms> & {
       renderEnrollmentPinPanel?: (classroomId: string, variant: 'bar' | 'modal') => React.ReactNode;
+    }
+  >;
+  const TeacherDashboardWithClassroomNav = TeacherDashboard as React.ComponentType<
+    React.ComponentProps<typeof TeacherDashboard> & {
+      onNavigateToClassroom?: (classroom: { id: string; name: string }) => void;
     }
   >;
 
@@ -154,11 +159,17 @@ function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellPr
         onNavigateToClassroom={handleNavigateToClassroom}
       />
     ) : (
-      <TeacherDashboard onNavigateToRules={handleNavigateToRules} />
+      <TeacherDashboardWithClassroomNav
+        onNavigateToRules={handleNavigateToRules}
+        onNavigateToClassroom={handleNavigateToClassroom}
+      />
     );
 
   const renderTeacherFallback = () => (
-    <TeacherDashboard onNavigateToRules={handleNavigateToRules} />
+    <TeacherDashboardWithClassroomNav
+      onNavigateToRules={handleNavigateToRules}
+      onNavigateToClassroom={handleNavigateToClassroom}
+    />
   );
 
   return (
@@ -262,7 +273,7 @@ function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellPr
                 element={<DomainRequestApprovalPage />}
               />
               <Route path="/domain-requests" element={<DomainRequestsPage />} />
-              <Route path="/settings" element={<Settings />} />
+              <Route path="/settings" element={<SettingsPage />} />
               <Route path="*" element={<Navigate replace to="/" />} />
             </Routes>
           </div>

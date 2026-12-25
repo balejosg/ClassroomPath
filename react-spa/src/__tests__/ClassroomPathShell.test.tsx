@@ -71,13 +71,18 @@ vi.mock('../openpath/public-shell', () => ({
   ),
   TeacherDashboard: ({
     onNavigateToRules,
+    onNavigateToClassroom,
   }: {
     onNavigateToRules: (group: { id: string; name: string; readOnly?: boolean }) => void;
+    onNavigateToClassroom?: (classroom: { id: string; name: string }) => void;
   }) => (
     <div>
       <div>Teacher Dashboard View</div>
       <button onClick={() => onNavigateToRules({ id: 'grp-2', name: 'Grupo Docente' })}>
         Teacher a reglas
+      </button>
+      <button onClick={() => onNavigateToClassroom?.({ id: 'classroom-2', name: 'Laboratorio B' })}>
+        Teacher a aula
       </button>
     </div>
   ),
@@ -152,6 +157,10 @@ vi.mock('../views/OrganizationUsers', () => ({
 
 vi.mock('../views/DomainRequestApprovalPage', () => ({
   DomainRequestApprovalPage: () => <div>Focused Approval View</div>,
+}));
+
+vi.mock('../views/SettingsPage', () => ({
+  SettingsPage: () => <div>Settings View</div>,
 }));
 
 vi.mock('../components/GroupLibrary', () => ({
@@ -401,6 +410,20 @@ describe('ClassroomPathShell', () => {
 
     expect(screen.getByRole('heading', { name: 'My dashboard' })).toBeInTheDocument();
     expect(screen.getByText('Teacher Dashboard View')).toBeInTheDocument();
+  });
+
+  it('navigates to classrooms for a selected classroom from the teacher dashboard', () => {
+    mockIsAdmin.mockReturnValue(false);
+    window.history.pushState({}, '', '/');
+
+    renderShell({ userRole: 'teacher' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Teacher a aula' }));
+
+    expect(screen.getByRole('heading', { name: 'Classrooms' })).toBeInTheDocument();
+    expect(screen.getByText('Classrooms View')).toBeInTheDocument();
+    expect(screen.getByText('Initial classroom: classroom-2')).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/classrooms');
   });
 
   it('renders domain requests when a non-admin teacher reaches the domains tab', () => {

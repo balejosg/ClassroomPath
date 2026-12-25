@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { CheckCircle2, Loader2 } from 'lucide-react';
+import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
 
 import { cpTrpcReact } from '../lib/dual-trpc-provider';
 import { formatMachineName } from '../lib/machine-name';
@@ -19,7 +19,7 @@ const DURATION_OPTIONS: readonly {
     | 'domainApproval.duration.twoHours'
     | 'domainApproval.duration.endOfDay';
 }[] = [
-  // Shortest first; permanent stays the default selection even though it is listed last.
+  // Shortest first; temporary access is selected by default to avoid accidental permanent openings.
   { value: 'class', labelKey: 'domainApproval.duration.class' },
   { value: '1h', labelKey: 'domainApproval.duration.oneHour' },
   { value: '2h', labelKey: 'domainApproval.duration.twoHours' },
@@ -57,11 +57,16 @@ const LOCAL_ACCESS_KEYS = {
 export function DomainRequestApprovalPage() {
   const { requestId = '' } = useParams();
   const [approved, setApproved] = useState<{ domain: string } | null>(null);
+  const [rejected, setRejected] = useState<{ domain: string } | null>(null);
+  const [rejectOpen, setRejectOpen] = useState(false);
+  const [rejectReason, setRejectReason] = useState('');
+  const [actionError, setActionError] = useState<string | null>(null);
   const [selectedDuration, setSelectedDuration] = useState<ApprovalDuration | null>(null);
   const t = useClassroomPathT();
   const requestsQuery = cpTrpcReact.requests.list.useQuery({ status: 'pending' });
   const groupsQuery = cpTrpcReact.requests.listGroups.useQuery();
   const approveMutation = cpTrpcReact.requests.approve.useMutation();
+  const rejectMutation = cpTrpcReact.requests.reject.useMutation();
 
   const request = useMemo(
     () => requestsQuery.data?.find((candidate) => candidate.id === requestId),
@@ -80,19 +85,41 @@ export function DomainRequestApprovalPage() {
     requestGroup?.ownerUserId && currentUserId && requestGroup.ownerUserId === currentUserId
   );
 
-  const localRule = getLocalAccessRule(approved?.domain ?? request?.domain ?? '');
+  const localRule = getLocalAccessRule(
+    approved?.domain ?? rejected?.domain ?? request?.domain ?? ''
+  );
   const localKeys = localRule === null ? null : LOCAL_ACCESS_KEYS[localRule];
-  // Local rules open everything of their kind, so they start limited to the class.
+  // Default to temporary access (until class ends when in a scheduled slot, otherwise 1 hour)
+  // so quick classroom approvals do not leave sites open permanently by accident.
   const duration: ApprovalDuration =
-    selectedDuration ??
-    (localRule !== null && request?.classDurationAvailable === true ? 'class' : 'permanent');
+    selectedDuration ?? (request?.classDurationAvailable === true ? 'class' : '1h');
 
   const approveRequest = async () => {
     if (!request) return;
 
-    await approveMutation.mutateAsync({ id: request.id, duration });
-    setSelectedDuration(duration);
-    setApproved({ domain: request.domain });
+    setActionError(null);
+    try {
+      await approveMutation.mutateAsync({ id: request.id, duration });
+      setSelectedDuration(duration);
+      setApproved({ domain: request.domain });
+    } catch {
+      setActionError(t('domainApproval.approve.failed'));
+    }
+  };
+
+  const rejectRequest = async () => {
+    if (!request) return;
+
+    setActionError(null);
+    const trimmedReason = rejectReason.trim();
+    try {
+      await rejectMutation.mutateAsync(
+        trimmedReason.length > 0 ? { id: request.id, reason: trimmedReason } : { id: request.id }
+      );
+      setRejected({ domain: request.domain });
+    } catch {
+      setActionError(t('domainApproval.reject.failed'));
+    }
   };
 
   if (requestsQuery.isLoading) {
@@ -126,6 +153,26 @@ export function DomainRequestApprovalPage() {
     );
   }
 
+  if (rejected) {
+    return (
+      <section className="mx-auto max-w-xl rounded-lg border border-slate-200 bg-white p-6 text-center text-slate-900 shadow-sm">
+        <XCircle className="mx-auto mb-3 h-10 w-10 text-red-600" aria-hidden="true" />
+        <h2 className="text-xl font-semibold">{t('domainApproval.rejected.title')}</h2>
+        <p className="mt-2 text-sm text-slate-700">
+          {t('domainApproval.rejected.body', {
+            domain: localKeys ? t(localKeys.label) : rejected.domain,
+          })}
+        </p>
+        <Link
+          className="mt-5 inline-flex min-h-11 items-center justify-center rounded-md border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+          to="/domain-requests"
+        >
+          {t('domainApproval.backToRequests')}
+        </Link>
+      </section>
+    );
+  }
+
   if (requestsQuery.isError || !request) {
     return (
       <section className="mx-auto max-w-xl rounded-lg border border-slate-200 bg-white p-6 text-center text-slate-900 shadow-sm">
@@ -142,6 +189,8 @@ export function DomainRequestApprovalPage() {
   }
 
   const isApproving = approveMutation.status === 'pending';
+  const isRejecting = rejectMutation.status === 'pending';
+  const isBusy = isApproving || isRejecting;
   const sourceLabel =
     request.source && request.source !== 'unknown'
       ? request.clientVersion
@@ -240,16 +289,81 @@ export function DomainRequestApprovalPage() {
           );
         })}
       </fieldset>
+      {actionError ? (
+        <p
+          role="alert"
+          className="mt-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+        >
+          {actionError}
+        </p>
+      ) : null}
       <button
         className="mt-6 inline-flex min-h-12 w-full items-center justify-center rounded-md bg-emerald-700 px-5 py-3 text-base font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-400"
-        disabled={isApproving}
-        onClick={approveRequest}
+        disabled={isBusy}
+        onClick={() => void approveRequest()}
         type="button"
       >
         {isApproving
           ? t('domainApproval.approve.pending')
           : t(localKeys ? 'domainApproval.local.title' : 'domainApproval.approve.action')}
       </button>
+      {rejectOpen ? (
+        <div className="mt-3 space-y-3 rounded-md border border-red-200 bg-red-50/50 p-4">
+          <div>
+            <label
+              htmlFor="domain-approval-reject-reason"
+              className="mb-1 block text-sm font-medium text-slate-700"
+            >
+              {t('domainApproval.reject.reasonLabel')}
+            </label>
+            <textarea
+              id="domain-approval-reject-reason"
+              value={rejectReason}
+              onChange={(event) => setRejectReason(event.target.value)}
+              maxLength={500}
+              rows={2}
+              placeholder={t('domainApproval.reject.reasonPlaceholder')}
+              className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-200"
+            />
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => {
+                setRejectOpen(false);
+                setRejectReason('');
+                setActionError(null);
+              }}
+              className="inline-flex min-h-11 flex-1 items-center justify-center rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              {t('app.common.cancel')}
+            </button>
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => void rejectRequest()}
+              className="inline-flex min-h-11 flex-1 items-center justify-center rounded-md bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:bg-slate-400"
+            >
+              {isRejecting
+                ? t('domainApproval.reject.pending')
+                : t('domainApproval.reject.confirm')}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          className="mt-3 inline-flex min-h-11 w-full items-center justify-center rounded-md border border-red-300 bg-white px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+          disabled={isBusy}
+          onClick={() => {
+            setActionError(null);
+            setRejectOpen(true);
+          }}
+          type="button"
+        >
+          {t('domainApproval.reject.action')}
+        </button>
+      )}
       <Link
         className="mt-3 inline-flex min-h-11 w-full items-center justify-center rounded-md border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
         to="/domain-requests"
