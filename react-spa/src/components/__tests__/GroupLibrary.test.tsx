@@ -7,23 +7,16 @@ import { GroupLibrary } from '../GroupLibrary';
 import type { RulesPage } from '../group-library/group-library-helpers';
 
 const mockInvalidate = vi.fn(async () => undefined);
-const mockCloneMutate = vi.fn();
 const mockUpdateMutate = vi.fn();
 const mockImportMutate = vi.fn();
 const mockPublishMutate = vi.fn();
 
-let cloneMutationOptions: { onSuccess?: () => Promise<void> | void } | undefined;
 let updateMutationOptions: { onSuccess?: () => Promise<void> | void } | undefined;
 let importMutationOptions: { onSuccess?: () => Promise<void> | void } | undefined;
 let publishMutationOptions: { onSuccess?: () => Promise<void> | void } | undefined;
 
-let libraryGroups: Array<Record<string, unknown>> = [];
 let orgGroups: Array<Record<string, unknown>> = [];
 let templates: Array<Record<string, unknown>> = [];
-let groupRules: { data: RulesPage | undefined; isLoading: boolean } = {
-  data: undefined,
-  isLoading: false,
-};
 let templateRules: { data: RulesPage | undefined; isLoading: boolean } = {
   data: undefined,
   isLoading: false,
@@ -41,20 +34,8 @@ vi.mock('../../lib/dual-trpc-provider', () => ({
       },
     })),
     groups: {
-      libraryList: {
-        useQuery: vi.fn(() => ({ data: libraryGroups, isLoading: false })),
-      },
       list: {
         useQuery: vi.fn(() => ({ data: orgGroups, isLoading: false })),
-      },
-      listRulesPaginated: {
-        useQuery: vi.fn(() => groupRules),
-      },
-      clone: {
-        useMutation: vi.fn((options) => {
-          cloneMutationOptions = options;
-          return { mutate: mockCloneMutate, isPending: false };
-        }),
       },
       update: {
         useMutation: vi.fn((options) => {
@@ -104,44 +85,22 @@ function renderWithQueryClient(ui: React.ReactElement) {
 describe('GroupLibrary', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    libraryGroups = [];
     orgGroups = [];
     templates = [];
-    groupRules = { data: undefined, isLoading: false };
     templateRules = { data: undefined, isLoading: false };
-    cloneMutationOptions = undefined;
     updateMutationOptions = undefined;
     importMutationOptions = undefined;
     publishMutationOptions = undefined;
   });
 
-  it('renders the library modal for teachers and fires onClose from the Close button', () => {
+  it('renders the template catalog for teachers and fires onClose from the Close button', () => {
     const onClose = vi.fn();
     renderWithQueryClient(<GroupLibrary userRole="teacher" isOpen onClose={onClose} />);
 
-    expect(screen.getByRole('heading', { name: /Group\ library/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Template catalog/i })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('clones a library policy from the teacher-facing tab', () => {
-    libraryGroups = [
-      {
-        id: 'group-1',
-        name: 'math',
-        displayName: 'Math Policy',
-        whitelistCount: 2,
-        blockedSubdomainCount: 1,
-        blockedPathCount: 0,
-      },
-    ];
-
-    renderWithQueryClient(<GroupLibrary userRole="teacher" isOpen onClose={vi.fn()} />);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Clone' }));
-
-    expect(mockCloneMutate).toHaveBeenCalledWith({ sourceGroupId: 'group-1' });
   });
 
   it('lets admins change visibility and publish templates from the manage tab', () => {
@@ -176,18 +135,9 @@ describe('GroupLibrary', () => {
     });
   });
 
-  it('opens the preview modal for groups, supports pagination, and clones from the preview action', () => {
-    libraryGroups = [
-      {
-        id: 'group-1',
-        name: 'math',
-        displayName: 'Math Policy',
-        whitelistCount: 2,
-        blockedSubdomainCount: 1,
-        blockedPathCount: 0,
-      },
-    ];
-    groupRules = {
+  it('pages through a template preview and imports from it', () => {
+    templates = [{ id: 'template-1', name: 'starter', displayName: 'Starter Template' }];
+    templateRules = {
       data: {
         total: 60,
         hasMore: true,
@@ -199,25 +149,12 @@ describe('GroupLibrary', () => {
     renderWithQueryClient(<GroupLibrary userRole="teacher" isOpen onClose={vi.fn()} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
-
-    expect(screen.getByRole('heading', { name: /preview \(read-only\)/i })).toBeInTheDocument();
-    expect(screen.getByText('math.example.com')).toBeInTheDocument();
-
-    fireEvent.change(screen.getByPlaceholderText('Search domain...'), {
-      target: { value: 'math.example.com' },
-    });
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-
     expect(screen.getByRole('button', { name: 'Previous' })).not.toBeDisabled();
-
     fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
-    fireEvent.click(screen.getAllByRole('button', { name: 'Clone' })[1]);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[1]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Import' })[1]);
 
-    expect(mockCloneMutate).toHaveBeenCalledWith({ sourceGroupId: 'group-1' });
-    expect(
-      screen.queryByRole('heading', { name: /preview \(read-only\)/i })
-    ).not.toBeInTheDocument();
+    expect(mockImportMutate).toHaveBeenCalledWith({ templateId: 'template-1' });
   });
 
   it('opens the template preview and runs mutation invalidations on success', async () => {
@@ -262,17 +199,16 @@ describe('GroupLibrary', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[0]);
 
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('button', { name: 'Library' })).toHaveClass('bg-slate-900');
+    expect(screen.getByRole('button', { name: 'Templates' })).toHaveClass('bg-slate-900');
     expect(screen.getByPlaceholderText('Search by name...')).toHaveValue('');
     expect(mockImportMutate).toHaveBeenCalledWith({ templateId: 'template-1' });
 
-    await cloneMutationOptions?.onSuccess?.();
     await updateMutationOptions?.onSuccess?.();
     await importMutationOptions?.onSuccess?.();
     await publishMutationOptions?.onSuccess?.();
 
-    expect(invalidateQueriesSpy).toHaveBeenCalledTimes(3);
+    expect(invalidateQueriesSpy).toHaveBeenCalledTimes(2);
     expect(invalidateQueriesSpy).toHaveBeenCalledWith({ queryKey: ['groups.list'] });
-    expect(mockInvalidate).toHaveBeenCalledTimes(6);
+    expect(mockInvalidate).toHaveBeenCalledTimes(4);
   });
 });

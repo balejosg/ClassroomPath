@@ -19,18 +19,13 @@ type GroupLibraryDialogProps = {
   onClose: () => void;
   onSearchChange: (next: string) => void;
   onTabChange: (next: LibraryTab) => void;
-  libraryLoading: boolean;
   orgGroupsLoading: boolean;
   templatesLoading: boolean;
-  filteredLibrary: GroupLibraryGroup[];
   filteredOrgGroups: GroupLibraryGroup[];
   filteredTemplates: GroupLibraryTemplate[];
-  cloneDisabled: boolean;
   importDisabled: boolean;
   updateDisabled: boolean;
   publishDisabled: boolean;
-  onPreviewGroup: (groupId: string) => void;
-  onCloneGroup: (groupId: string) => void;
   onPreviewTemplate: (templateId: string) => void;
   onImportTemplate: (templateId: string) => void;
   onUpdateGroupVisibility: (groupId: string, visibility: 'private' | 'instance_public') => void;
@@ -79,25 +74,20 @@ export function GroupLibraryDialog(props: GroupLibraryDialogProps) {
             className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10"
           />
 
-          <div className="flex items-center gap-2">
-            <TabButton
-              label={t('groupLibrary.libraryTab')}
-              isActive={props.tab === 'library'}
-              onClick={() => props.onTabChange('library')}
-            />
-            <TabButton
-              label={t('groupLibrary.templatesTab')}
-              isActive={props.tab === 'templates'}
-              onClick={() => props.onTabChange('templates')}
-            />
-            {props.isAdmin && (
+          {props.isAdmin && (
+            <div className="flex items-center gap-2">
+              <TabButton
+                label={t('groupLibrary.templatesTab')}
+                isActive={props.tab === 'templates'}
+                onClick={() => props.onTabChange('templates')}
+              />
               <TabButton
                 label={t('groupLibrary.manageTab')}
                 isActive={props.tab === 'manage'}
                 onClick={() => props.onTabChange('manage')}
               />
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -169,7 +159,7 @@ export function GroupLibraryDialog(props: GroupLibraryDialogProps) {
               </div>
             )}
           </div>
-        ) : props.tab === 'templates' ? (
+        ) : (
           <div className="space-y-3">
             <div className="text-sm text-slate-600">{t('groupLibrary.templatesDescription')}</div>
 
@@ -214,53 +204,6 @@ export function GroupLibraryDialog(props: GroupLibraryDialogProps) {
                         className="p-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-60"
                         aria-label={t('groupLibrary.import')}
                         disabled={props.importDisabled}
-                      >
-                        <Copy size={16} />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {props.libraryLoading ? (
-              <div className="text-sm text-slate-500">{t('app.common.loading')}</div>
-            ) : props.filteredLibrary.length === 0 ? (
-              <div className="text-sm text-slate-500">{t('groupLibrary.emptyLibrary')}</div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {props.filteredLibrary.map((group) => (
-                  <div
-                    key={group.id}
-                    className="border border-slate-200 rounded-xl p-4 flex items-start justify-between gap-4"
-                  >
-                    <div className="min-w-0">
-                      <div className="font-semibold text-slate-900 truncate">
-                        {group.displayName || group.name}
-                      </div>
-                      <div className="text-xs text-slate-500 truncate">{group.name}</div>
-                      <div className="text-xs text-slate-500 mt-2">
-                        {t('groupLibrary.domains')}: {getGroupLibraryDomainCount(group)}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => props.onPreviewGroup(group.id)}
-                        className="p-2 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50"
-                        aria-label={t('groupLibrary.previewAction')}
-                      >
-                        <Eye size={16} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => props.onCloneGroup(group.id)}
-                        className="p-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-60"
-                        aria-label={t('groupLibrary.clone')}
-                        disabled={props.cloneDisabled}
                       >
                         <Copy size={16} />
                       </button>

@@ -7,6 +7,17 @@ export interface SelectedGroupState {
   readOnly?: boolean;
 }
 
+/** Group carried by in-app navigation; browser history can hold anything, so it is checked. */
+export function readSelectedGroupFromHistory(historyState: unknown): SelectedGroupState | null {
+  if (typeof historyState !== 'object' || historyState === null) return null;
+  const group = (historyState as { selectedGroup?: unknown }).selectedGroup;
+  if (typeof group !== 'object' || group === null) return null;
+
+  const { id, name, readOnly } = group as Record<string, unknown>;
+  if (typeof id !== 'string' || typeof name !== 'string') return null;
+  return { id, name, ...(readOnly === true ? { readOnly: true } : {}) };
+}
+
 export function getShellTitle(args: {
   activeTab: AppTab;
   admin: boolean;

@@ -41,6 +41,7 @@ export async function startOrganizationCheckout(
 ): Promise<void> {
   const { kind = 'annual', classrooms = '12', checkoutUrl = '/billing/mock-checkout' } = options;
   await mockCheckoutStart(page, checkoutUrl);
+  await page.getByTestId('onboarding-choose-school').click({ timeout: 15000 });
   await page.getByTestId('onboarding-org-name').waitFor({ state: 'visible', timeout: 15000 });
   await page.getByTestId('onboarding-org-name').fill(orgName);
   await page.getByTestId('onboarding-classrooms').fill(classrooms);
@@ -58,6 +59,7 @@ export async function completeOrgOnboarding(page: Page, orgName: string): Promis
 }
 
 export async function selectWaitForInvite(page: Page): Promise<void> {
+  await page.getByTestId('onboarding-choose-teacher').click({ timeout: 15000 });
   await page.getByTestId('onboarding-wait-invite').waitFor({ state: 'visible', timeout: 15000 });
 
   const orgSelect = page.getByTestId('onboarding-target-org');

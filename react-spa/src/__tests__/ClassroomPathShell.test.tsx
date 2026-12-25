@@ -5,6 +5,27 @@ import { BrowserRouter } from 'react-router-dom';
 
 const mockIsAdmin = vi.fn();
 
+type GroupRow = { id: string; name: string; displayName: string };
+let ownGroups: GroupRow[] = [];
+let sharedGroups: GroupRow[] = [];
+
+vi.mock('../lib/dual-trpc-provider', () => {
+  const query = (rows: () => GroupRow[]) => (_input: undefined, options: { enabled: boolean }) => ({
+    data: options.enabled ? rows() : undefined,
+    isSuccess: options.enabled,
+    isError: false,
+    refetch: vi.fn(),
+  });
+  return {
+    cpTrpcReact: {
+      groups: {
+        list: { useQuery: query(() => ownGroups) },
+        libraryList: { useQuery: query(() => sharedGroups) },
+      },
+    },
+  };
+});
+
 vi.mock('../openpath/public-shell', () => ({
   BrandingProvider: ({
     children,
@@ -132,6 +153,7 @@ vi.mock('../openpath/public-shell', () => ({
   DomainRequests: () => <div>Domain Requests View</div>,
   RulesManager: ({
     groupName,
+    readOnly,
     onBack,
   }: {
     groupId: string;
@@ -142,6 +164,7 @@ vi.mock('../openpath/public-shell', () => ({
     <div>
       <div>Rules Manager View</div>
       <div>Rules Manager for {groupName}</div>
+      <div>Read only: {String(readOnly === true)}</div>
       <button onClick={onBack}>Volver al grupo</button>
     </div>
   ),
@@ -195,6 +218,8 @@ describe('ClassroomPathShell', () => {
   beforeEach(() => {
     mockIsAdmin.mockReset();
     mockIsAdmin.mockReturnValue(true);
+    ownGroups = [];
+    sharedGroups = [];
     window.history.pushState({}, '', '/users');
   });
 
@@ -365,7 +390,7 @@ describe('ClassroomPathShell', () => {
 
     expect(screen.getByRole('heading', { name: 'Rules: Grupo de Ciencias' })).toBeInTheDocument();
     expect(screen.getByText('Rules Manager for Grupo de Ciencias')).toBeInTheDocument();
-    expect(window.location.pathname).toBe('/rules');
+    expect(window.location.pathname).toBe('/policies/grp-3');
 
     fireEvent.click(screen.getByRole('button', { name: 'Volver al grupo' }));
 
@@ -384,7 +409,7 @@ describe('ClassroomPathShell', () => {
     expect(screen.getByRole('heading', { name: 'Classroom management' })).toBeInTheDocument();
     expect(screen.getByText('Classrooms View')).toBeInTheDocument();
     expect(screen.getByText('Initial classroom: classroom-1')).toBeInTheDocument();
-    expect(window.location.pathname).toBe('/classrooms');
+    expect(window.location.pathname).toBe('/classrooms/classroom-1');
 
     fireEvent.click(screen.getByRole('button', { name: 'Consumir selección inicial' }));
     fireEvent.click(screen.getByRole('button', { name: 'Users and Roles' }));
@@ -423,7 +448,7 @@ describe('ClassroomPathShell', () => {
     expect(screen.getByRole('heading', { name: 'Classrooms' })).toBeInTheDocument();
     expect(screen.getByText('Classrooms View')).toBeInTheDocument();
     expect(screen.getByText('Initial classroom: classroom-2')).toBeInTheDocument();
-    expect(window.location.pathname).toBe('/classrooms');
+    expect(window.location.pathname).toBe('/classrooms/classroom-2');
   });
 
   it('renders domain requests when a non-admin teacher reaches the domains tab', () => {
@@ -464,7 +489,8 @@ describe('ClassroomPathShell', () => {
     renderShell();
     fireEvent.click(screen.getByRole('button', { name: 'Bell app request' }));
 
-    expect(window.location.pathname).toBe('/classrooms');
+    expect(window.location.pathname).toBe('/classrooms/classroom-9');
+    expect(window.location.search).toBe('?tab=apps');
     expect(screen.getByText('Initial classroom: classroom-9')).toBeInTheDocument();
     expect(screen.getByText('Initial detail tab: apps')).toBeInTheDocument();
 
@@ -489,9 +515,72 @@ describe('ClassroomPathShell', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Dashboard a aula' }));
 
-    expect(window.location.pathname).toBe('/classrooms');
+    expect(window.location.pathname).toBe('/classrooms/classroom-1');
     expect(screen.getByText('Initial classroom: classroom-1')).toBeInTheDocument();
     expect(screen.getByText('Initial detail tab: none')).toBeInTheDocument();
+  });
+
+  it('opens a shared classroom link on the requested tab', () => {
+    window.history.pushState({}, '', '/classrooms/classroom-7?tab=schedule');
+
+    renderShell({ userRole: 'teacher' });
+
+    expect(screen.getByText('Initial classroom: classroom-7')).toBeInTheDocument();
+    expect(screen.getByText('Initial detail tab: schedule')).toBeInTheDocument();
+  });
+
+  it('selects the classroom again when Back returns to it from another section', async () => {
+    window.history.pushState({}, '', '/classrooms/classroom-7?tab=machines');
+    renderShell();
+    fireEvent.click(screen.getByRole('button', { name: 'Consumir selección inicial' }));
+    expect(screen.getByText('Initial classroom: none')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Users and Roles' }));
+    expect(screen.getByText('Organization Users View')).toBeInTheDocument();
+    window.history.back();
+
+    expect(await screen.findByText('Initial classroom: classroom-7')).toBeInTheDocument();
+    expect(screen.getByText('Initial detail tab: machines')).toBeInTheDocument();
+  });
+
+  it('opens a shared group link as editable for the groups the user manages', () => {
+    ownGroups = [{ id: 'grp-5', name: 'mates', displayName: 'Matemáticas' }];
+    window.history.pushState({}, '', '/policies/grp-5');
+
+    renderShell({ userRole: 'teacher' });
+
+    expect(screen.getByRole('heading', { name: 'Rules: Matemáticas' })).toBeInTheDocument();
+    expect(screen.getByText('Read only: false')).toBeInTheDocument();
+  });
+
+  it('opens a shared group link read only for a group from the library', () => {
+    sharedGroups = [{ id: 'grp-6', name: 'fisica', displayName: 'Física' }];
+    window.history.pushState({}, '', '/policies/grp-6');
+
+    renderShell({ userRole: 'teacher' });
+
+    expect(screen.getByText('Rules Manager for Física')).toBeInTheDocument();
+    expect(screen.getByText('Read only: true')).toBeInTheDocument();
+  });
+
+  it('explains a group link the user cannot open and leads back to the groups', () => {
+    window.history.pushState({}, '', '/policies/grp-unknown');
+
+    renderShell({ userRole: 'teacher' });
+    expect(screen.getByRole('alert')).toHaveTextContent('This group is not available');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back to groups' }));
+    expect(screen.getByText('Groups View')).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/policies');
+  });
+
+  it('sends the old rules path to the groups list', () => {
+    window.history.pushState({}, '', '/rules');
+
+    renderShell();
+
+    expect(screen.getByText('Groups View')).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/policies');
   });
 
   it('opens the request list from the header bell "view all"', () => {
@@ -505,16 +594,14 @@ describe('ClassroomPathShell', () => {
     expect(screen.getByText('Domain Requests View')).toBeInTheDocument();
   });
 
-  it('shows the policy-library action on Políticas and opens the dialog for admins', () => {
+  it('shows a single templates action on Políticas and opens the dialog for admins', () => {
     mockIsAdmin.mockReturnValue(true);
     window.history.pushState({}, '', '/policies');
 
     renderShell({ userRole: 'admin' });
 
-    // El nombre accesible del botón es su aria-label ("Open group library"),
-    // no el texto visible ("Import from library").
-    const button = screen.getByRole('button', { name: /group library/i });
-    expect(button).toHaveTextContent(/Import from library/i);
+    const button = screen.getByRole('button', { name: /template catalog/i });
+    expect(button).toHaveTextContent('Templates');
 
     fireEvent.click(button);
     expect(screen.getByText('Library dialog')).toBeInTheDocument();
@@ -526,6 +613,6 @@ describe('ClassroomPathShell', () => {
 
     renderShell({ userRole: 'student' });
 
-    expect(screen.queryByRole('button', { name: /group library/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /template catalog/i })).toBeNull();
   });
 });

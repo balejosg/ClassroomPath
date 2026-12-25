@@ -82,12 +82,14 @@ export class OnboardingPage {
   }
 
   async createOrganization(name: string) {
+    await this.page.getByTestId('onboarding-choose-school').click();
     await this.orgNameInput.fill(name);
     await this.classroomsInput.fill('12');
     await this.annualCheckoutButton.click();
   }
 
   async requestAccess() {
+    await this.page.getByTestId('onboarding-choose-teacher').click();
     // Select first available org (placeholder is index 0).
     await this.targetOrgSelect.waitFor({ state: 'visible', timeout: 10000 });
     const optionCount = await this.targetOrgSelect.locator('option').count();

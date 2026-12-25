@@ -42,14 +42,8 @@ describe('group-library-helpers', () => {
     ).toBe(9);
   });
 
-  it('returns the correct preview copy for groups and templates', () => {
-    expect(getRulesPreviewCopy('group', tEs)).toEqual({
-      title: 'Vista previa (solo lectura)',
-      subtitle: 'Puedes clonar para editar.',
-      primaryActionLabel: 'Clonar',
-    });
-
-    expect(getRulesPreviewCopy('template', tEs)).toEqual({
+  it('returns the correct preview copy for templates', () => {
+    expect(getRulesPreviewCopy(tEs)).toEqual({
       title: 'Vista previa de plantilla',
       subtitle: 'Puedes importar para editar.',
       primaryActionLabel: 'Importar',

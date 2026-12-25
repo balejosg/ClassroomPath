@@ -1,4 +1,4 @@
-export type LibraryTab = 'library' | 'templates' | 'manage';
+export type LibraryTab = 'templates' | 'manage';
 
 export type GroupLibraryGroup = {
   id: string;
@@ -30,10 +30,7 @@ export type RulesPage = {
   hasMore: boolean;
 };
 
-export type PreviewKind = 'group' | 'template';
-
 export type PreviewState = {
-  kind: PreviewKind;
   id: string;
   search: string;
   offset: number;
@@ -65,15 +62,7 @@ export function getGroupLibraryDomainCount(group: {
   return group.whitelistCount + group.blockedSubdomainCount + group.blockedPathCount;
 }
 
-export function getRulesPreviewCopy(kind: PreviewKind, t: ClassroomPathT) {
-  if (kind === 'group') {
-    return {
-      title: t('groupLibrary.preview.groupTitle'),
-      subtitle: t('groupLibrary.preview.groupSubtitle'),
-      primaryActionLabel: t('groupLibrary.clone'),
-    };
-  }
-
+export function getRulesPreviewCopy(t: ClassroomPathT) {
   return {
     title: t('groupLibrary.preview.templateTitle'),
     subtitle: t('groupLibrary.preview.templateSubtitle'),

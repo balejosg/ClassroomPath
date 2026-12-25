@@ -30,15 +30,11 @@ export function GroupLibrary({
   const queryClient = useQueryClient();
   const cpUtils = cpTrpcReact.useUtils();
 
-  const [tab, setTab] = useState<LibraryTab>('library');
+  const [tab, setTab] = useState<LibraryTab>('templates');
   const [search, setSearch] = useState('');
   const [preview, setPreview] = useState<PreviewState>(null);
 
   const rulesLimit = 50;
-
-  const libraryQuery = cpTrpcReact.groups.libraryList.useQuery(undefined, {
-    enabled: canUse && isOpen,
-  });
 
   const orgGroupsQuery = cpTrpcReact.groups.list.useQuery(undefined, {
     enabled: canUse && isOpen && isAdmin,
@@ -48,27 +44,15 @@ export function GroupLibrary({
     enabled: canUse && isOpen,
   });
 
-  const rulesQuery = cpTrpcReact.groups.listRulesPaginated.useQuery(
-    {
-      groupId: preview?.kind === 'group' ? preview.id : '',
-      limit: rulesLimit,
-      offset: preview?.offset ?? 0,
-      search: preview?.search.trim() ? preview.search.trim() : undefined,
-    },
-    {
-      enabled: canUse && isOpen && preview?.kind === 'group',
-    }
-  );
-
   const templateRulesQuery = cpTrpcReact.templates.listRulesPaginated.useQuery(
     {
-      templateId: preview?.kind === 'template' ? preview.id : '',
+      templateId: preview?.id ?? '',
       limit: rulesLimit,
       offset: preview?.offset ?? 0,
       search: preview?.search.trim() ? preview.search.trim() : undefined,
     },
     {
-      enabled: canUse && isOpen && preview?.kind === 'template',
+      enabled: canUse && isOpen && preview !== null,
     }
   );
 
@@ -87,10 +71,6 @@ export function GroupLibrary({
     await Promise.all([invalidateOpenPathGroupsList(), cpUtils.groups.list.invalidate()]);
   };
 
-  const cloneMutation = cpTrpcReact.groups.clone.useMutation({
-    onSuccess: invalidateGroupLists,
-  });
-
   const updateMutation = cpTrpcReact.groups.update.useMutation({
     onSuccess: invalidateGroupLists,
   });
@@ -105,19 +85,8 @@ export function GroupLibrary({
     },
   });
 
-  const libraryGroups = (libraryQuery.data ?? []) as GroupLibraryGroup[];
   const orgGroups = (orgGroupsQuery.data ?? []) as GroupLibraryGroup[];
   const templates = (templatesQuery.data ?? []) as GroupLibraryTemplate[];
-
-  const filteredLibrary = useMemo(
-    () =>
-      filterGroupLibraryItems(
-        libraryGroups,
-        search,
-        (group) => `${group.displayName ?? ''} ${group.name ?? ''}`
-      ),
-    [libraryGroups, search]
-  );
 
   const filteredOrgGroups = useMemo(
     () =>
@@ -141,7 +110,7 @@ export function GroupLibrary({
   );
 
   const close = () => {
-    setTab('library');
+    setTab('templates');
     setSearch('');
     setPreview(null);
     onClose();
@@ -149,10 +118,7 @@ export function GroupLibrary({
 
   if (!canUse) return null;
 
-  const previewCopy = preview ? getRulesPreviewCopy(preview.kind, t) : null;
-  const previewPage = preview?.kind === 'group' ? rulesQuery.data : templateRulesQuery.data;
-  const previewLoading =
-    preview?.kind === 'group' ? rulesQuery.isLoading : templateRulesQuery.isLoading;
+  const previewCopy = getRulesPreviewCopy(t);
 
   return (
     <>
@@ -165,22 +131,15 @@ export function GroupLibrary({
             onClose={close}
             onSearchChange={setSearch}
             onTabChange={setTab}
-            libraryLoading={libraryQuery.isLoading}
             orgGroupsLoading={orgGroupsQuery.isLoading}
             templatesLoading={templatesQuery.isLoading}
-            filteredLibrary={filteredLibrary}
             filteredOrgGroups={filteredOrgGroups}
             filteredTemplates={filteredTemplates}
-            cloneDisabled={cloneMutation.isPending}
             importDisabled={importTemplateMutation.isPending}
             updateDisabled={updateMutation.isPending}
             publishDisabled={publishTemplateMutation.isPending}
-            onPreviewGroup={(groupId) =>
-              setPreview({ kind: 'group', id: groupId, search: '', offset: 0 })
-            }
-            onCloneGroup={(groupId) => cloneMutation.mutate({ sourceGroupId: groupId })}
             onPreviewTemplate={(templateId) =>
-              setPreview({ kind: 'template', id: templateId, search: '', offset: 0 })
+              setPreview({ id: templateId, search: '', offset: 0 })
             }
             onImportTemplate={(templateId) => importTemplateMutation.mutate({ templateId })}
             onUpdateGroupVisibility={(groupId, visibility) =>
@@ -196,7 +155,7 @@ export function GroupLibrary({
             t={t}
           />
 
-          {preview !== null && previewCopy && (
+          {preview !== null && (
             <RulesPreviewModal
               title={previewCopy.title}
               subtitle={previewCopy.subtitle}
@@ -207,22 +166,11 @@ export function GroupLibrary({
                 )
               }
               primaryActionLabel={previewCopy.primaryActionLabel}
-              onPrimaryAction={() => {
-                if (preview.kind === 'group') {
-                  cloneMutation.mutate({ sourceGroupId: preview.id });
-                  return;
-                }
-
-                importTemplateMutation.mutate({ templateId: preview.id });
-              }}
-              primaryActionDisabled={
-                preview.kind === 'group'
-                  ? cloneMutation.isPending
-                  : importTemplateMutation.isPending
-              }
+              onPrimaryAction={() => importTemplateMutation.mutate({ templateId: preview.id })}
+              primaryActionDisabled={importTemplateMutation.isPending}
               onClose={() => setPreview(null)}
-              isLoading={previewLoading}
-              page={previewPage}
+              isLoading={templateRulesQuery.isLoading}
+              page={templateRulesQuery.data}
               offset={preview.offset}
               onPrevPage={() =>
                 setPreview((current) =>

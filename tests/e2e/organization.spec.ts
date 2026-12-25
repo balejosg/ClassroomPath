@@ -51,6 +51,7 @@ test.describe('Organization Creation', () => {
     await loginAsOnboardingUser(page, 10);
 
     await expect(page.getByText(/¡Bienvenido|Welcome/i)).toBeVisible({ timeout: 10000 });
+    await page.getByTestId('onboarding-choose-school').click();
     await page.getByPlaceholder(/Ej: Colegio|organization/i).fill(testOrg.name);
     await page.getByTestId('onboarding-classrooms').fill('12');
     await page.getByTestId('onboarding-start-annual').click();
@@ -63,6 +64,7 @@ test.describe('Organization Creation', () => {
     await loginAsOnboardingUser(page, 1);
 
     await expect(page.getByText(/¡Bienvenido|Welcome/i)).toBeVisible({ timeout: 10000 });
+    await page.getByTestId('onboarding-choose-school').click();
     await page.getByTestId('onboarding-start-annual').click();
 
     await expect(
@@ -83,6 +85,7 @@ test.describe('Organization Creation', () => {
     await loginAsOnboardingUser(page, 11);
 
     await expect(page.getByText(/¡Bienvenido|Welcome/i)).toBeVisible({ timeout: 10000 });
+    await page.getByTestId('onboarding-choose-teacher').click();
     await expect(page.getByTestId('onboarding-create-org')).toHaveCount(0);
     await expect(page.getByTestId('onboarding-target-org')).toHaveCount(0);
     await expect(page.getByTestId('onboarding-access-policy')).toBeVisible();

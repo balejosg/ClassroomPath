@@ -68,9 +68,11 @@ describe('Onboarding policy UI', () => {
     };
 
     render(<Onboarding onOrgCreated={onOrgCreated} onWaitClick={onWaitClick} />);
+    fireEvent.click(screen.getByTestId('onboarding-choose-school'));
 
     expect(screen.queryByText('Contratar cuota anual')).not.toBeInTheDocument();
     expect(screen.getByText('Soy un centro público')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('onboarding-switch-path'));
     expect(screen.queryByTestId('onboarding-target-org')).not.toBeInTheDocument();
     expect(screen.getByTestId('onboarding-access-policy')).toBeInTheDocument();
     expect(screen.getByTestId('onboarding-wait-invite')).toBeInTheDocument();
@@ -88,6 +90,7 @@ describe('Onboarding policy UI', () => {
     };
 
     render(<Onboarding onOrgCreated={onOrgCreated} onWaitClick={onWaitClick} />);
+    fireEvent.click(screen.getByTestId('onboarding-choose-teacher'));
 
     expect(screen.queryByTestId('onboarding-target-org')).not.toBeInTheDocument();
 
@@ -99,9 +102,11 @@ describe('Onboarding policy UI', () => {
 
   it('keeps both onboarding paths visible when the server policy enables them', () => {
     render(<Onboarding onOrgCreated={onOrgCreated} onWaitClick={onWaitClick} />);
+    fireEvent.click(screen.getByTestId('onboarding-choose-school'));
 
     expect(screen.getByText('Contratar cuota anual')).toBeInTheDocument();
     expect(screen.getByText('Empezar piloto')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('onboarding-switch-path'));
     expect(screen.getByTestId('onboarding-target-org')).toBeInTheDocument();
     expect(screen.getByText('Org 1')).toBeInTheDocument();
   });
@@ -118,6 +123,7 @@ describe('Onboarding policy UI', () => {
     };
 
     render(<Onboarding onOrgCreated={onOrgCreated} onWaitClick={onWaitClick} />);
+    fireEvent.click(screen.getByTestId('onboarding-choose-teacher'));
 
     expect(screen.getByTestId('onboarding-target-org')).toHaveValue('org_1');
     fireEvent.click(screen.getByTestId('onboarding-wait-invite'));

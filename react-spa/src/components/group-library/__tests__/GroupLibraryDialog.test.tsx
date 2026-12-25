@@ -12,7 +12,7 @@ function renderDialog(
   tab: LibraryTab,
   overrides?: Partial<React.ComponentProps<typeof GroupLibraryDialog>>
 ) {
-  const libraryGroups: GroupLibraryGroup[] = [
+  const orgGroups: GroupLibraryGroup[] = [
     {
       id: 'group-1',
       name: 'math',
@@ -40,18 +40,13 @@ function renderDialog(
     onClose: () => undefined,
     onSearchChange: () => undefined,
     onTabChange: () => undefined,
-    libraryLoading: false,
     orgGroupsLoading: false,
     templatesLoading: false,
-    filteredLibrary: libraryGroups,
-    filteredOrgGroups: libraryGroups,
+    filteredOrgGroups: orgGroups,
     filteredTemplates: templates,
-    cloneDisabled: false,
     importDisabled: false,
     updateDisabled: false,
     publishDisabled: false,
-    onPreviewGroup: () => undefined,
-    onCloneGroup: () => undefined,
     onPreviewTemplate: () => undefined,
     onImportTemplate: () => undefined,
     onUpdateGroupVisibility: () => undefined,
@@ -67,9 +62,9 @@ describe('GroupLibraryDialog', () => {
   it('renders through an accessible localized dialog shell', () => {
     const onClose = vi.fn();
 
-    renderDialog('library', { onClose });
+    renderDialog('templates', { onClose });
 
-    expect(screen.getByRole('dialog', { name: /Biblioteca\ de\ grupos/i })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /Catálogo de plantillas/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cerrar' })).toBeInTheDocument();
     expect(screen.getByTestId('group-library-dialog-controls')).toBeInTheDocument();
     expect(screen.getByTestId('group-library-dialog-body')).toHaveClass('overflow-y-auto');
@@ -79,21 +74,19 @@ describe('GroupLibraryDialog', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('renders the library tab and wires preview plus clone actions', () => {
-    const onPreviewGroup = vi.fn();
-    const onCloneGroup = vi.fn();
+  it('has no tab for shared groups, which the Groups page already lists', () => {
+    renderDialog('templates');
 
-    renderDialog('library', { onPreviewGroup, onCloneGroup });
+    expect(screen.getByRole('button', { name: 'Plantillas' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Biblioteca' })).not.toBeInTheDocument();
+    expect(screen.getByText(/pestaña «Biblioteca» de la página de grupos/)).toBeInTheDocument();
+  });
 
-    expect(screen.getByRole('heading', { name: /Biblioteca\ de\ grupos/i })).toBeInTheDocument();
-    expect(screen.getByText('Math Policy')).toBeInTheDocument();
-    expect(screen.getByText('Dominios: 3')).toBeInTheDocument();
+  it('shows teachers the templates without a tab bar', () => {
+    renderDialog('templates', { isAdmin: false });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Vista previa' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Clonar' }));
-
-    expect(onPreviewGroup).toHaveBeenCalledWith('group-1');
-    expect(onCloneGroup).toHaveBeenCalledWith('group-1');
+    expect(screen.getByText('Starter Template')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Plantillas' })).not.toBeInTheDocument();
   });
 
   it('renders the templates tab and forwards import actions', () => {
@@ -130,14 +123,14 @@ describe('GroupLibraryDialog', () => {
     fireEvent.change(screen.getByPlaceholderText('Buscar por nombre...'), {
       target: { value: 'math' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Biblioteca' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Plantillas' }));
     fireEvent.change(screen.getByDisplayValue('Privado'), {
       target: { value: 'instance_public' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Publicar plantilla' }));
 
     expect(onSearchChange).toHaveBeenCalledWith('math');
-    expect(onTabChange).toHaveBeenCalledWith('library');
+    expect(onTabChange).toHaveBeenCalledWith('templates');
     expect(onUpdateGroupVisibility).toHaveBeenCalledWith('group-1', 'instance_public');
     expect(onPublishTemplate).toHaveBeenCalledWith({
       id: 'group-1',

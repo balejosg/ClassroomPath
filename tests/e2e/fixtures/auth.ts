@@ -57,6 +57,7 @@ export async function registerUser(page: Page, user: TestUser): Promise<void> {
   );
 
   const successLocators = [
+    page.getByTestId('onboarding-choose-teacher'),
     page.getByTestId('onboarding-org-name'),
     page.getByTestId('onboarding-wait-invite'),
     page.getByTestId('waiting-check-now'),
@@ -147,6 +148,7 @@ export async function loginUser(page: Page, email: string, password: string): Pr
       await page.waitForLoadState('domcontentloaded');
 
       const successLocators = [
+        page.getByTestId('onboarding-choose-teacher'),
         page.getByTestId('onboarding-org-name'),
         page.getByTestId('onboarding-wait-invite'),
         page.getByTestId('waiting-check-now'),

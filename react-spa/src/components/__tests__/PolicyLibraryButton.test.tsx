@@ -17,8 +17,8 @@ describe('PolicyLibraryButton', () => {
   it('renders the labelled action and fires onClick', () => {
     const onClick = renderButton();
 
-    const button = screen.getByRole('button', { name: /group library/i });
-    expect(button).toHaveTextContent(/Import from library/i);
+    const button = screen.getByRole('button', { name: /template catalog/i });
+    expect(button).toHaveTextContent('Templates');
 
     fireEvent.click(button);
     expect(onClick).toHaveBeenCalledTimes(1);

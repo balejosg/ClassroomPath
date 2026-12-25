@@ -4,6 +4,7 @@ import { waitForAnyVisible } from './retry';
 
 export async function waitForPostAuthScreen(page: Page, timeout = 20000): Promise<void> {
   const candidates = [
+    page.getByTestId('onboarding-choose-teacher'),
     page.getByTestId('onboarding-org-name'),
     page.getByTestId('onboarding-wait-invite'),
     page.getByTestId('waiting-check-now'),

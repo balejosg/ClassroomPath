@@ -134,10 +134,19 @@ export function OnboardingInvitationCard(props: {
         <div className="rounded-lg bg-green-100 p-3 text-green-600">
           <Users size={32} />
         </div>
-        <h2 className="text-xl font-bold text-gray-800">{t('onboarding.invitation.waitTitle')}</h2>
+        <h2 className="text-xl font-bold text-gray-800">{t('onboarding.join.title')}</h2>
       </div>
-      <p className="mb-8 text-gray-600 leading-relaxed">{t('onboarding.invitation.body')}</p>
-      <div className="mt-auto">
+      <ol
+        data-testid="onboarding-join-steps"
+        className="mb-8 list-decimal space-y-2 pl-5 text-gray-700 leading-relaxed"
+      >
+        <li>{t('onboarding.join.step1')}</li>
+        <li>{t('onboarding.join.step2')}</li>
+        <li>{t('onboarding.join.step3')}</li>
+      </ol>
+      <div className="mt-auto border-t border-slate-200 pt-6">
+        <h3 className="font-semibold text-gray-800">{t('onboarding.join.requestTitle')}</h3>
+        <p className="mb-4 mt-1 text-sm text-gray-600">{t('onboarding.invitation.body')}</p>
         {!shouldShowOnboardingAccessPolicyNotice(props.onboardingPolicy) ? (
           <div className="mb-4">
             <label className="mb-2 block text-sm font-semibold text-gray-700">

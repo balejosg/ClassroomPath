@@ -71,6 +71,8 @@ test.describe('Domain approval regression flow', () => {
       const pendingBefore = parsePendingCounter(await pendingSummary.innerText());
       expect(pendingBefore).toBeGreaterThan(0);
 
+      // Reviewed requests leave the list when it only shows pending ones.
+      await selectFilter('Filtrar por estado', 'all');
       await searchInput.fill(domainToApprove);
       await expect(approveRow).toBeVisible({ timeout: 15000 });
 

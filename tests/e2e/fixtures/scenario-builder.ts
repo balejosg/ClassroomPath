@@ -32,6 +32,7 @@ export function createE2EScenarioBuilder(
       await registerUser(page, user);
       await expect(page.getByText(/Bienvenido|Welcome/i)).toBeVisible({ timeout: 10000 });
 
+      await page.getByTestId('onboarding-choose-teacher').click();
       const orgSelect = page.getByTestId('onboarding-target-org');
       const hasDirectorySelector = await orgSelect.isVisible().catch(() => false);
       if (hasDirectorySelector) {

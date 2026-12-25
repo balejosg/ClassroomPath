@@ -17,6 +17,7 @@ import { CLASSROOMPATH_BRAND_ASSETS } from '../brand-assets';
 import { OnboardingAlert } from './onboarding/OnboardingAlerts';
 import { OnboardingFeatureStrip } from './onboarding/OnboardingFeatureStrip';
 import { OnboardingBillingCard, OnboardingInvitationCard } from './onboarding/OnboardingCards';
+import { OnboardingRoleChoice, type OnboardingPath } from './onboarding/OnboardingRoleChoice';
 import { useClassroomPathT } from '../i18n/classroompath-i18n';
 
 interface Props {
@@ -28,6 +29,8 @@ interface Props {
 
 export function Onboarding({ initialOrgName, onWaitClick, onLogout }: Props) {
   const t = useClassroomPathT();
+  // Someone who already belongs to an organization is renewing it, not joining one.
+  const [path, setPath] = useState<OnboardingPath | null>(initialOrgName ? 'school' : null);
   const [orgName, setOrgName] = useState(initialOrgName ?? '');
   const [classrooms, setClassrooms] = useState('12');
   const [targetOrgId, setTargetOrgId] = useState('');
@@ -55,6 +58,12 @@ export function Onboarding({ initialOrgName, onWaitClick, onLogout }: Props) {
       setTargetOrgId(nextTargetOrgId);
     }
   }, [onboardingPolicy, orgsQuery.data, targetOrgId]);
+
+  const choosePath = (nextPath: OnboardingPath) => {
+    setError('');
+    setNotice('');
+    setPath(nextPath);
+  };
 
   const getBillingInput = () => {
     setError('');
@@ -141,49 +150,72 @@ export function Onboarding({ initialOrgName, onWaitClick, onLogout }: Props) {
         </h1>
         <p className="text-center text-gray-600 mb-10">{t('onboarding.subtitle')}</p>
 
-        <img
-          src={CLASSROOMPATH_BRAND_ASSETS.onboardingGovernance}
-          alt=""
-          aria-hidden="true"
-          data-testid="onboarding-governance-illustration"
-          className="mx-auto mb-10 aspect-[8/5] w-full max-w-3xl rounded-lg object-cover shadow-sm"
-        />
+        {path === null ? (
+          <>
+            <img
+              src={CLASSROOMPATH_BRAND_ASSETS.onboardingGovernance}
+              alt=""
+              aria-hidden="true"
+              data-testid="onboarding-governance-illustration"
+              className="mx-auto mb-10 aspect-[8/5] w-full max-w-3xl rounded-lg object-cover shadow-sm"
+            />
 
-        <OnboardingFeatureStrip />
+            <OnboardingFeatureStrip />
+          </>
+        ) : null}
 
         {error ? <OnboardingAlert tone="error" message={error} /> : null}
 
         {notice ? <OnboardingAlert tone="success" message={notice} /> : null}
 
-        <div className="grid gap-8 md:grid-cols-2">
-          <OnboardingBillingCard
-            allowsOnlineCheckout={allowsOnlineCheckout}
-            billingInput={{ orgName, classrooms }}
-            checkoutPending={checkoutMutation.isPending}
-            manualRequestPending={manualRequestMutation.isPending}
-            onBillingInputChange={(field, value) => {
-              if (field === 'orgName') {
-                setOrgName(value);
-                return;
-              }
+        {path === null ? (
+          <OnboardingRoleChoice onChoose={choosePath} />
+        ) : (
+          <div className="mx-auto max-w-xl">
+            {path === 'school' ? (
+              <OnboardingBillingCard
+                allowsOnlineCheckout={allowsOnlineCheckout}
+                billingInput={{ orgName, classrooms }}
+                checkoutPending={checkoutMutation.isPending}
+                manualRequestPending={manualRequestMutation.isPending}
+                onBillingInputChange={(field, value) => {
+                  if (field === 'orgName') {
+                    setOrgName(value);
+                    return;
+                  }
 
-              setClassrooms(value);
-            }}
-            onCheckout={handleCheckout}
-            onManualRequest={handleManualRequest}
-          />
-          <OnboardingInvitationCard
-            allowOrgDirectory={allowOrgDirectory}
-            onboardingPolicy={onboardingPolicy}
-            organizations={orgsQuery.data ?? []}
-            organizationsPending={orgsQuery.isPending}
-            organizationsError={orgsQuery.isError}
-            targetOrgId={targetOrgId}
-            waitPending={waitMutation.isPending}
-            onTargetOrgChange={setTargetOrgId}
-            onWait={handleWait}
-          />
-        </div>
+                  setClassrooms(value);
+                }}
+                onCheckout={handleCheckout}
+                onManualRequest={handleManualRequest}
+              />
+            ) : (
+              <OnboardingInvitationCard
+                allowOrgDirectory={allowOrgDirectory}
+                onboardingPolicy={onboardingPolicy}
+                organizations={orgsQuery.data ?? []}
+                organizationsPending={orgsQuery.isPending}
+                organizationsError={orgsQuery.isError}
+                targetOrgId={targetOrgId}
+                waitPending={waitMutation.isPending}
+                onTargetOrgChange={setTargetOrgId}
+                onWait={handleWait}
+              />
+            )}
+            <div className="mt-6 text-center">
+              <button
+                type="button"
+                data-testid="onboarding-switch-path"
+                onClick={() => choosePath(path === 'school' ? 'teacher' : 'school')}
+                className="text-sm font-medium text-blue-700 underline hover:text-blue-900"
+              >
+                {path === 'school'
+                  ? t('onboarding.choice.switchToTeacher')
+                  : t('onboarding.choice.switchToSchool')}
+              </button>
+            </div>
+          </div>
+        )}
 
         {onLogout && (
           <div className="mt-10 text-center">

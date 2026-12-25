@@ -60,6 +60,7 @@ async function mockStableHiddenDirectoryOnboarding(page: Page): Promise<void> {
 async function expectHiddenOrganizationDirectory(
   page: import('@playwright/test').Page
 ): Promise<void> {
+  await page.getByTestId('onboarding-choose-teacher').click();
   await expect(page.getByTestId('onboarding-access-policy')).toBeVisible({ timeout: 10000 });
   await expect(page.getByTestId('onboarding-target-org')).toHaveCount(0);
 }

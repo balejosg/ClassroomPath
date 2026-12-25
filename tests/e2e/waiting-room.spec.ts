@@ -115,6 +115,7 @@ test.describe('Waiting Room Flow', () => {
     });
 
     await registerUser(page, testUser);
+    await page.getByTestId('onboarding-choose-teacher').click();
     await expect(page.getByTestId('onboarding-access-policy')).toBeVisible({ timeout: 10000 });
     await expect(page.getByTestId('onboarding-target-org')).toHaveCount(0);
 

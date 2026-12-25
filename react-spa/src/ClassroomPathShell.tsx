@@ -5,6 +5,8 @@
  * OpenPath via src/openpath/public-shell, and CP-only views (OrganizationUsers,
  * DomainRequestsPage, DomainRequestApprovalPage).  Routing helpers and title logic live in
  * src/app/classroom-path-shell-routing.ts and classroom-path-shell-state.ts respectively.
+ * The open classroom (/classrooms/:id?tab=) and group (/policies/:id) live in the URL, so
+ * reload, Back/Forward and shared links reach the same screen.
  * isAdmin() comes from src/openpath/public-auth.  The topBanner slot is injected by
  * ClassroomPathApp (BillingStatusBanner).  This module has no boot or auth responsibility --
  * all auth/onboarding gating is handled upstream in ClassroomPathApp via useClassroomPathBoot.
@@ -14,7 +16,6 @@ import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-
 
 import {
   BrandingProvider,
-  Classrooms,
   Dashboard,
   Groups,
   Header,
@@ -26,23 +27,29 @@ import { isAdmin } from './openpath/public-auth';
 import { CLASSROOMPATH_BRANDING } from './brand-assets';
 
 import { GroupLibrary } from './components/GroupLibrary';
-import EnrollmentPinPanel from './components/EnrollmentPinPanel';
-import WindowsOfflineInstallerAction from './components/WindowsOfflineInstallerAction';
+import { ClassroomsRoute } from './components/ClassroomsRoute';
 import { PolicyLibraryButton } from './components/PolicyLibraryButton';
 import { OrganizationUsers } from './views/OrganizationUsers';
 import { DomainRequestsPage } from './views/DomainRequestsPage';
 import { DomainRequestApprovalPage } from './views/DomainRequestApprovalPage';
 import { SettingsPage } from './views/SettingsPage';
 import {
+  getGroupIdFromPathname,
+  getPathForClassroom,
+  getPathForGroup,
   getPathForTab,
   getTabFromPathname,
   normalizeShellPathname,
   type AppTab,
 } from './app/classroom-path-shell-routing';
-import { getShellTitle, type SelectedGroupState } from './app/classroom-path-shell-state';
+import {
+  getShellTitle,
+  readSelectedGroupFromHistory,
+  type SelectedGroupState,
+} from './app/classroom-path-shell-state';
+import { useRulesGroup } from './app/use-rules-group';
+import { GroupRulesPlaceholder } from './components/GroupRulesPlaceholder';
 import { useClassroomPathT } from './i18n/classroompath-i18n';
-
-interface SelectedGroup extends SelectedGroupState {}
 
 type ClassroomPathShellProps = {
   topBanner?: React.ReactNode;
@@ -61,11 +68,12 @@ function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellPr
   const isClassroomsView = activeTab === 'classrooms';
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [selectedGroup, setSelectedGroup] = useState<SelectedGroup | null>(null);
-  const [pendingSelectedClassroomId, setPendingSelectedClassroomId] = useState<string | null>(null);
-  const [pendingClassroomDetailTab, setPendingClassroomDetailTab] = useState<{
-    tab: 'apps';
-  } | null>(null);
+  const rulesGroup = useRulesGroup(
+    getGroupIdFromPathname(pathname),
+    readSelectedGroupFromHistory(location.state)
+  );
+  const selectedGroup = rulesGroup.kind === 'ready' ? rulesGroup.group : null;
+
   const [libraryOpen, setLibraryOpen] = useState(false);
   const admin = isAdmin();
   const t = useClassroomPathT();
@@ -74,11 +82,6 @@ function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellPr
   const libraryAction = canUseLibrary ? (
     <PolicyLibraryButton onClick={() => setLibraryOpen(true)} />
   ) : undefined;
-  const ClassroomsWithEnrollmentPin = Classrooms as React.ComponentType<
-    React.ComponentProps<typeof Classrooms> & {
-      renderEnrollmentPinPanel?: (classroomId: string, variant: 'bar' | 'modal') => React.ReactNode;
-    }
-  >;
   const TeacherDashboardWithClassroomNav = TeacherDashboard as React.ComponentType<
     React.ComponentProps<typeof TeacherDashboard> & {
       onNavigateToClassroom?: (classroom: { id: string; name: string }) => void;
@@ -107,15 +110,11 @@ function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellPr
   );
 
   const navigateToTab = (tab: AppTab) => {
-    setPendingSelectedClassroomId(null);
-    setPendingClassroomDetailTab(null);
     setSidebarOpen(false);
     navigate(getPathForTab(tab));
   };
 
   const openPendingRequests = (requestId?: string) => {
-    setPendingSelectedClassroomId(null);
-    setPendingClassroomDetailTab(null);
     setSidebarOpen(false);
     navigate(
       requestId
@@ -124,32 +123,21 @@ function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellPr
     );
   };
 
-  const handleNavigateToRules = (group: SelectedGroup) => {
-    setSelectedGroup(group);
-    navigate('/rules');
+  const handleNavigateToRules = (group: SelectedGroupState) => {
+    navigate(getPathForGroup(group.id), { state: { selectedGroup: group } });
   };
 
   const handleBackFromRules = () => {
-    setSelectedGroup(null);
-    navigate('/policies');
+    navigate(getPathForTab('groups'));
   };
 
   const handleNavigateToClassroom = (classroom: { id: string; name: string }) => {
-    setPendingSelectedClassroomId(classroom.id);
-    setPendingClassroomDetailTab(null);
-    navigate('/classrooms');
+    navigate(getPathForClassroom(classroom.id));
   };
 
   const openAppRequest = (classroomId: string) => {
-    setPendingSelectedClassroomId(classroomId);
-    setPendingClassroomDetailTab({ tab: 'apps' });
     setSidebarOpen(false);
-    navigate(getPathForTab('classrooms'));
-  };
-
-  const handlePendingSelectedClassroomIdConsumed = () => {
-    setPendingSelectedClassroomId(null);
-    setPendingClassroomDetailTab(null);
+    navigate(getPathForClassroom(classroomId, 'apps'));
   };
 
   const renderDashboard = () =>
@@ -216,29 +204,8 @@ function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellPr
               <Route path="/" element={renderDashboard()} />
               <Route path="/dashboard" element={<Navigate replace to="/" />} />
               <Route
-                path="/classrooms"
-                element={
-                  <ClassroomsWithEnrollmentPin
-                    canDeleteClassroom={userRole === 'admin' || userRole === 'teacher'}
-                    initialSelectedClassroomId={pendingSelectedClassroomId}
-                    onInitialSelectedClassroomIdConsumed={handlePendingSelectedClassroomIdConsumed}
-                    initialDetailTab={pendingClassroomDetailTab}
-                    renderWindowsInstallAction={
-                      admin
-                        ? (classroomId) => (
-                            <WindowsOfflineInstallerAction classroomId={classroomId} />
-                          )
-                        : undefined
-                    }
-                    renderEnrollmentPinPanel={
-                      admin
-                        ? (classroomId, variant) => (
-                            <EnrollmentPinPanel classroomId={classroomId} variant={variant} />
-                          )
-                        : undefined
-                    }
-                  />
-                }
+                path="/classrooms/:classroomId?"
+                element={<ClassroomsRoute admin={admin} userRole={userRole} />}
               />
               <Route
                 path="/policies"
@@ -247,23 +214,22 @@ function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellPr
                 }
               />
               <Route
-                path="/rules"
+                path="/policies/:groupId"
                 element={
                   selectedGroup ? (
                     <RulesManager
+                      key={selectedGroup.id}
                       groupId={selectedGroup.id}
                       groupName={selectedGroup.name}
                       readOnly={selectedGroup.readOnly}
                       onBack={handleBackFromRules}
                     />
                   ) : (
-                    <Groups
-                      onNavigateToRules={handleNavigateToRules}
-                      headerActions={libraryAction}
-                    />
+                    <GroupRulesPlaceholder state={rulesGroup} onBack={handleBackFromRules} />
                   )
                 }
               />
+              <Route path="/rules" element={<Navigate replace to="/policies" />} />
               <Route
                 path="/users"
                 element={admin ? <OrganizationUsers /> : renderTeacherFallback()}
