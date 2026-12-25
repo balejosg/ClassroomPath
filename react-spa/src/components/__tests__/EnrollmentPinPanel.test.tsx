@@ -19,7 +19,7 @@ vi.mock('../../lib/cp-trpc', () => ({
 }));
 
 vi.mock('../../i18n/classroompath-i18n', () => ({
-  useClassroomPathT: () => (key: string, params?: Record<string, string>) => {
+  useClassroomPathT: () => (key: string, params?: Record<string, string | number>) => {
     const messages: Record<string, string> = {
       'cp.enrollmentPin.title': 'Classroom temporary PIN',
       'cp.enrollmentPin.loading': 'Loading PIN…',
@@ -33,6 +33,12 @@ vi.mock('../../i18n/classroompath-i18n', () => ({
       'cp.enrollmentPin.expiresIn': `Expires in ${params?.remaining ?? ''} (${params?.time ?? ''})`,
       'cp.enrollmentPin.instructions': 'Run the installer and enter this PIN.',
       'cp.enrollmentPin.error': 'Could not manage the classroom PIN.',
+      'cp.enrollmentPin.useCount': `Used on ${params?.count ?? ''} computer(s)`,
+      'cp.enrollmentPin.confirmRegenerate': 'The current PIN will stop working.',
+      'cp.enrollmentPin.confirmRevoke': 'Nobody will be able to install with this PIN.',
+      'cp.enrollmentPin.confirmRegenerateAction': 'Yes, regenerate',
+      'cp.enrollmentPin.confirmRevokeAction': 'Yes, revoke',
+      'cp.enrollmentPin.cancel': 'Cancel',
     };
     return messages[key] ?? key;
   },
@@ -54,7 +60,7 @@ describe('ClassroomPath EnrollmentPinPanel', () => {
       active: true,
       pin: 'A7K9-3M2P',
       expiresAt: new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString(),
-      useCount: 0,
+      useCount: 2,
     });
     generatePinMutate.mockResolvedValue({
       active: true,
@@ -75,18 +81,27 @@ describe('ClassroomPath EnrollmentPinPanel', () => {
     expect(screen.getByText(/Expires in (8:00:00|7:59:\d{2})/)).toBeInTheDocument();
     expect(getActivePinQuery).toHaveBeenCalledWith({ classroomId: 'classroom-1' });
 
+    expect(screen.getByText('Used on 2 computer(s)')).toBeInTheDocument();
+
     await user.click(screen.getByRole('button', { name: 'Regenerate' }));
+    expect(generatePinMutate).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('button', { name: 'Yes, regenerate' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Regenerate' }));
+    await user.click(screen.getByRole('button', { name: 'Yes, regenerate' }));
     await waitFor(() =>
       expect(screen.getByTestId('cp-enrollment-pin-code')).toHaveTextContent('BBBB-BBBB')
     );
     expect(generatePinMutate).toHaveBeenCalledWith({ classroomId: 'classroom-1' });
 
     await user.click(screen.getByRole('button', { name: 'Revoke' }));
+    expect(revokePinMutate).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Yes, revoke' }));
     await waitFor(() => expect(screen.getByText('No active PIN')).toBeInTheDocument());
     expect(revokePinMutate).toHaveBeenCalledWith({ classroomId: 'classroom-1' });
   });
 
-  it('hides the bar when there is no active PIN and exposes it in the modal', async () => {
+  it('offers to generate a PIN from the bar and the modal when none is active', async () => {
     getActivePinQuery.mockResolvedValue({
       active: false,
       pin: null,
@@ -95,8 +110,8 @@ describe('ClassroomPath EnrollmentPinPanel', () => {
     });
 
     const barView = render(<EnrollmentPinPanel classroomId="classroom-1" variant="bar" />);
-    await waitFor(() => expect(getActivePinQuery).toHaveBeenCalled());
-    await waitFor(() => expect(screen.queryByTestId('cp-enrollment-pin-bar')).toBeNull());
+    expect(await screen.findByRole('button', { name: 'Generate PIN' })).toBeInTheDocument();
+    expect(screen.getByTestId('cp-enrollment-pin-bar')).toBeInTheDocument();
     barView.unmount();
 
     render(<EnrollmentPinPanel classroomId="classroom-1" variant="modal" />);
@@ -121,6 +136,7 @@ describe('ClassroomPath EnrollmentPinPanel', () => {
 
     const modal = screen.getByTestId('cp-enrollment-pin-panel');
     await user.click(within(modal).getByRole('button', { name: 'Regenerate' }));
+    await user.click(within(modal).getByRole('button', { name: 'Yes, regenerate' }));
 
     // A regenerated PIN revokes the previous one: no panel of this classroom may
     // keep showing the revoked PIN, and other classrooms are untouched.
@@ -133,6 +149,7 @@ describe('ClassroomPath EnrollmentPinPanel', () => {
     );
 
     await user.click(within(modal).getByRole('button', { name: 'Revoke' }));
+    await user.click(within(modal).getByRole('button', { name: 'Yes, revoke' }));
     await waitFor(() =>
       expect(screen.getAllByTestId('cp-enrollment-pin-code').map((n) => n.textContent)).toEqual([
         'A7K9-3M2P',

@@ -64,7 +64,7 @@ describe('GroupLibraryDialog', () => {
 
     renderDialog('templates', { onClose });
 
-    expect(screen.getByRole('dialog', { name: /Catálogo de plantillas/i })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /Plantillas globales/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cerrar' })).toBeInTheDocument();
     expect(screen.getByTestId('group-library-dialog-controls')).toBeInTheDocument();
     expect(screen.getByTestId('group-library-dialog-body')).toHaveClass('overflow-y-auto');

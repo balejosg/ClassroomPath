@@ -93,11 +93,11 @@ describe('GroupLibrary', () => {
     publishMutationOptions = undefined;
   });
 
-  it('renders the template catalog for teachers and fires onClose from the Close button', () => {
+  it('renders the global templates for teachers and fires onClose from the Close button', () => {
     const onClose = vi.fn();
     renderWithQueryClient(<GroupLibrary userRole="teacher" isOpen onClose={onClose} />);
 
-    expect(screen.getByRole('heading', { name: /Template catalog/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Global templates/i })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(1);

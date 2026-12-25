@@ -48,6 +48,8 @@ import {
   type SelectedGroupState,
 } from './app/classroom-path-shell-state';
 import { useRulesGroup } from './app/use-rules-group';
+import { useShellBadges } from './app/use-shell-badges';
+import { useSidebarCollapsed } from './app/use-sidebar-collapsed';
 import { GroupRulesPlaceholder } from './components/GroupRulesPlaceholder';
 import { useClassroomPathT } from './i18n/classroompath-i18n';
 
@@ -67,7 +69,8 @@ function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellPr
   const activeTab = getTabFromPathname(pathname);
   const isClassroomsView = activeTab === 'classrooms';
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const { collapsed: sidebarCollapsed, toggleCollapsed: toggleSidebarCollapsed } =
+    useSidebarCollapsed();
   const rulesGroup = useRulesGroup(
     getGroupIdFromPathname(pathname),
     readSelectedGroupFromHistory(location.state)
@@ -77,6 +80,7 @@ function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellPr
   const [libraryOpen, setLibraryOpen] = useState(false);
   const admin = isAdmin();
   const t = useClassroomPathT();
+  const badges = useShellBadges(admin);
 
   const canUseLibrary = userRole === 'admin' || userRole === 'teacher';
   const libraryAction = canUseLibrary ? (
@@ -86,6 +90,16 @@ function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellPr
     React.ComponentProps<typeof TeacherDashboard> & {
       onNavigateToClassroom?: (classroom: { id: string; name: string }) => void;
     }
+  >;
+  // Optional props newer than the pinned upstream submodule; older builds ignore them.
+  const DashboardWithStatNav = Dashboard as React.ComponentType<
+    React.ComponentProps<typeof Dashboard> & {
+      onNavigateToGroups?: () => void;
+      onNavigateToDomainRequests?: () => void;
+    }
+  >;
+  const SidebarWithBadges = Sidebar as React.ComponentType<
+    React.ComponentProps<typeof Sidebar> & { badges?: Partial<Record<string, number>> }
   >;
 
   const shellClassName = cx(
@@ -142,9 +156,11 @@ function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellPr
 
   const renderDashboard = () =>
     admin ? (
-      <Dashboard
+      <DashboardWithStatNav
         onNavigateToRules={handleNavigateToRules}
         onNavigateToClassroom={handleNavigateToClassroom}
+        onNavigateToGroups={() => navigateToTab('groups')}
+        onNavigateToDomainRequests={() => navigateToTab('domains')}
       />
     ) : (
       <TeacherDashboardWithClassroomNav
@@ -162,12 +178,13 @@ function ClassroomPathShellContent({ topBanner, userRole }: ClassroomPathShellPr
 
   return (
     <div data-testid="classroompath-shell-root" className={shellClassName}>
-      <Sidebar
+      <SidebarWithBadges
+        badges={badges}
         activeTab={activeTab}
         setActiveTab={(tab) => navigateToTab(tab as AppTab)}
         isOpen={sidebarOpen}
         collapsed={sidebarCollapsed}
-        onToggleCollapse={() => setSidebarCollapsed((current) => !current)}
+        onToggleCollapse={toggleSidebarCollapsed}
         allowDomainRequestsForNonAdmins
       />
 

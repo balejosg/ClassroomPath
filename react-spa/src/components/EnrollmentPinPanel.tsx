@@ -56,6 +56,7 @@ export default function EnrollmentPinPanel({
   const [busy, setBusy] = useState<'generate' | 'revoke' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [confirming, setConfirming] = useState<'generate' | 'revoke' | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -64,6 +65,7 @@ export default function EnrollmentPinPanel({
     setError(null);
     setLoading(true);
     setCopied(false);
+    setConfirming(null);
 
     void cpTrpc.enrollmentPin.getActivePin
       .query({ classroomId })
@@ -91,6 +93,7 @@ export default function EnrollmentPinPanel({
         setState(nextState);
         setLoading(false);
         setCopied(false);
+        setConfirming(null);
       }),
     [classroomId]
   );
@@ -103,6 +106,7 @@ export default function EnrollmentPinPanel({
   const runAction = useCallback(
     async (action: 'generate' | 'revoke') => {
       if (busy) return;
+      setConfirming(null);
       setBusy(action);
       setError(null);
       try {
@@ -140,16 +144,16 @@ export default function EnrollmentPinPanel({
   const remaining = hasExpiry ? formatRemaining(expiresAtMs - nowMs) : '';
   const expiresAtLabel = hasExpiry ? new Date(expiresAtMs).toLocaleTimeString() : '';
 
-  if (variant === 'bar' && !loading && !isActive) {
-    return null;
-  }
+  const barClassName = isActive
+    ? 'mb-4 rounded-lg border border-amber-200 bg-amber-50/70 px-4 py-3'
+    : 'mb-4 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2';
 
   return (
     <div
       data-testid={variant === 'bar' ? 'cp-enrollment-pin-bar' : 'cp-enrollment-pin-panel'}
       className={
         variant === 'bar'
-          ? 'mb-4 rounded-lg border border-amber-200 bg-amber-50/70 px-4 py-3'
+          ? barClassName
           : 'rounded-lg border border-slate-200 bg-slate-50 px-4 py-3'
       }
     >
@@ -175,22 +179,54 @@ export default function EnrollmentPinPanel({
             <span className="text-xs text-slate-600">
               {t('cp.enrollmentPin.expiresIn', { remaining, time: expiresAtLabel })}
             </span>
-            <button
-              type="button"
-              onClick={() => void runAction('generate')}
-              disabled={busy !== null}
-              className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-            >
-              {t('cp.enrollmentPin.regenerate')}
-            </button>
-            <button
-              type="button"
-              onClick={() => void runAction('revoke')}
-              disabled={busy !== null}
-              className="rounded-md border border-red-300 bg-white px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
-            >
-              {t('cp.enrollmentPin.revoke')}
-            </button>
+            <span className="text-xs text-slate-600">
+              {t('cp.enrollmentPin.useCount', { count: state.useCount })}
+            </span>
+            {confirming ? (
+              <>
+                <span className="text-xs font-medium text-red-700">
+                  {confirming === 'generate'
+                    ? t('cp.enrollmentPin.confirmRegenerate')
+                    : t('cp.enrollmentPin.confirmRevoke')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void runAction(confirming)}
+                  disabled={busy !== null}
+                  className="rounded-md bg-red-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
+                >
+                  {confirming === 'generate'
+                    ? t('cp.enrollmentPin.confirmRegenerateAction')
+                    : t('cp.enrollmentPin.confirmRevokeAction')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirming(null)}
+                  className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  {t('cp.enrollmentPin.cancel')}
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setConfirming('generate')}
+                  disabled={busy !== null}
+                  className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  {t('cp.enrollmentPin.regenerate')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirming('revoke')}
+                  disabled={busy !== null}
+                  className="rounded-md border border-red-300 bg-white px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+                >
+                  {t('cp.enrollmentPin.revoke')}
+                </button>
+              </>
+            )}
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2">

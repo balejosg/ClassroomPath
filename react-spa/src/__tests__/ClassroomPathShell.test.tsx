@@ -40,12 +40,14 @@ vi.mock('../openpath/public-shell', () => ({
   ),
   Sidebar: ({
     setActiveTab,
+    badges,
   }: {
+    badges?: Record<string, number>;
     activeTab: string;
     isOpen: boolean;
     setActiveTab: (tab: string) => void;
   }) => (
-    <nav>
+    <nav data-badges={JSON.stringify(badges)}>
       <button onClick={() => setActiveTab('users')}>Users and Roles</button>
       <button onClick={() => setActiveTab('classrooms')}>Classrooms</button>
       <button onClick={() => setActiveTab('groups')}>Políticas</button>
@@ -76,7 +78,11 @@ vi.mock('../openpath/public-shell', () => ({
   Dashboard: ({
     onNavigateToRules,
     onNavigateToClassroom,
+    onNavigateToGroups,
+    onNavigateToDomainRequests,
   }: {
+    onNavigateToGroups?: () => void;
+    onNavigateToDomainRequests?: () => void;
     onNavigateToRules: (group: { id: string; name: string; readOnly?: boolean }) => void;
     onNavigateToClassroom?: (classroom: { id: string; name: string }) => void;
   }) => (
@@ -88,6 +94,8 @@ vi.mock('../openpath/public-shell', () => ({
       <button onClick={() => onNavigateToClassroom?.({ id: 'classroom-1', name: 'Informática 3' })}>
         Dashboard a aula
       </button>
+      <button onClick={onNavigateToGroups}>Tarjeta grupos</button>
+      <button onClick={onNavigateToDomainRequests}>Tarjeta solicitudes</button>
     </div>
   ),
   TeacherDashboard: ({
@@ -168,6 +176,10 @@ vi.mock('../openpath/public-shell', () => ({
       <button onClick={onBack}>Volver al grupo</button>
     </div>
   ),
+}));
+
+vi.mock('../app/use-shell-badges', () => ({
+  useShellBadges: (admin: boolean) => (admin ? { domains: 2, users: 1 } : { domains: 0, users: 0 }),
 }));
 
 vi.mock('../openpath/public-auth', () => ({
@@ -608,8 +620,8 @@ describe('ClassroomPathShell', () => {
 
     renderShell({ userRole: 'admin' });
 
-    const button = screen.getByRole('button', { name: /template catalog/i });
-    expect(button).toHaveTextContent('Templates');
+    const button = screen.getByRole('button', { name: /global templates/i });
+    expect(button).toHaveTextContent('Global templates');
 
     fireEvent.click(button);
     expect(screen.getByText('Library dialog')).toBeInTheDocument();
@@ -621,6 +633,24 @@ describe('ClassroomPathShell', () => {
 
     renderShell({ userRole: 'student' });
 
-    expect(screen.queryByRole('button', { name: /template catalog/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /global templates/i })).toBeNull();
+  });
+
+  it('wires the dashboard stat cards and the sidebar pending badges', () => {
+    window.history.pushState({}, '', '/');
+    renderShell();
+
+    expect(screen.getByRole('navigation')).toHaveAttribute(
+      'data-badges',
+      '{"domains":2,"users":1}'
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tarjeta grupos' }));
+    expect(window.location.pathname).toBe('/policies');
+
+    window.history.pushState({}, '', '/');
+    fireEvent.popState(window);
+    fireEvent.click(screen.getByRole('button', { name: 'Tarjeta solicitudes' }));
+    expect(window.location.pathname).toBe('/domain-requests');
   });
 });
