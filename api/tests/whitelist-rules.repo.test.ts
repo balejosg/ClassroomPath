@@ -11,6 +11,7 @@ import {
   getRulesByGroupId,
   getRulesByIds,
   insertRuleIfAbsentAndPublish,
+  restoreDeletedRulesAndPublish,
   setRuleEnabledAndPublish,
   setRulesEnabledByIdsAndPublishGroups,
   updateRuleAndPublish,
@@ -127,7 +128,7 @@ describe('whitelist-rules.repo', () => {
       assert.equal(valueChange.row.value, 'mutated.com');
 
       const deleted = await deleteRuleAndPublish({ id: row.id, groupId });
-      assert.equal(deleted, true);
+      assert.equal(deleted.length, 1);
 
       const events = await capture.waitForCount(2);
       assert.deepEqual(events, [
@@ -201,6 +202,43 @@ describe('whitelist-rules.repo', () => {
         [groupA, groupB].sort(),
         'dedupe: one publish per affected group'
       );
+    } finally {
+      await capture.stop();
+    }
+  });
+
+  it('restoreDeletedRulesAndPublish puts rules back as they were and publishes only then', async () => {
+    const groupId = await seedGroup('restore');
+    await openpathDb.insert(whitelistRules).values([
+      {
+        id: `rule-${RUN_ID}-tmp`,
+        groupId,
+        type: 'whitelist',
+        value: 'a-temporary.com',
+        comment: 'for the lab',
+        expiresAt: new Date(Date.now() + 3_600_000),
+        boundGroupSource: 'manual',
+        restoreDisabled: true,
+      },
+      { id: `rule-${RUN_ID}-off`, groupId, type: 'whitelist', value: 'b-off.com', enabled: 0 },
+    ]);
+    const stored = async () =>
+      (await getRulesByGroupId(groupId))
+        .map(({ id: _id, createdAt: _createdAt, ...rest }) => rest)
+        .sort((left, right) => left.value.localeCompare(right.value));
+    const before = await stored();
+    const deleted = await deleteRulesByIdsAndPublishGroups({
+      ruleIds: (await getRulesByGroupId(groupId)).map((rule) => rule.id),
+      groupIds: [groupId],
+    });
+    assert.deepEqual(await stored(), []);
+
+    const capture = await startOpenPathNotifyCapture();
+    try {
+      assert.deepEqual(await restoreDeletedRulesAndPublish(deleted), { restored: 2 });
+      assert.deepEqual(await stored(), before);
+      assert.deepEqual(await restoreDeletedRulesAndPublish(deleted), { restored: 0 });
+      assert.deepEqual(await capture.waitForCount(1), [{ type: 'group', groupId }]);
     } finally {
       await capture.stop();
     }

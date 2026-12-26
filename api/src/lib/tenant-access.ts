@@ -100,6 +100,25 @@ export async function assertOrgClassroomAccess(
   await getOrgClassroomLinkOrThrow(organizationId, classroomId);
 }
 
+/**
+ * Undo data comes back from the client, so the classrooms its rules are bound to must be
+ * the organization's. Exclusivity is left out on purpose: whoever could delete the rule can
+ * put it back, and the binding only decides when the rule ends.
+ */
+export async function assertRuleClassroomsInOrganization(
+  organizationId: string | undefined,
+  rules: readonly { boundClassroomId: string | null }[]
+): Promise<void> {
+  if (!organizationId) {
+    throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Missing organizationId' });
+  }
+  for (const classroomId of new Set(rules.map((rule) => rule.boundClassroomId))) {
+    if (classroomId !== null) {
+      await assertOrgClassroomAccess(organizationId, classroomId);
+    }
+  }
+}
+
 export async function getOrgClassroomLinkOrThrow(
   organizationId: string,
   classroomId: string

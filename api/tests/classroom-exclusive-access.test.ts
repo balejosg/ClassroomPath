@@ -339,7 +339,10 @@ describe('exclusive classrooms', { concurrency: 1 }, () => {
     await expectError(outsider.setDuration({ id, duration: '1h' }), 'FORBIDDEN');
     await expectError(outsider.revoke({ id, mode: 'remove_rules' }), 'FORBIDDEN');
     await expectError(
-      outsider.restore({ id, undo: { removedRules: [], blockedHost: null } }),
+      outsider.restore({
+        id,
+        undo: { removedRules: [], blockedHost: null, blockWasDisabled: false },
+      }),
       'FORBIDDEN'
     );
     // One request out of reach refuses the whole call.

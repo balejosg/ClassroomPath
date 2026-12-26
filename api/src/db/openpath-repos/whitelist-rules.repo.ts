@@ -10,16 +10,23 @@ import { openpathDb, whitelistRules } from '../openpath.js';
 import {
   applyWhitelistApproval,
   getRequestAccesses,
+  restoreDeletedRules,
   restoreRequestAccess,
   revokeRequestAccess,
   ruleReachesHost,
   setRequestAccessDuration,
+  toDeletedRule,
   WhitelistRuleError,
   type ApplyWhitelistApprovalResult,
   type DbExecutor,
   type TemporaryApprovalBounds,
 } from '../../openpath/domain-db.js';
-import type { RequestAccess, RequestAccessUndo, RevokeAccessMode } from '../../openpath/domain.js';
+import type {
+  DeletedRule,
+  RequestAccess,
+  RequestAccessUndo,
+  RevokeAccessMode,
+} from '../../openpath/domain.js';
 import { publishWhitelistGroupChanged, publishWhitelistGroupsChanged } from './publish.js';
 
 // Owning module for all whitelist_rules writes. Every method that changes
@@ -271,7 +278,7 @@ export async function setRulesEnabledByIdsAndPublishGroups(params: {
 export async function deleteRuleAndPublish(params: {
   id: string;
   groupId: string;
-}): Promise<boolean> {
+}): Promise<DeletedRule[]> {
   const [existing] = await openpathDb
     .select()
     .from(whitelistRules)
@@ -282,16 +289,16 @@ export async function deleteRuleAndPublish(params: {
     throw new WhitelistRuleRepoError('NOT_FOUND', 'Rule not found');
   }
 
-  const deleteResult = await openpathDb
+  const deleted = await openpathDb
     .delete(whitelistRules)
-    .where(eq(whitelistRules.id, params.id));
+    .where(eq(whitelistRules.id, params.id))
+    .returning();
 
-  const deleted = (deleteResult.rowCount ?? 0) > 0;
-  if (deleted) {
+  if (deleted.length > 0) {
     await publishWhitelistGroupChanged(params.groupId);
   }
 
-  return deleted;
+  return deleted.map(toDeletedRule);
 }
 
 export async function getRulesByIds(ruleIds: readonly string[]): Promise<WhitelistRuleRow[]> {
@@ -304,10 +311,28 @@ export async function getRulesByIds(ruleIds: readonly string[]): Promise<Whiteli
 export async function deleteRulesByIdsAndPublishGroups(params: {
   ruleIds: readonly string[];
   groupIds: readonly string[];
-}): Promise<void> {
-  await openpathDb.delete(whitelistRules).where(inArray(whitelistRules.id, [...params.ruleIds]));
+}): Promise<DeletedRule[]> {
+  const deleted = await openpathDb
+    .delete(whitelistRules)
+    .where(inArray(whitelistRules.id, [...params.ruleIds]))
+    .returning();
 
   await publishWhitelistGroupsChanged(params.groupIds);
+
+  return deleted.map(toDeletedRule);
+}
+
+/** Undo `deleteRuleAndPublish` or `deleteRulesByIdsAndPublishGroups`. */
+export async function restoreDeletedRulesAndPublish(
+  rules: readonly DeletedRule[]
+): Promise<{ restored: number }> {
+  const { restored, groupIds } = await openpathDb.transaction((tx) =>
+    restoreDeletedRules(tx as unknown as DbExecutor, rules, new Date())
+  );
+  if (restored > 0) {
+    await publishWhitelistGroupsChanged(groupIds);
+  }
+  return { restored };
 }
 
 export async function applyApprovedRuleAndPublish(params: {

@@ -8,6 +8,18 @@ import {
 
 type Call = { name: string; payload: unknown };
 
+const deletedRule = {
+  groupId: 'group-1',
+  type: 'whitelist' as const,
+  value: 'example.org',
+  enabled: true,
+  comment: null,
+  expiresAt: null,
+  boundClassroomId: null,
+  boundGroupSource: null,
+  restoreDisabled: false,
+};
+
 function createHarness(overrides: Partial<TenantGroupRulesDependencies> = {}) {
   const calls: Call[] = [];
 
@@ -34,7 +46,14 @@ function createHarness(overrides: Partial<TenantGroupRulesDependencies> = {}) {
     },
     deleteGroupRule: async (input) => {
       calls.push({ name: 'deleteGroupRule', payload: input });
-      return true;
+      return [deletedRule];
+    },
+    assertRuleClassroomsInOrganization: async (_ctx, rules) => {
+      calls.push({ name: 'assertRuleClassroomsInOrganization', payload: rules });
+    },
+    restoreGroupRules: async (rules) => {
+      calls.push({ name: 'restoreGroupRules', payload: rules });
+      return { restored: rules.length };
     },
     updateGroupRule: async (input) => {
       calls.push({ name: 'updateGroupRule', payload: input });
@@ -188,10 +207,26 @@ describe('TenantGroupRules', () => {
 
     const result = await service.deleteRule(ctx, { id: 'rule-1', groupId: 'group-1' });
 
-    assert.deepEqual(result, { success: true });
+    assert.deepEqual(result, { success: true, undo: [deletedRule] });
     assert.deepEqual(
       calls.map((call) => call.name),
       ['assertCanUseGroup', 'deleteGroupRule']
+    );
+  });
+
+  test('restoreRules checks every group and the classrooms before writing', async () => {
+    const { calls, service } = createHarness();
+    const rules = [deletedRule, { ...deletedRule, groupId: 'group-2' }, deletedRule];
+
+    assert.deepEqual(await service.restoreRules(ctx, { rules }), { restored: 3 });
+    assert.deepEqual(
+      calls.map((call) => call.name),
+      [
+        'assertCanUseGroup',
+        'assertCanUseGroup',
+        'assertRuleClassroomsInOrganization',
+        'restoreGroupRules',
+      ]
     );
   });
 });

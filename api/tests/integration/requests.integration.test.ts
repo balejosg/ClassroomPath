@@ -1387,6 +1387,7 @@ describe('ClassroomPath requests integration (/cp/trpc)', async () => {
           },
         ],
         blockedHost: null,
+        blockWasDisabled: false,
       },
     });
     assertStatus(foreignClassroomResp, 404);
@@ -1414,7 +1415,13 @@ describe('ClassroomPath requests integration (/cp/trpc)', async () => {
       ['requests.allow', { id: otherRequestId }],
       ['requests.setDuration', { id: otherRequestId, duration: '1h' }],
       ['requests.revoke', { id: otherRequestId, mode: 'remove_rules' }],
-      ['requests.restore', { id: otherRequestId, undo: { removedRules: [], blockedHost: null } }],
+      [
+        'requests.restore',
+        {
+          id: otherRequestId,
+          undo: { removedRules: [], blockedHost: null, blockWasDisabled: false },
+        },
+      ],
       ['requests.clearHistory', { ids: [ownRequestId, otherRequestId] }],
     ] as const) {
       assertStatus(await call(procedure, input), 403);

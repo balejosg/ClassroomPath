@@ -13,7 +13,10 @@ import {
   listPaginatedGroupRules,
   updateGroupRule,
 } from '../src/services/group-rules.service.js';
-import { setGroupRuleEnabled } from '../src/services/group-rules-update.service.js';
+import {
+  restoreGroupRules,
+  setGroupRuleEnabled,
+} from '../src/services/group-rules-update.service.js';
 
 const RUN_ID = Math.random().toString(36).slice(2, 10);
 const createdGroupIds = new Set<string>();
@@ -207,8 +210,17 @@ describe('group-rules.service', () => {
     const deleted = await deleteGroupRule({ id: ruleId, groupId });
     const remainingRules = await listGroupRules({ groupId });
 
-    assert.strictEqual(deleted, true);
+    assert.deepStrictEqual(
+      deleted.map((rule) => [rule.groupId, rule.value]),
+      [[groupId, 'delete.test']]
+    );
     assert.strictEqual(remainingRules.length, 0);
+
+    assert.deepStrictEqual(await restoreGroupRules(deleted), { restored: 1 });
+    await assert.rejects(
+      () => restoreGroupRules(deleted.map((rule) => ({ ...rule, value: 'not a domain' }))),
+      (err: unknown) => err instanceof TRPCError && err.code === 'BAD_REQUEST'
+    );
   });
 
   it('updates a rule value and comment while reporting whether the value changed', async () => {

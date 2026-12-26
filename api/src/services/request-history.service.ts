@@ -16,7 +16,7 @@ import {
   WhitelistRuleError,
   type ReviewedRequestRuleChange,
 } from '../db/openpath-repos/whitelist-rules.repo.js';
-import { assertOrgClassroomAccess } from '../lib/tenant-access.js';
+import { assertRuleClassroomsInOrganization } from '../lib/tenant-access.js';
 import type {
   ApprovalDurationValue,
   RequestAccessUndo,
@@ -134,15 +134,7 @@ export async function restoreTenantRequestAccess(
 ): Promise<{ restored: boolean }> {
   const { request, groupId } = await getManageableRequest(ctx, requestId);
 
-  // The undo data comes back from the client: its classrooms must be the tenant's.
-  const classroomIds = new Set(
-    undo.removedRules.flatMap((rule) =>
-      rule.boundClassroomId === null ? [] : [rule.boundClassroomId]
-    )
-  );
-  for (const classroomId of classroomIds) {
-    await assertOrgClassroomAccess(ctx.organizationId, classroomId);
-  }
+  await assertRuleClassroomsInOrganization(ctx.organizationId, undo.removedRules);
 
   return restoreRequestAccessAndPublish({
     ...ruleChange(ctx, request, groupId, new Date()),

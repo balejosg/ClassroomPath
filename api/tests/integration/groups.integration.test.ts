@@ -329,6 +329,22 @@ describe('ClassroomPath groups integration (/cp/trpc)', async () => {
       bearerAuth(teacher.token)
     );
     assertStatus(delRuleResp, 200);
+    const { undo } = ((await parseTRPC(delRuleResp)) as { data: { undo: any[] } }).data;
+    assert.strictEqual(undo.length, 1);
+
+    // Undo, but never bound to a classroom that is not the organization's.
+    const restore = (rules: unknown[]) =>
+      trpcMutate(integration.baseUrl, 'groups.restoreRules', { rules }, bearerAuth(teacher.token));
+    const foreignClassroom = {
+      ...undo[0],
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      boundClassroomId: 'classroom-of-nobody',
+    };
+    assertStatus(await restore([foreignClassroom]), 404);
+    const restoreResp = await restore(undo);
+    assertStatus(restoreResp, 200);
+    const { data: restoredData } = (await parseTRPC(restoreResp)) as { data: unknown };
+    assert.deepStrictEqual(restoredData, { restored: 1 });
 
     // Bulk delete (teacher path).
     const afterRules = await trpcQuery(

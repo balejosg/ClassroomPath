@@ -99,6 +99,21 @@ export const CROSS_TENANT_CASES: Record<string, CrossTenantCase> = {
     values: ['evil.test'],
   })),
   'groups.deleteRule': reject('NOT_FOUND', (a) => ({ id: a.ruleId, groupId: a.groupId })),
+  'groups.restoreRules': reject('NOT_FOUND', (a) => ({
+    rules: [
+      {
+        groupId: a.groupId,
+        type: 'whitelist',
+        value: 'evil.test',
+        enabled: true,
+        comment: null,
+        expiresAt: null,
+        boundClassroomId: null,
+        boundGroupSource: null,
+        restoreDisabled: false,
+      },
+    ],
+  })),
   'groups.updateRule': reject('NOT_FOUND', (a) => ({
     id: a.ruleId,
     groupId: a.groupId,
@@ -291,7 +306,7 @@ export const CROSS_TENANT_CASES: Record<string, CrossTenantCase> = {
   'requests.revoke': reject('FORBIDDEN', (a) => ({ id: a.requestId, mode: 'remove_rules' })),
   'requests.restore': reject('FORBIDDEN', (a) => ({
     id: a.requestId,
-    undo: { removedRules: [], blockedHost: null },
+    undo: { removedRules: [], blockedHost: null, blockWasDisabled: false },
   })),
   'requests.clearHistory': reject('FORBIDDEN', (a) => ({ ids: [a.requestId] })),
 

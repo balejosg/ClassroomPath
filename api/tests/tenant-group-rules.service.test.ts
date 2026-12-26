@@ -26,7 +26,14 @@ describe('tenant-group-rules.service', () => {
         };
       },
       bulkCreateGroupRules: async () => 0,
-      deleteGroupRule: async () => false,
+      deleteGroupRule: async () => [],
+      assertRuleClassroomsInOrganization: async (_ctx, rules) => {
+        calls.push(`classrooms:${rules.map((rule) => rule.boundClassroomId).join(',')}`);
+      },
+      restoreGroupRules: async (rules) => {
+        calls.push(`restore:${rules.length}`);
+        return { restored: rules.length };
+      },
       updateGroupRule: async () => {
         throw new Error('not used');
       },

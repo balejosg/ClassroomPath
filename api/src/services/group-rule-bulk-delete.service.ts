@@ -16,7 +16,7 @@ export async function bulkDeleteOrganizationGroupRules(params: GroupActor & { id
   const rulesToDelete = await getRulesByIds(params.ids);
 
   if (rulesToDelete.length === 0) {
-    return { rules: [], deleted: 0 };
+    return { rules: [], deleted: 0, undo: [] };
   }
 
   const accessibleGroupIds = new Set(
@@ -35,7 +35,10 @@ export async function bulkDeleteOrganizationGroupRules(params: GroupActor & { id
 
   const accessibleIds = accessibleRules.map((rule) => rule.id);
   const affectedGroupIds = [...new Set(accessibleRules.map((rule) => rule.groupId))];
-  await deleteRulesByIdsAndPublishGroups({ ruleIds: accessibleIds, groupIds: affectedGroupIds });
+  const undo = await deleteRulesByIdsAndPublishGroups({
+    ruleIds: accessibleIds,
+    groupIds: affectedGroupIds,
+  });
 
   return {
     rules: accessibleRules.map((rule) => ({
@@ -46,6 +49,7 @@ export async function bulkDeleteOrganizationGroupRules(params: GroupActor & { id
       comment: rule.comment,
       createdAt: rule.createdAt?.toISOString() ?? null,
     })),
-    deleted: accessibleRules.length,
+    deleted: undo.length,
+    undo,
   };
 }

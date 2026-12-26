@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { validateRuleValue } from '../../openpath/rules-validation.js';
+import { MAX_BULK_DELETE_RULES, RestoreRulesDTO } from '../../openpath/domain.js';
 import { GroupVisibility as GroupVisibilitySchema } from '../../openpath/shared.js';
 
 import { router, teacherOrAdminProcedure, tenantMemberProcedure } from '../trpc.js';
@@ -96,7 +97,7 @@ const ListRulesPaginatedSchema = z.object({
 });
 
 const BulkDeleteRulesSchema = z.object({
-  ids: z.array(z.string().min(1)).min(1).max(100),
+  ids: z.array(z.string().min(1)).min(1).max(MAX_BULK_DELETE_RULES),
 });
 
 const SetRuleEnabledSchema = z.object({
@@ -305,6 +306,11 @@ export const groupsRouter = router({
     .mutation(async ({ ctx, input }) => {
       return tenantGroupRules.deleteRule(ctx, input);
     }),
+
+  // Undo deleteRule or bulkDeleteRules
+  restoreRules: tenantMemberProcedure.input(RestoreRulesDTO).mutation(async ({ ctx, input }) => {
+    return tenantGroupRules.restoreRules(ctx, input);
+  }),
 
   updateRule: tenantMemberProcedure
     .input(

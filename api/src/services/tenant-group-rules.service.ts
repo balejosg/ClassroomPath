@@ -1,3 +1,4 @@
+import type { DeletedRule } from '../openpath/domain.js';
 import type { SerializedWhitelistRule, WhitelistRuleType } from './group-rules-read.service.js';
 
 const GROUP_PERMISSION_OPTS = {
@@ -51,7 +52,12 @@ export type TenantGroupRulesDependencies = {
   ) => Promise<void>;
   createOrReuseGroupRule: (input: CreateRuleInput) => Promise<CreateRuleResult>;
   bulkCreateGroupRules: (input: BulkCreateRulesInput) => Promise<number>;
-  deleteGroupRule: (input: DeleteRuleInput) => Promise<boolean>;
+  assertRuleClassroomsInOrganization: (
+    ctx: TenantGroupRulesContext,
+    rules: readonly DeletedRule[]
+  ) => Promise<void>;
+  deleteGroupRule: (input: DeleteRuleInput) => Promise<DeletedRule[]>;
+  restoreGroupRules: (rules: readonly DeletedRule[]) => Promise<{ restored: number }>;
   updateGroupRule: (
     input: UpdateRuleInput
   ) => Promise<{ rule: SerializedWhitelistRule; valueChanged: boolean }>;
@@ -72,7 +78,14 @@ export interface TenantGroupRules {
     ctx: TenantGroupRulesContext,
     input: SetRuleEnabledInput
   ): Promise<SerializedWhitelistRule>;
-  deleteRule(ctx: TenantGroupRulesContext, input: DeleteRuleInput): Promise<{ success: true }>;
+  deleteRule(
+    ctx: TenantGroupRulesContext,
+    input: DeleteRuleInput
+  ): Promise<{ success: true; undo: DeletedRule[] }>;
+  restoreRules(
+    ctx: TenantGroupRulesContext,
+    input: { rules: readonly DeletedRule[] }
+  ): Promise<{ restored: number }>;
 }
 
 const defaultDependencies: TenantGroupRulesDependencies = {
@@ -91,6 +104,14 @@ const defaultDependencies: TenantGroupRulesDependencies = {
   async deleteGroupRule(input) {
     const { deleteGroupRule } = await import('./group-rules-update.service.js');
     return deleteGroupRule(input);
+  },
+  async assertRuleClassroomsInOrganization(ctx, rules) {
+    const { assertRuleClassroomsInOrganization } = await import('../lib/tenant-access.js');
+    await assertRuleClassroomsInOrganization(ctx.organizationId, rules);
+  },
+  async restoreGroupRules(rules) {
+    const { restoreGroupRules } = await import('./group-rules-update.service.js');
+    return restoreGroupRules(rules);
   },
   async updateGroupRule(input) {
     const { updateGroupRule } = await import('./group-rules-update.service.js');
@@ -131,8 +152,17 @@ export function createTenantGroupRules(
 
     async deleteRule(ctx, input) {
       await dependencies.assertCanUseGroup(ctx, input.groupId, GROUP_PERMISSION_OPTS);
-      await dependencies.deleteGroupRule(input);
-      return { success: true };
+      const undo = await dependencies.deleteGroupRule(input);
+      return { success: true, undo };
+    },
+
+    // The rules come back from the client, so every group and classroom is checked again.
+    async restoreRules(ctx, { rules }) {
+      for (const groupId of new Set(rules.map((rule) => rule.groupId))) {
+        await dependencies.assertCanUseGroup(ctx, groupId, GROUP_PERMISSION_OPTS);
+      }
+      await dependencies.assertRuleClassroomsInOrganization(ctx, rules);
+      return dependencies.restoreGroupRules(rules);
     },
   };
 }

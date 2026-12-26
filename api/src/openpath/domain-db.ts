@@ -73,4 +73,8 @@ export {
   setRequestAccessDuration,
   type RequestOrigin,
 } from '@openpath/domain-db/request-access';
-export { WhitelistRuleError } from '@openpath/domain-db/whitelist-rules';
+export {
+  restoreDeletedRules,
+  toDeletedRule,
+  WhitelistRuleError,
+} from '@openpath/domain-db/whitelist-rules';

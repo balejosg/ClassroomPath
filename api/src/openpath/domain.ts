@@ -10,11 +10,14 @@ export {
   ClearRequestHistoryDTO,
   DEFAULT_APPROVAL_DURATION,
   DEFAULT_APPROVAL_SCOPE,
+  MAX_BULK_DELETE_RULES,
   RequestAccessUndo,
+  RestoreRulesDTO,
   RevokeAccessMode,
 } from '@openpath/shared/schemas';
 export type {
   ApprovalDuration as ApprovalDurationValue,
+  DeletedRule,
   RequestAccess,
   RequestBlockCause,
 } from '@openpath/shared/schemas';
