@@ -43,7 +43,7 @@
     "test:e2e:verify-fast": "E2E_SKIP_DB_PUSH=1 npx playwright test --grep @commit-smoke",
     "test:e2e:commit-smoke": "E2E_SKIP_DB_PUSH=1 npx playwright test --grep @commit-smoke",
     "test:e2e:full": "E2E_SKIP_DB_PUSH=1 npx playwright test",
-    "test:e2e:mobile": "E2E_SKIP_DB_PUSH=1 npx playwright test --project=chromium --grep=\"@mobile|@responsive\"",
+    "test:e2e:mobile": "E2E_SKIP_DB_PUSH=1 npx playwright test --project=chromium --project=touch --grep=\"@mobile|@responsive\"",
     "test:e2e:setup": "bash scripts/setup-test-db.sh",
     "test:e2e:ui": "npx playwright test --ui",
     "test:ci-regression": "node --input-type=module -e \"import { runCiRegression } from './scripts/run-ci-regression.mjs'; runCiRegression();\" && node --input-type=module -e \"import { runWorkflowConfigRegression } from './scripts/run-ci-regression.mjs'; runWorkflowConfigRegression();\"",

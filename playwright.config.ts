@@ -31,6 +31,9 @@ const shouldUseWebServer =
 // This is a local-only default; external BASE_URL runs do not start webServer.
 const testDatabaseUrl = resolveDatabaseUrl(process.env, { database: 'classroompath_test' });
 
+// Sets its own viewports and touch emulation, so it runs once, in the touch project.
+const RESPONSIVE_SPEC = /responsive\.spec\.ts/;
+
 export default defineConfig({
   testDir: './tests/e2e',
   testMatch: '**/*.spec.ts',
@@ -81,6 +84,20 @@ export default defineConfig({
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
+      testIgnore: RESPONSIVE_SPEC,
+    },
+    /* A phone with a touch screen, for the tests tagged for it. */
+    {
+      name: 'touch',
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 390, height: 844 },
+        hasTouch: true,
+        isMobile: true,
+      },
+      grep: /@responsive|@mobile/,
+      // Snapshots are stored per project: the visual ones belong to chromium.
+      testIgnore: /visual\.spec\.ts/,
     },
   ],
 

@@ -83,10 +83,10 @@ async function mockStableHiddenDirectoryWaitingFlow(
 
 async function maskLastVerification(page: Page): Promise<void> {
   await page
-    .getByText(/Última verificación:/)
+    .getByText(/Última comprobación:/)
     .first()
     .evaluate((el) => {
-      const prefix = 'Última verificación:';
+      const prefix = 'Última comprobación:';
       const text = el.textContent ?? '';
       const idx = text.indexOf(prefix);
       if (idx >= 0) {
@@ -257,6 +257,8 @@ test.describe('Visual Regression - Dashboard', () => {
     // Visual baseline expects an empty dashboard; mock dashboard tRPC reads so
     // parallel E2E specs cannot mutate shared org state and break the snapshot.
     await mockDashboardMobileEmptyState(page);
+    // The baseline, and the timestamp mask below, are in Spanish.
+    await page.addInitScript(() => localStorage.setItem('openpath.locale', 'es'));
 
     await loginAsAdmin(page);
     await waitForNetworkIdle(page);
@@ -268,9 +270,12 @@ test.describe('Visual Regression - Dashboard', () => {
 
     // Mask dynamic timestamps that would otherwise cause snapshot drift.
     await maskLastVerification(page);
+    // The pointer is still where the sign-in button was: no card may show its hover style.
+    await page.mouse.move(0, 0);
 
+    // Tight enough that one more floating button (48x48 px, 0.7% of the screen) fails.
     await expect(page).toHaveScreenshot('dashboard-mobile.png', {
-      maxDiffPixelRatio: 0.02,
+      maxDiffPixelRatio: 0.002,
       animations: 'disabled',
     });
   });
