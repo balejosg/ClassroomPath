@@ -65,6 +65,48 @@ await describe('logger', async () => {
     assert.doesNotMatch(value, /opaque-ref|jwt-value/u);
   });
 
+  await test('redacts the machine token of a whitelist path, however it is written', () => {
+    assert.equal(
+      redactSensitiveUrlText('/w/machine-token-value/whitelist.txt?v=1'),
+      '/w/REDACTED/whitelist.txt?v=1'
+    );
+    // Express matches routes without regard to case, so /W/ also delivers.
+    assert.equal(
+      redactSensitiveUrlText('/W/machine-token-value/whitelist.txt'),
+      '/W/REDACTED/whitelist.txt'
+    );
+    assert.equal(
+      redactSensitiveUrlText('proxy to "http://api:3000/w/machine-token-value" failed'),
+      'proxy to "http://api:3000/w/REDACTED" failed'
+    );
+    assert.equal(redactSensitiveUrlText('/cp/health'), '/cp/health');
+  });
+
+  await test('requestMiddleware keeps the machine token of a whitelist download out of the log', () => {
+    const { output } = captureStdout(() => {
+      logger.requestMiddleware(
+        {
+          method: 'GET',
+          originalUrl: '/w/machine-token-value/whitelist.txt',
+          url: '/w/machine-token-value/whitelist.txt',
+          ip: '203.0.113.8',
+          headers: {},
+          get: () => 'node-test',
+        } as never,
+        {
+          statusCode: 200,
+          on: (_event: string, listener: () => void) => {
+            listener();
+          },
+        } as never,
+        () => undefined
+      );
+    });
+
+    assert.match(output, /\/w\/REDACTED\/whitelist\.txt/);
+    assert.doesNotMatch(output, /machine-token-value/);
+  });
+
   await test('requestMiddleware prefers x-forwarded-for over req.ip when logging', () => {
     const finishListeners: Array<() => void> = [];
     let nextCalls = 0;

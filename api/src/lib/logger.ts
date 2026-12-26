@@ -25,11 +25,15 @@ interface HttpRequestLogMeta extends LogMeta {
   ip: string | undefined;
 }
 
+// Case-insensitive on purpose: Express also delivers /W/<token>/whitelist.txt.
+const MACHINE_TOKEN_PATH_PATTERN = /(\/w\/)[^/?#\s"'<>]+/giu;
 const SENSITIVE_QUERY_PARAMETER_PATTERN =
   /([?&](?:ref|token|access_token|accessToken|enrollmentToken|jwt|authorization|cookie)=)[^&#\s"'<>]*/giu;
 
 export function redactSensitiveUrlText(value: string): string {
-  return value.replace(SENSITIVE_QUERY_PARAMETER_PATTERN, '$1REDACTED');
+  return value
+    .replace(MACHINE_TOKEN_PATH_PATTERN, '$1REDACTED')
+    .replace(SENSITIVE_QUERY_PARAMETER_PATTERN, '$1REDACTED');
 }
 
 const isProduction = process.env.NODE_ENV === 'production';
