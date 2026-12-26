@@ -152,6 +152,28 @@ describe('ClassroomsRoute', () => {
     expect(latest().initialDetailTab).not.toBe(firstRequest);
   });
 
+  it('asks for the tab again when Forward returns to a tab link', () => {
+    renderRoute(['/classrooms'], '/classrooms/room-1?tab=apps');
+
+    press('Link');
+    act(() => latest().onInitialSelectedClassroomIdConsumed?.());
+    press('Back');
+    press('Forward');
+
+    expect(latest()).toMatchObject({
+      initialSelectedClassroomId: 'room-1',
+      initialDetailTab: { tab: 'apps' },
+    });
+  });
+
+  it('replaces a path whose classroom id cannot be read with the list', () => {
+    renderRoute(['/', '/classrooms/%E0%A4%A']);
+
+    expect(url()).toBe('/classrooms');
+    press('Back');
+    expect(url()).toBe('/');
+  });
+
   it('asks the view for nothing on a link without a known tab', () => {
     renderRoute(['/classrooms/room-1?tab=nope']);
 

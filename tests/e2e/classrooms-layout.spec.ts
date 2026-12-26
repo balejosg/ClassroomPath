@@ -79,7 +79,8 @@ const classroomsEntry = (page: Page) =>
 const backBar = (page: Page) =>
   page.getByRole('main').getByRole('button', { name: /^(Classrooms|Aulas)$/ });
 const classroomCard = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-const tabList = (page: Page) => page.getByRole('tablist', { name: /classroom detail sections/i });
+const tabList = (page: Page) =>
+  page.getByRole('tablist', { name: /^(Classroom detail sections|Secciones del aula)$/ });
 
 async function expectListScreen(page: Page): Promise<void> {
   await expect(page).toHaveURL(/\/classrooms$/);
@@ -98,6 +99,13 @@ async function expectDetailScreen(page: Page): Promise<void> {
   await expect(classroomCard(page, desktopClassroomName)).toBeHidden();
 }
 
+async function expectNoSidewaysScroll(page: Page): Promise<void> {
+  for (const scroller of [page.locator('html'), page.getByTestId('classroompath-shell-main')]) {
+    const overflow = await scroller.evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+  }
+}
+
 /** With the sidebar away, the content takes the whole width and nothing scrolls sideways. */
 async function expectContentFillsViewport(page: Page, width: number): Promise<void> {
   await expect(sidebar(page)).toBeHidden();
@@ -107,10 +115,23 @@ async function expectContentFillsViewport(page: Page, width: number): Promise<vo
       return box && { left: box.x, right: box.x + box.width };
     })
     .toEqual({ left: 0, right: width });
-  for (const scroller of [page.locator('html'), page.getByTestId('classroompath-shell-main')]) {
-    const overflow = await scroller.evaluate((el) => el.scrollWidth - el.clientWidth);
-    expect(overflow).toBeLessThanOrEqual(0);
-  }
+  await expectNoSidewaysScroll(page);
+}
+
+/** With the sidebar in place, the content starts where it ends and nothing scrolls sideways. */
+async function expectContentClearsSidebar(page: Page, width: number): Promise<void> {
+  await expect(sidebar(page)).toBeVisible();
+  await expect
+    .poll(async () => {
+      const aside = await sidebar(page).boundingBox();
+      const content = await shellContent(page).boundingBox();
+      return (
+        aside &&
+        content && { gap: content.x - (aside.x + aside.width), right: content.x + content.width }
+      );
+    })
+    .toEqual({ gap: 0, right: width });
+  await expectNoSidewaysScroll(page);
 }
 
 async function expectTabListScrollsSidewaysOnly(page: Page): Promise<void> {
@@ -174,9 +195,7 @@ test.describe('ClassroomPath classrooms layout', () => {
     expect(listMetrics.scrollHeight).toBeGreaterThan(listMetrics.clientHeight + 100);
 
     const listBox = await listPane.boundingBox();
-    const detailBox = await page
-      .getByRole('tablist', { name: /classroom detail sections/i })
-      .boundingBox();
+    const detailBox = await tabList(page).boundingBox();
     expect(listBox).not.toBeNull();
     expect(detailBox).not.toBeNull();
     expect(listBox!.width).toBeGreaterThan(280);
@@ -231,7 +250,7 @@ test.describe('ClassroomPath classrooms layout', () => {
     });
   }
 
-  for (const width of [768, 1023]) {
+  for (const width of [390, 768, 1023]) {
     test(`keeps the classrooms clear of the sidebar at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
       await page.goto('/classrooms');
@@ -242,6 +261,16 @@ test.describe('ClassroomPath classrooms layout', () => {
       await expectContentFillsViewport(page, width);
     });
   }
+
+  test('keeps the classrooms clear of the sidebar at 1024px', async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto('/classrooms');
+    await expectListScreen(page);
+    await expectContentClearsSidebar(page, 1024);
+
+    await openClassroomFromList(page);
+    await expectContentClearsSidebar(page, 1024);
+  });
 
   test('opens the sidebar as a drawer that hands focus back', async ({ page }) => {
     await page.setViewportSize({ width: 768, height: 1024 });
