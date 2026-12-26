@@ -29,6 +29,8 @@ interface HttpRequestLogMeta extends LogMeta {
 const MACHINE_TOKEN_PATH_PATTERN = /(\/w\/)[^/?#\s"'<>]+/giu;
 const SENSITIVE_QUERY_PARAMETER_PATTERN =
   /([?&](?:ref|email|token|access_token|accessToken|enrollmentToken|jwt|authorization|cookie)=)[^&#\s"'<>]*/giu;
+// tRPC queries carry their whole input here, invitation tokens included.
+const TRPC_INPUT_PARAMETER_PATTERN = /([?&]input=)[^&#\s]*/giu;
 
 const EMAIL_ADDRESS_PATTERN = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/gu;
 
@@ -39,7 +41,8 @@ export function redactEmailAddresses(value: string): string {
 export function redactSensitiveUrlText(value: string): string {
   return value
     .replace(MACHINE_TOKEN_PATH_PATTERN, '$1REDACTED')
-    .replace(SENSITIVE_QUERY_PARAMETER_PATTERN, '$1REDACTED');
+    .replace(SENSITIVE_QUERY_PARAMETER_PATTERN, '$1REDACTED')
+    .replace(TRPC_INPUT_PARAMETER_PATTERN, '$1REDACTED');
 }
 
 const isProduction = process.env.NODE_ENV === 'production';
