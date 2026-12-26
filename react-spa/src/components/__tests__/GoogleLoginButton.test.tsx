@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import GoogleLoginButton from '../GoogleLoginButton';
 
@@ -175,5 +175,97 @@ describe('GoogleLoginButton', () => {
       expect.any(Error),
       expect.objectContaining({ action: 'google-button-render' })
     );
+  });
+
+  describe('width', () => {
+    let available = 0;
+    let resize: () => void = () => undefined;
+    const disconnect = vi.fn();
+
+    const drawnWidths = () =>
+      mockRenderButton.mock.calls.map(([, options]) => (options as { width: string }).width);
+
+    const resizeTo = (containerWidth: number) => {
+      available = containerWidth;
+      act(() => {
+        resize();
+      });
+    };
+
+    beforeEach(() => {
+      mockRenderButton.mockImplementation((element: HTMLElement) => {
+        element.appendChild(document.createElement('iframe'));
+      });
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => available);
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(callback: () => void) {
+            resize = callback;
+          }
+          observe = vi.fn();
+          disconnect = disconnect;
+        }
+      );
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it.each([
+      [180, '200'],
+      [232, '232'],
+      [280, '280'],
+      [500, '300'],
+    ])('in a container of %i px asks Google for %s px', async (containerWidth, width) => {
+      available = containerWidth;
+
+      render(<GoogleLoginButton onSuccess={vi.fn()} />);
+
+      await waitFor(() => {
+        expect(drawnWidths()).toEqual([width]);
+      });
+    });
+
+    it('draws again only when a resize changes the button width', async () => {
+      available = 500;
+      render(<GoogleLoginButton onSuccess={vi.fn()} />);
+      await waitFor(() => {
+        expect(drawnWidths()).toEqual(['300']);
+      });
+
+      for (const containerWidth of [400, 250, 250, 0, 600]) {
+        resizeTo(containerWidth);
+      }
+
+      expect(drawnWidths()).toEqual(['300', '250', '300']);
+      expect(screen.getByTestId('google-signin-btn')).not.toHaveClass('opacity-0');
+    });
+
+    it('draws the full button while it has no room, then the one that fits', async () => {
+      available = 0;
+      render(<GoogleLoginButton onSuccess={vi.fn()} />);
+      await waitFor(() => {
+        expect(drawnWidths()).toEqual(['300']);
+      });
+
+      resizeTo(232);
+
+      expect(drawnWidths()).toEqual(['300', '232']);
+    });
+
+    it('stops watching the container when it unmounts', async () => {
+      available = 300;
+      const { unmount } = render(<GoogleLoginButton onSuccess={vi.fn()} />);
+      await waitFor(() => {
+        expect(drawnWidths()).toEqual(['300']);
+      });
+      disconnect.mockClear();
+
+      unmount();
+
+      expect(disconnect).toHaveBeenCalled();
+    });
   });
 });

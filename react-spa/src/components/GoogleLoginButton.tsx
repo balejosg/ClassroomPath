@@ -32,6 +32,7 @@ type ActiveGoogleButtonRender = {
   clientId: string;
   element: HTMLDivElement;
   text: GoogleButtonText;
+  width: number;
 };
 
 const GOOGLE_SDK_SRC = 'https://accounts.google.com/gsi/client';
@@ -39,7 +40,9 @@ const GOOGLE_SDK_TIMEOUT_MS = 10_000;
 const GOOGLE_SDK_POLL_MS = 100;
 const GOOGLE_RENDER_CHECK_MS = 250;
 const GOOGLE_RENDER_MAX_ATTEMPTS = 5;
-const GOOGLE_BUTTON_WIDTH = 300;
+/** Google draws its button at a fixed pixel width, within these limits. */
+const GOOGLE_BUTTON_MIN_WIDTH = 200;
+const GOOGLE_BUTTON_MAX_WIDTH = 300;
 
 function wait(delayMs: number): Promise<void> {
   return new Promise((resolve) => {
@@ -100,6 +103,13 @@ function hasRenderedGoogleButton(element: HTMLDivElement | null): boolean {
   return Boolean(element && element.childElementCount > 0);
 }
 
+/** The width to draw in the space given. A hidden container measures nothing. */
+function googleButtonWidth(container: HTMLDivElement | null, drawnWidth?: number): number {
+  const available = container?.clientWidth;
+  if (!available) return drawnWidth ?? GOOGLE_BUTTON_MAX_WIDTH;
+  return Math.min(Math.max(available, GOOGLE_BUTTON_MIN_WIDTH), GOOGLE_BUTTON_MAX_WIDTH);
+}
+
 function isSameRenderTarget(
   current: ActiveGoogleButtonRender | null,
   next: ActiveGoogleButtonRender
@@ -107,7 +117,8 @@ function isSameRenderTarget(
   return (
     current?.clientId === next.clientId &&
     current.text === next.text &&
-    current.element === next.element
+    current.element === next.element &&
+    current.width === next.width
   );
 }
 
@@ -119,6 +130,7 @@ export default function GoogleLoginButton({
   const t = useClassroomPathT();
   const tRef = useRef(t);
   tRef.current = t;
+  const containerRef = useRef<HTMLDivElement>(null);
   const googleButtonRef = useRef<HTMLDivElement>(null);
   const renderTimerIdsRef = useRef<number[]>([]);
   const renderObserverRef = useRef<MutationObserver | null>(null);
@@ -203,6 +215,7 @@ export default function GoogleLoginButton({
         clientId: googleClientId,
         element: buttonElement,
         text,
+        width: googleButtonWidth(containerRef.current, activeRenderRef.current?.width),
       };
 
       if (!forceRender && isSameRenderTarget(activeRenderRef.current, nextRender)) {
@@ -229,7 +242,7 @@ export default function GoogleLoginButton({
         window.google.accounts.id.renderButton(buttonElement, {
           theme: 'outline',
           size: 'large',
-          width: String(GOOGLE_BUTTON_WIDTH),
+          width: String(nextRender.width),
           text,
           shape: 'rectangular',
           logo_alignment: 'left',
@@ -298,7 +311,19 @@ export default function GoogleLoginButton({
       renderGoogleButton(0);
     }
 
+    const resizeObserver =
+      disabled || typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(() => {
+            const drawn = activeRenderRef.current;
+            if (drawn && drawn.width !== googleButtonWidth(containerRef.current, drawn.width)) {
+              renderGoogleButton(0);
+            }
+          });
+    if (containerRef.current) resizeObserver?.observe(containerRef.current);
+
     return () => {
+      resizeObserver?.disconnect();
       clearRenderTimers();
     };
   }, [clearRenderTimers, disabled, googleClientId, renderGoogleButton, sdkReady]);
@@ -314,9 +339,14 @@ export default function GoogleLoginButton({
   };
 
   return (
-    <div className="my-4 flex w-full justify-center" data-testid="google-login-container">
+    // Its content does not widen it, so it follows the space around it in both directions.
+    <div
+      ref={containerRef}
+      className="my-4 flex w-full justify-center [contain:inline-size]"
+      data-testid="google-login-container"
+    >
       <div
-        className={`w-[300px] ${disabled ? 'pointer-events-none opacity-50' : ''}`}
+        className={`w-full max-w-[300px] ${disabled ? 'pointer-events-none opacity-50' : ''}`}
         data-testid="google-login-button-wrapper"
       >
         <div className="relative min-h-10">
