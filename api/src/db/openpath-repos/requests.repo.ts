@@ -10,12 +10,12 @@ import { openpathDb, requests } from '../openpath.js';
 export type RequestRow = typeof requests.$inferSelect;
 export type NewRequest = typeof requests.$inferInsert;
 
-export async function findPendingRequestIdByDomain(
+export async function listPendingRequestsByDomain(
   domain: string,
   groupId: string
-): Promise<string | undefined> {
-  const pendingRequest = await openpathDb
-    .select({ id: requests.id })
+): Promise<Pick<RequestRow, 'id' | 'machineHostname'>[]> {
+  return openpathDb
+    .select({ id: requests.id, machineHostname: requests.machineHostname })
     .from(requests)
     .where(
       and(
@@ -23,10 +23,7 @@ export async function findPendingRequestIdByDomain(
         eq(requests.groupId, groupId),
         eq(requests.status, 'pending')
       )
-    )
-    .limit(1);
-
-  return pendingRequest[0]?.id;
+    );
 }
 
 export async function getRequestById(requestId: string): Promise<RequestRow | undefined> {

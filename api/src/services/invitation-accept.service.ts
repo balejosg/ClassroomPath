@@ -2,6 +2,7 @@ import { eq, and } from 'drizzle-orm';
 
 import { db } from '../db/index.js';
 import * as schema from '../db/schema.js';
+import { detachExclusiveTeacherFromClassrooms } from '../db/openpath-repos/classroom-exclusive-access.repo.js';
 import { generateId } from '../lib/id.js';
 import { throwConflictOnUniqueViolation } from '../lib/pg-errors.js';
 import {
@@ -49,6 +50,8 @@ export async function acceptOrganizationInvitation(params: {
         await tx
           .delete(schema.cpMemberships)
           .where(eq(schema.cpMemberships.id, currentMembership.id));
+        // Leaving an organization gives up its exclusive classrooms, which stay closed.
+        await detachExclusiveTeacherFromClassrooms(params.userId, tx);
       }
 
       await tx.delete(schema.cpUserStatus).where(eq(schema.cpUserStatus.userId, params.userId));

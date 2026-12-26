@@ -145,6 +145,14 @@ export const CROSS_TENANT_CASES: Record<string, CrossTenantCase> = {
   'classrooms.removeApprovedApp': reject('NOT_FOUND', (a) => ({
     approvedAppId: a.approvedAppId,
   })),
+  'classrooms.previewExclusiveTeacher': reject('NOT_FOUND', (a) => ({
+    classroomId: a.classroomId,
+    teacherId: a.userId,
+  })),
+  'classrooms.setExclusiveTeacher': reject('NOT_FOUND', (a) => ({
+    classroomId: a.classroomId,
+    teacherId: null,
+  })),
   'classrooms.getVmInternet': reject('NOT_FOUND', (a) => ({ classroomId: a.classroomId })),
   'classrooms.allowVmInternet': reject('NOT_FOUND', (a) => ({
     classroomId: a.classroomId,

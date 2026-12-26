@@ -4,7 +4,12 @@ import {
   getRequestById as getRequestRowById,
   type RequestRow,
 } from '../db/openpath-repos/requests.repo.js';
-import { assertCanUseGroup, getAccessibleTenantGroupIds } from '../lib/tenant-access.js';
+import { filterRequestsByClassroomAccess } from '../db/openpath-repos/classroom-exclusive-access.repo.js';
+import {
+  assertCanUseGroup,
+  getAccessibleTenantGroupIds,
+  isOrgAdmin,
+} from '../lib/tenant-access.js';
 import type { TenantProcedureContext } from '../trpc/tenant-procedure-helpers.js';
 import { orgHasGroup } from './org-group-membership.service.js';
 
@@ -43,6 +48,27 @@ export async function assertRequestBelongsToTenant(
   });
   if (!inTenant) {
     throw new TRPCError({ code: 'FORBIDDEN', message: 'Request does not belong to tenant' });
+  }
+}
+
+/** Drops the requests sent from classrooms that are exclusive to someone else. */
+export async function filterRequestsForViewer<T extends { machineHostname: string | null }>(
+  ctx: TenantProcedureContext,
+  requests: T[]
+): Promise<T[]> {
+  return filterRequestsByClassroomAccess(requests, {
+    userId: ctx.user.sub,
+    admin: isOrgAdmin(ctx),
+  });
+}
+
+export async function assertCanReachRequestClassroom(
+  ctx: TenantProcedureContext,
+  request: { machineHostname: string | null },
+  message: string
+): Promise<void> {
+  if ((await filterRequestsForViewer(ctx, [request])).length === 0) {
+    throw new TRPCError({ code: 'FORBIDDEN', message });
   }
 }
 

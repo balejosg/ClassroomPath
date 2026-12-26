@@ -7,7 +7,7 @@ import {
   getVmInternetRow,
   setVmInternetDefaultAndNotify,
 } from '../../db/openpath-repos/classroom-vm-internet.repo.js';
-import { assertOrgClassroomAccess } from '../../lib/tenant-access.js';
+import { assertClassroomAccess, assertOrgClassroomAccess } from '../../lib/tenant-access.js';
 import {
   resolveVmInternetAllowance,
   resolveVmInternetState,
@@ -21,11 +21,26 @@ import { getScheduleTimeZone } from '../schedules/schedule-time.js';
 
 // Same rules and response as OpenPath's classroom-vm-internet.service.ts, so the
 // shared SPA works unchanged. Every entry point checks first that the classroom
-// belongs to the caller's organization.
+// belongs to the caller's organization and, for non-admins, that it is not
+// exclusive to someone else.
 
 interface TenantClassroom {
   organizationId: string;
   classroomId: string;
+}
+
+interface TenantClassroomViewer extends TenantClassroom {
+  userRole: string | undefined;
+  userId: string;
+}
+
+async function assertViewerAccess({
+  organizationId,
+  userRole,
+  userId,
+  classroomId,
+}: TenantClassroomViewer): Promise<void> {
+  await assertClassroomAccess({ organizationId, userRole, user: { sub: userId } }, classroomId);
 }
 
 function resolveAllowance(
@@ -74,20 +89,18 @@ async function finishWrite(
   return buildStatus(classroomId);
 }
 
-export async function getVmInternetForTenant({
-  organizationId,
-  classroomId,
-}: TenantClassroom): Promise<ClassroomVmInternetStatus> {
-  await assertOrgClassroomAccess(organizationId, classroomId);
-  return buildStatus(classroomId);
+export async function getVmInternetForTenant(
+  viewer: TenantClassroomViewer
+): Promise<ClassroomVmInternetStatus> {
+  await assertViewerAccess(viewer);
+  return buildStatus(viewer.classroomId);
 }
 
-export async function allowVmInternetForTenant({
-  organizationId,
-  classroomId,
-  duration,
-}: TenantClassroom & { duration: VmInternetAllowDuration }): Promise<ClassroomVmInternetStatus> {
-  await assertOrgClassroomAccess(organizationId, classroomId);
+export async function allowVmInternetForTenant(
+  params: TenantClassroomViewer & { duration: VmInternetAllowDuration }
+): Promise<ClassroomVmInternetStatus> {
+  await assertViewerAccess(params);
+  const { classroomId, duration } = params;
 
   const now = new Date();
   const classContext =
@@ -99,11 +112,11 @@ export async function allowVmInternetForTenant({
   return finishWrite(classroomId, await allowVmInternetAndNotify(classroomId, result.allowance));
 }
 
-export async function blockVmInternetForTenant({
-  organizationId,
-  classroomId,
-}: TenantClassroom): Promise<ClassroomVmInternetStatus> {
-  await assertOrgClassroomAccess(organizationId, classroomId);
+export async function blockVmInternetForTenant(
+  viewer: TenantClassroomViewer
+): Promise<ClassroomVmInternetStatus> {
+  await assertViewerAccess(viewer);
+  const { classroomId } = viewer;
   return finishWrite(classroomId, await blockVmInternetAndNotify(classroomId));
 }
 

@@ -105,6 +105,10 @@ export const classrooms = pgTable('classrooms', {
   vmInternetAllowedUntil: timestamp('vm_internet_allowed_until', { withTimezone: true }),
   vmInternetBoundGroupId: varchar('vm_internet_bound_group_id', { length: 50 }),
   vmInternetBoundGroupSource: varchar('vm_internet_bound_group_source', { length: 16 }),
+  // Classroom reserved for one teacher and administrators. Written only by
+  // openpath-repos/classroom-exclusive-access.repo.ts.
+  exclusiveAccess: boolean('exclusive_access').default(false).notNull(),
+  exclusiveTeacherId: varchar('exclusive_teacher_id', { length: 50 }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
 });

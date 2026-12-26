@@ -20,6 +20,7 @@ import { nanoid } from 'nanoid';
 import webPush from 'web-push';
 
 import { config } from '../config.js';
+import { filterUserIdsByClassroomAccess } from '../db/openpath-repos/classroom-exclusive-access.repo.js';
 import type {
   PushSubscriptionRow,
   PushSubscriptionScope,
@@ -65,6 +66,7 @@ export interface TenantRequestNotification {
   reason: string | null;
   requesterEmail: string | null;
   groupId: string | null;
+  machineHostname: string | null;
 }
 
 let webPushConfigured = false;
@@ -292,7 +294,14 @@ export async function notifyTenantTeachersOfNewRequest(
   const group = await getGroupById(request.groupId);
   const groupName = group?.displayName?.trim() || group?.name || request.groupId;
   const ownerUserId = group?.ownerUserId ?? null;
-  const subscriptions = await getSubscriptionsForGroup(request.groupId, ownerUserId);
+  const groupSubscriptions = await getSubscriptionsForGroup(request.groupId, ownerUserId);
+  const reachableUserIds = await filterUserIdsByClassroomAccess(
+    request.machineHostname,
+    groupSubscriptions.map((subscription) => subscription.userId)
+  );
+  const subscriptions = groupSubscriptions.filter((subscription) =>
+    reachableUserIds.has(subscription.userId)
+  );
   if (subscriptions.length === 0) {
     return { sent: 0, failed: 0, noSubscriptions: true };
   }

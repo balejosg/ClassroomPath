@@ -36,6 +36,7 @@ before(async () => {
   await db.insert(schema.cpOrganizationClassrooms).values({
     id: `oc_favsvc_${RUN_ID}`,
     organizationId: ORG_ID,
+    userRole: 'admin',
     classroomId: ORG_CLASSROOM,
   });
 });
@@ -56,7 +57,7 @@ after(async () => {
 
 describe('classroom-favorites.service', () => {
   it('marks and unmarks a favorite of an org classroom', async () => {
-    const params = { organizationId: ORG_ID, userId: USER_ID };
+    const params = { organizationId: ORG_ID, userRole: 'admin', userId: USER_ID };
 
     assert.deepEqual(await listFavoriteClassroomsForTenant(params), { classroomIds: [] });
     assert.deepEqual(
@@ -78,7 +79,7 @@ describe('classroom-favorites.service', () => {
   });
 
   it('rejects favoriting a classroom outside the org and hides stray favorites', async () => {
-    const params = { organizationId: ORG_ID, userId: USER_ID };
+    const params = { organizationId: ORG_ID, userRole: 'admin', userId: USER_ID };
 
     await assert.rejects(
       setFavoriteClassroomForTenant({ ...params, classroomId: FOREIGN_CLASSROOM, favorite: true }),

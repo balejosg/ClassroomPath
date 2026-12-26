@@ -12,7 +12,7 @@ import {
   deleteExemptionAndNotify,
   getExemptionById,
 } from '../../db/openpath-repos/machine-exemptions.repo.js';
-import { assertOrgClassroomAccess } from '../../lib/tenant-access.js';
+import { assertClassroomAccess, assertOrgClassroomAccess } from '../../lib/tenant-access.js';
 import { isOrganizationAdmin } from '../../lib/tenant-memberships.js';
 import { resolveActiveScheduleExpiresAt } from '../schedules/current-group.service.js';
 import {
@@ -37,7 +37,7 @@ export async function createClassroomExemptionForTenant(params: {
   ctx: ClassroomWriteContext;
   input: CreateClassroomExemptionInput;
 }) {
-  await assertOrgClassroomAccess(params.ctx.organizationId!, params.input.classroomId);
+  await assertClassroomAccess(params.ctx, params.input.classroomId);
 
   const machine = await getMachineClassroomLink(params.input.machineId);
   if (!machine || machine.classroomId !== params.input.classroomId) {
@@ -109,7 +109,7 @@ export async function createOperationalClassroomExemptionForTenant(params: {
     });
   }
 
-  await assertOrgClassroomAccess(params.ctx.organizationId!, params.input.classroomId);
+  await assertClassroomAccess(params.ctx, params.input.classroomId);
 
   const machine = await getMachineClassroomLink(params.input.machineId);
   if (!machine || machine.classroomId !== params.input.classroomId) {
@@ -148,7 +148,7 @@ export async function deleteClassroomExemptionForTenant(params: {
     throw new TRPCError({ code: 'NOT_FOUND', message: 'Exemption not found' });
   }
 
-  await assertOrgClassroomAccess(params.ctx.organizationId!, row.classroomId);
+  await assertClassroomAccess(params.ctx, row.classroomId);
   if (
     row.source === 'operational' &&
     params.ctx.userRole !== 'admin' &&

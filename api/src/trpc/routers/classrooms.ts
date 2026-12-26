@@ -40,7 +40,11 @@ import {
   getVmInternetForTenant,
   setVmInternetDefaultForTenant,
 } from '../../services/classrooms/classroom-vm-internet.service.js';
-import { assertOrgClassroomAccess } from '../../lib/tenant-access.js';
+import {
+  previewExclusiveTeacherForTenant,
+  setExclusiveTeacherForTenant,
+} from '../../services/classrooms/classroom-exclusive-access.service.js';
+import { assertClassroomAccess } from '../../lib/tenant-access.js';
 import {
   ClassroomAppError,
   approveAppRequestAndNotify,
@@ -52,7 +56,7 @@ import {
   removeApprovedAppAndNotify,
 } from '../../db/openpath-repos/classroom-apps.repo.js';
 import {
-  getOrgClassroomIds,
+  getAccessibleClassroomIds,
   getOwnClassroomIdsForUser,
 } from '../../services/org-classroom-membership.service.js';
 
@@ -118,6 +122,19 @@ const SetVmInternetDefaultSchema = VmInternetSchema.extend({
   blocked: z.boolean(),
 });
 
+const PreviewExclusiveTeacherSchema = z.object({
+  classroomId: z.string().min(1),
+  teacherId: z.string().min(1),
+});
+
+const SetExclusiveTeacherSchema = z.object({
+  classroomId: z.string().min(1),
+  // Null shares the classroom again.
+  teacherId: z.string().min(1).nullable(),
+  // Reservations of other teachers that the administrator agreed to delete.
+  confirmedReservationIds: z.array(z.string().min(1)).max(1000).default([]),
+});
+
 function throwClassroomAppError(error: unknown): never {
   if (error instanceof TRPCError) {
     throw error;
@@ -160,12 +177,17 @@ const CreateOperationalExemptionSchema = z
 
 export const classroomsRouter = router({
   list: tenantMemberProcedure.query(async ({ ctx }) => {
-    return listTenantClassrooms({ organizationId: ctx.organizationId });
+    return listTenantClassrooms({
+      organizationId: ctx.organizationId,
+      userRole: ctx.userRole,
+      userId: ctx.user.sub,
+    });
   }),
 
   listFavorites: tenantMemberProcedure.query(async ({ ctx }) => {
     return listFavoriteClassroomsForTenant({
       organizationId: ctx.organizationId,
+      userRole: ctx.userRole,
       userId: ctx.user.sub,
     });
   }),
@@ -175,6 +197,7 @@ export const classroomsRouter = router({
     .mutation(async ({ ctx, input }) => {
       return setFavoriteClassroomForTenant({
         organizationId: ctx.organizationId,
+        userRole: ctx.userRole,
         userId: ctx.user.sub,
         classroomId: input.classroomId,
         favorite: input.favorite,
@@ -184,7 +207,7 @@ export const classroomsRouter = router({
   getById: tenantMemberProcedure
     .input(z.object({ id: z.string() }))
     .query(async ({ ctx, input }) => {
-      await assertOrgClassroomAccess(ctx.organizationId, input.id);
+      await assertClassroomAccess(ctx, input.id);
       return getTenantClassroomById({ classroomId: input.id });
     }),
 
@@ -193,6 +216,8 @@ export const classroomsRouter = router({
     .query(async ({ ctx, input }) => {
       return listTenantClassroomMachines({
         organizationId: ctx.organizationId,
+        userRole: ctx.userRole,
+        userId: ctx.user.sub,
         classroomId: input.classroomId,
       });
     }),
@@ -200,7 +225,7 @@ export const classroomsRouter = router({
   listExemptions: teacherOrAdminProcedure
     .input(z.object({ classroomId: z.string().min(1) }))
     .query(async ({ ctx, input }) => {
-      await assertOrgClassroomAccess(ctx.organizationId, input.classroomId);
+      await assertClassroomAccess(ctx, input.classroomId);
       return listActiveClassroomExemptions({ classroomId: input.classroomId });
     }),
 
@@ -297,7 +322,7 @@ export const classroomsRouter = router({
   listApprovedApps: teacherOrAdminProcedure
     .input(ListApprovedAppsSchema)
     .query(async ({ ctx, input }) => {
-      await assertOrgClassroomAccess(ctx.organizationId, input.classroomId);
+      await assertClassroomAccess(ctx, input.classroomId);
       try {
         return await listApprovedAppsForClassroom(input.classroomId);
       } catch (error: unknown) {
@@ -310,7 +335,7 @@ export const classroomsRouter = router({
     .query(async ({ ctx, input }) => {
       let classroomIds: string[];
       if (input.classroomId !== undefined) {
-        await assertOrgClassroomAccess(ctx.organizationId, input.classroomId);
+        await assertClassroomAccess(ctx, input.classroomId);
         classroomIds = [input.classroomId];
       } else {
         classroomIds =
@@ -320,7 +345,11 @@ export const classroomsRouter = router({
                 userRole: ctx.userRole,
                 userId: ctx.user.sub,
               })
-            : await getOrgClassroomIds({ organizationId: ctx.organizationId });
+            : await getAccessibleClassroomIds({
+                organizationId: ctx.organizationId,
+                userRole: ctx.userRole,
+                userId: ctx.user.sub,
+              });
         if (classroomIds.length === 0) {
           return [];
         }
@@ -342,7 +371,7 @@ export const classroomsRouter = router({
       if (classroomId === null) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Application request not found' });
       }
-      await assertOrgClassroomAccess(ctx.organizationId, classroomId);
+      await assertClassroomAccess(ctx, classroomId);
       try {
         const approved = await approveAppRequestAndNotify(
           input.requestId,
@@ -369,7 +398,7 @@ export const classroomsRouter = router({
       if (classroomId === null) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Application request not found' });
       }
-      await assertOrgClassroomAccess(ctx.organizationId, classroomId);
+      await assertClassroomAccess(ctx, classroomId);
       try {
         await rejectAppRequest(input.requestId, resolveApprovedBy(ctx.user), input.note);
         return { ok: true as const };
@@ -385,7 +414,7 @@ export const classroomsRouter = router({
       if (classroomId === null) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Approved application not found' });
       }
-      await assertOrgClassroomAccess(ctx.organizationId, classroomId);
+      await assertClassroomAccess(ctx, classroomId);
       try {
         await removeApprovedAppAndNotify(input.approvedAppId);
         return { ok: true as const };
@@ -394,20 +423,47 @@ export const classroomsRouter = router({
       }
     }),
 
+  previewExclusiveTeacher: tenantAdminProcedure
+    .input(PreviewExclusiveTeacherSchema)
+    .query(async ({ ctx, input }) => {
+      return previewExclusiveTeacherForTenant({ organizationId: ctx.organizationId, ...input });
+    }),
+
+  setExclusiveTeacher: tenantAdminProcedure
+    .input(SetExclusiveTeacherSchema)
+    .mutation(async ({ ctx, input }) => {
+      return setExclusiveTeacherForTenant({ organizationId: ctx.organizationId, ...input });
+    }),
+
   getVmInternet: teacherOrAdminProcedure.input(VmInternetSchema).query(async ({ ctx, input }) => {
-    return getVmInternetForTenant({ organizationId: ctx.organizationId, ...input });
+    return getVmInternetForTenant({
+      organizationId: ctx.organizationId,
+      userRole: ctx.userRole,
+      userId: ctx.user.sub,
+      ...input,
+    });
   }),
 
   allowVmInternet: teacherOrAdminProcedure
     .input(AllowVmInternetSchema)
     .mutation(async ({ ctx, input }) => {
-      return allowVmInternetForTenant({ organizationId: ctx.organizationId, ...input });
+      return allowVmInternetForTenant({
+        organizationId: ctx.organizationId,
+        userRole: ctx.userRole,
+        userId: ctx.user.sub,
+        ...input,
+      });
     }),
 
   blockVmInternet: teacherOrAdminProcedure
     .input(VmInternetSchema)
     .mutation(async ({ ctx, input }) => {
-      return blockVmInternetForTenant({ organizationId: ctx.organizationId, ...input });
+      return blockVmInternetForTenant({
+        organizationId: ctx.organizationId,
+        userRole: ctx.userRole,
+        userId: ctx.user.sub,
+        ...input,
+      });
     }),
 
   setVmInternetDefault: tenantAdminProcedure

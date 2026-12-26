@@ -2,7 +2,7 @@ import {
   getOneOffSchedulesForTeacher,
   getWeeklySchedulesForTeacher,
 } from '../../db/openpath-repos/schedules.repo.js';
-import { getOrgClassroomIds } from '../org-classroom-membership.service.js';
+import { getAccessibleClassroomIds } from '../org-classroom-membership.service.js';
 import { loadScheduleMetadataMaps } from './schedule-metadata.service.js';
 import {
   presentOneOffScheduleWithPermissions,
@@ -13,7 +13,11 @@ import type { ScheduleReadContext } from './schedule-read.types.js';
 import type { DbSchedule } from './schedule-write-shared.service.js';
 
 export async function getTeacherSchedulesForTenant(params: { ctx: ScheduleReadContext }) {
-  const classroomIds = await getOrgClassroomIds({ organizationId: params.ctx.organizationId! });
+  const classroomIds = await getAccessibleClassroomIds({
+    organizationId: params.ctx.organizationId!,
+    userRole: params.ctx.userRole,
+    userId: params.ctx.user.sub,
+  });
   if (classroomIds.length === 0) return [];
 
   const rows: DbSchedule[] = await getWeeklySchedulesForTeacher({
@@ -26,7 +30,11 @@ export async function getTeacherSchedulesForTenant(params: { ctx: ScheduleReadCo
 }
 
 export async function listTeacherSchedulesForTenant(params: { ctx: ScheduleReadContext }) {
-  const classroomIds = await getOrgClassroomIds({ organizationId: params.ctx.organizationId! });
+  const classroomIds = await getAccessibleClassroomIds({
+    organizationId: params.ctx.organizationId!,
+    userRole: params.ctx.userRole,
+    userId: params.ctx.user.sub,
+  });
   if (classroomIds.length === 0) {
     return { schedules: [], oneOffSchedules: [] };
   }

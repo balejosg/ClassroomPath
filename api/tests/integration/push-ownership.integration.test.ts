@@ -121,6 +121,7 @@ async function notifyAndCapture(groupId: string, requestId = `req-${Date.now().t
       reason: 'request test',
       requesterEmail: 'student@example.test',
       groupId,
+      machineHostname: null,
     });
     return { result, captures };
   } finally {

@@ -6,7 +6,7 @@ import * as schema from '../../db/schema.js';
 import { countClassroomMachines } from '../../db/openpath-repos/classrooms.repo.js';
 import { getOrCreateOrganizationMutationOperation } from '../../lib/organization-mutation-workflow/operations.js';
 import { getMutationResult } from '../../lib/cross-system-mutations.js';
-import { getOrgClassroomLinkOrThrow } from '../../lib/tenant-access.js';
+import { assertClassroomAccess, getOrgClassroomLinkOrThrow } from '../../lib/tenant-access.js';
 import { runDeleteMutationWorkflow } from '../../lib/cross-system-workflow-engine.js';
 import { deleteClassroomRecord } from './classroom-exemptions.service.js';
 import { type ClassroomWriteContext } from './classroom-write-shared.js';
@@ -15,7 +15,7 @@ export async function deleteClassroomForTenant(params: {
   ctx: ClassroomWriteContext;
   classroomId: string;
 }): Promise<void> {
-  await getOrgClassroomLinkOrThrow(params.ctx.organizationId!, params.classroomId);
+  await assertClassroomAccess(params.ctx, params.classroomId);
 
   // Check before creating the ledger operation: a machine-bearing classroom must
   // not leave a half-written classroomDelete operation or a removed org link.

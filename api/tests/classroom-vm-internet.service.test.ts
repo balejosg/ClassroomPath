@@ -15,6 +15,7 @@ import {
 // 1:1 named coverage for classroom-vm-internet.service.ts: the status a teacher
 // sees and how a permission starts, ends and stops applying.
 
+const VIEWER = { userRole: 'admin', userId: 'vmis-admin' };
 const RUN_ID = Math.random().toString(36).slice(2, 10);
 const ORG_ID = `vmis_org_${RUN_ID}`;
 const classroomIds: string[] = [];
@@ -72,25 +73,36 @@ describe('classroom-vm-internet.service (1:1 named)', () => {
   it('reports a classroom that never touched the setting as blocked', async () => {
     const classroomId = await seedClassroom('untouched');
 
-    assert.deepEqual(await getVmInternetForTenant({ organizationId: ORG_ID, classroomId }), {
-      classroomId,
-      blockedByDefault: true,
-      allowedUntil: null,
-      effective: 'blocked',
-      classActive: false,
-      classEndAvailable: false,
-      machines: {
-        total: 0,
-        blocked: 0,
-        allowed: 0,
-        withoutVirtualBox: 0,
-        pending: [],
-        failed: [],
-        unconfirmed: 0,
-      },
-    });
+    assert.deepEqual(
+      await getVmInternetForTenant({
+        ...VIEWER,
+        organizationId: ORG_ID,
+        classroomId,
+      }),
+      {
+        classroomId,
+        blockedByDefault: true,
+        allowedUntil: null,
+        effective: 'blocked',
+        classActive: false,
+        classEndAvailable: false,
+        machines: {
+          total: 0,
+          blocked: 0,
+          allowed: 0,
+          withoutVirtualBox: 0,
+          pending: [],
+          failed: [],
+          unconfirmed: 0,
+        },
+      }
+    );
     await expectTrpcError(
-      getVmInternetForTenant({ organizationId: ORG_ID, classroomId: `missing_${RUN_ID}` }),
+      getVmInternetForTenant({
+        ...VIEWER,
+        organizationId: ORG_ID,
+        classroomId: `missing_${RUN_ID}`,
+      }),
       'NOT_FOUND'
     );
   });
@@ -116,6 +128,7 @@ describe('classroom-vm-internet.service (1:1 named)', () => {
     );
 
     const { machines: summary } = await getVmInternetForTenant({
+      ...VIEWER,
       organizationId: ORG_ID,
       classroomId,
     });
@@ -136,6 +149,7 @@ describe('classroom-vm-internet.service (1:1 named)', () => {
     const now = Date.now();
 
     const allowed = await allowVmInternetForTenant({
+      ...VIEWER,
       organizationId: ORG_ID,
       classroomId,
       duration: '1h',
@@ -145,7 +159,11 @@ describe('classroom-vm-internet.service (1:1 named)', () => {
     const minutes = (Date.parse(allowed.allowedUntil ?? '') - now) / 60_000;
     assert.ok(minutes > 58 && minutes < 62, `unexpected duration: ${String(minutes)} minutes`);
 
-    const blocked = await blockVmInternetForTenant({ organizationId: ORG_ID, classroomId });
+    const blocked = await blockVmInternetForTenant({
+      ...VIEWER,
+      organizationId: ORG_ID,
+      classroomId,
+    });
     assert.equal(blocked.effective, 'blocked');
     assert.equal(blocked.allowedUntil, null);
   });
@@ -155,12 +173,23 @@ describe('classroom-vm-internet.service (1:1 named)', () => {
 
     // The shared card looks for this exact text.
     await expectTrpcError(
-      allowVmInternetForTenant({ organizationId: ORG_ID, classroomId, duration: 'class' }),
+      allowVmInternetForTenant({
+        ...VIEWER,
+        organizationId: ORG_ID,
+        classroomId,
+        duration: 'class',
+      }),
       'BAD_REQUEST',
       'CLASS_DURATION_UNAVAILABLE'
     );
     assert.equal(
-      (await getVmInternetForTenant({ organizationId: ORG_ID, classroomId })).effective,
+      (
+        await getVmInternetForTenant({
+          ...VIEWER,
+          organizationId: ORG_ID,
+          classroomId,
+        })
+      ).effective,
       'blocked'
     );
   });
@@ -175,6 +204,7 @@ describe('classroom-vm-internet.service (1:1 named)', () => {
     groupIds.push(second);
 
     const allowed = await allowVmInternetForTenant({
+      ...VIEWER,
       organizationId: ORG_ID,
       classroomId,
       duration: 'class',
@@ -188,7 +218,11 @@ describe('classroom-vm-internet.service (1:1 named)', () => {
       .set({ activeGroupId: second })
       .where(eq(classrooms.id, classroomId));
 
-    const changed = await getVmInternetForTenant({ organizationId: ORG_ID, classroomId });
+    const changed = await getVmInternetForTenant({
+      ...VIEWER,
+      organizationId: ORG_ID,
+      classroomId,
+    });
     assert.equal(changed.effective, 'blocked');
     assert.equal(changed.allowedUntil, null);
   });
@@ -196,7 +230,12 @@ describe('classroom-vm-internet.service (1:1 named)', () => {
   it('keeps a fixed-time permission when the group changes', async () => {
     const group = `vmis_group_${RUN_ID}_3`;
     const classroomId = await seedClassroom('unbound', { active: group });
-    await allowVmInternetForTenant({ organizationId: ORG_ID, classroomId, duration: '2h' });
+    await allowVmInternetForTenant({
+      ...VIEWER,
+      organizationId: ORG_ID,
+      classroomId,
+      duration: '2h',
+    });
 
     await openpathDb
       .update(classrooms)
@@ -204,7 +243,13 @@ describe('classroom-vm-internet.service (1:1 named)', () => {
       .where(eq(classrooms.id, classroomId));
 
     assert.equal(
-      (await getVmInternetForTenant({ organizationId: ORG_ID, classroomId })).effective,
+      (
+        await getVmInternetForTenant({
+          ...VIEWER,
+          organizationId: ORG_ID,
+          classroomId,
+        })
+      ).effective,
       'allowed'
     );
   });

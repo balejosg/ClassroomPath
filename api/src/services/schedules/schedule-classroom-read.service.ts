@@ -5,7 +5,7 @@ import {
   getOneOffSchedulesForClassroom,
   getWeeklySchedulesForClassroom,
 } from '../../db/openpath-repos/schedules.repo.js';
-import { assertOrgClassroomAccess, isOrgAdmin } from '../../lib/tenant-access.js';
+import { assertClassroomAccess, isOrgAdmin } from '../../lib/tenant-access.js';
 import { loadScheduleMetadataMaps } from './schedule-metadata.service.js';
 import {
   presentOneOffScheduleWithPermissions,
@@ -27,7 +27,7 @@ export async function getClassroomSchedulesForTenant(params: {
   ctx: ScheduleReadContext;
   classroomId: string;
 }) {
-  await assertOrgClassroomAccess(params.ctx.organizationId!, params.classroomId);
+  await assertClassroomAccess(params.ctx, params.classroomId);
 
   const classroom = await loadClassroomOrThrow(params.classroomId);
   const [weeklyRows, oneOffRows] = await Promise.all([

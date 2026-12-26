@@ -7,7 +7,7 @@ import {
   updateClassroomFields,
 } from '../../db/openpath-repos/classrooms.repo.js';
 import { notifyOpenPathClassroomChanged } from '../../db/openpath-repos/publish.js';
-import { assertOrgClassroomAccess } from '../../lib/tenant-access.js';
+import { assertClassroomAccess } from '../../lib/tenant-access.js';
 import { presentTenantClassroom } from './classroom-access.service.js';
 import {
   assertUsableGroupIfProvided,
@@ -20,7 +20,7 @@ export async function updateClassroomForTenant(params: {
   ctx: ClassroomWriteContext;
   input: UpdateClassroomInput;
 }) {
-  await assertOrgClassroomAccess(params.ctx.organizationId!, params.input.id);
+  await assertClassroomAccess(params.ctx, params.input.id);
   await assertUsableGroupIfProvided(params.ctx, params.input.defaultGroupId);
 
   const { id, captivePortalDomains, ...updateData } = params.input;
@@ -62,7 +62,7 @@ export async function setActiveGroupForTenant(params: {
   groupId: string | null;
   unrestricted?: boolean | undefined;
 }) {
-  await assertOrgClassroomAccess(params.ctx.organizationId!, params.classroomId);
+  await assertClassroomAccess(params.ctx, params.classroomId);
   await assertUsableGroupIfProvided(params.ctx, params.groupId);
 
   if (params.unrestricted === true && params.groupId !== null) {

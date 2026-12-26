@@ -7,7 +7,7 @@ import {
 } from '../../db/openpath-repos/schedules.repo.js';
 import {
   assertCanUseGroup,
-  assertOrgClassroomAccess,
+  assertClassroomAccess,
   assertOrgGroupAccess,
 } from '../../lib/tenant-access.js';
 import {
@@ -39,7 +39,7 @@ export async function createOneOffScheduleForTenant(params: {
   ctx: ScheduleWriteContext;
   input: OneOffScheduleCreateInput;
 }): Promise<DbSchedule> {
-  await assertOrgClassroomAccess(params.ctx.organizationId!, params.input.classroomId);
+  await assertClassroomAccess(params.ctx, params.input.classroomId);
   await assertOrgGroupAccess(params.ctx.organizationId!, params.input.groupId);
 
   await assertCanUseGroup(params.ctx, params.input.groupId, {
@@ -90,7 +90,7 @@ export async function updateOneOffScheduleForTenant(params: {
   const schedule = await loadScheduleOrThrow(params.input.id);
   const oneOffBase = getOneOffScheduleBase(schedule);
 
-  await assertOrgClassroomAccess(params.ctx.organizationId!, schedule.classroomId);
+  await assertClassroomAccess(params.ctx, schedule.classroomId);
   assertCanManageSchedule(params.ctx, schedule);
 
   const nextGroupId = params.input.groupId ?? schedule.groupId;

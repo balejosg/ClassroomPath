@@ -1,7 +1,8 @@
 import { TRPCError } from '@trpc/server';
 import { nanoid } from 'nanoid';
 
-import { findPendingRequestIdByDomain, insertRequest } from '../db/openpath-repos/requests.repo.js';
+import { hasPendingRequestWithSameAudience } from '../db/openpath-repos/classroom-exclusive-access.repo.js';
+import { insertRequest, listPendingRequestsByDomain } from '../db/openpath-repos/requests.repo.js';
 import { logger } from '../lib/logger.js';
 import { normalizeRequestHost } from '../openpath/domain.js';
 import type { TenantProcedureContext } from '../trpc/tenant-procedure-helpers.js';
@@ -38,12 +39,11 @@ export async function createTenantRequest(params: {
     });
   }
 
-  const pendingRequestId = await findPendingRequestIdByDomain(
-    normalizedDomain,
-    params.input.groupId
-  );
+  const pending = await listPendingRequestsByDomain(normalizedDomain, params.input.groupId);
 
-  if (pendingRequestId !== undefined) {
+  // A request from an exclusive classroom must not swallow the same one from a
+  // shared classroom: other teachers would never see it.
+  if (await hasPendingRequestWithSameAudience(pending, params.input.machineHostname)) {
     throw new TRPCError({
       code: 'CONFLICT',
       message: 'Pending request exists for this domain',

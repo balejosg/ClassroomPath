@@ -49,7 +49,7 @@ const EXEMPTIONS: ReadonlyMap<string, string> = new Map([
   ['group-rule-serialization.service.ts', 'pure serializer; type-only mirror import, no query'],
   [
     'classrooms/classroom-exemption-read.service.ts',
-    'leaf; caller classrooms.listExemptions calls assertOrgClassroomAccess first',
+    'leaf; caller classrooms.listExemptions calls assertClassroomAccess first',
   ],
   [
     'group-role-membership.service.ts',

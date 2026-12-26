@@ -1,5 +1,5 @@
 import { deleteScheduleAndNotify } from '../../db/openpath-repos/schedules.repo.js';
-import { assertOrgClassroomAccess } from '../../lib/tenant-access.js';
+import { assertClassroomAccess } from '../../lib/tenant-access.js';
 import {
   assertCanManageSchedule,
   loadScheduleOrThrow,
@@ -12,7 +12,7 @@ export async function deleteScheduleForTenant(params: {
 }): Promise<void> {
   const schedule = await loadScheduleOrThrow(params.id);
 
-  await assertOrgClassroomAccess(params.ctx.organizationId!, schedule.classroomId);
+  await assertClassroomAccess(params.ctx, schedule.classroomId);
   assertCanManageSchedule(params.ctx, schedule);
 
   await deleteScheduleAndNotify(params.id, schedule.classroomId);

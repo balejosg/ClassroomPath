@@ -5,7 +5,7 @@ import { eq, inArray } from 'drizzle-orm';
 import { openpathDb, requests, whitelistGroups } from '../src/db/openpath.js';
 import {
   deleteRequestById,
-  findPendingRequestIdByDomain,
+  listPendingRequestsByDomain,
   getRecentRequestsForGroup,
   insertRequest,
   resolveRequest,
@@ -48,7 +48,7 @@ after(async () => {
 });
 
 describe('requests.repo', () => {
-  it('insertRequest returns the created row; findPendingRequestIdByDomain is case-insensitive and group-scoped', async () => {
+  it('insertRequest returns the created row; listPendingRequestsByDomain is case-insensitive and group-scoped', async () => {
     const id = `req_${RUN_ID}_1`;
     createdRequestIds.add(id);
 
@@ -62,19 +62,22 @@ describe('requests.repo', () => {
     });
     assert.equal(created?.id, id);
 
-    const found = await findPendingRequestIdByDomain(`PENDING-${RUN_ID}.EXAMPLE`, GROUP_ID);
-    assert.equal(found, id);
+    const found = await listPendingRequestsByDomain(`PENDING-${RUN_ID}.EXAMPLE`, GROUP_ID);
+    assert.deepEqual(
+      found.map((row) => row.id),
+      [id]
+    );
 
-    const otherGroup = await findPendingRequestIdByDomain(`PENDING-${RUN_ID}.EXAMPLE`, GROUP_ID_2);
-    assert.equal(otherGroup, undefined);
+    const otherGroup = await listPendingRequestsByDomain(`PENDING-${RUN_ID}.EXAMPLE`, GROUP_ID_2);
+    assert.deepEqual(otherGroup, []);
 
     await resolveRequest(id, {
       status: 'rejected',
       resolvedBy: 'Repo Tester',
       resolutionNote: 'Closed for dedupe check',
     });
-    const afterResolved = await findPendingRequestIdByDomain(`PENDING-${RUN_ID}.EXAMPLE`, GROUP_ID);
-    assert.equal(afterResolved, undefined);
+    const afterResolved = await listPendingRequestsByDomain(`PENDING-${RUN_ID}.EXAMPLE`, GROUP_ID);
+    assert.deepEqual(afterResolved, []);
   });
 
   it('resolveRequest stamps the full resolution column set and emits NO openpath event', async () => {

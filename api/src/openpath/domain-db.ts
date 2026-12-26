@@ -50,3 +50,16 @@ export {
   type ClassroomVmInternetRow,
   type VmInternetAllowance,
 } from '@openpath/domain-db/classroom-vm-internet';
+export {
+  clearClassroomExclusiveAccess,
+  detachExclusiveTeacher,
+  filterByClassroomExclusiveAccess,
+  filterRequestsByExclusiveAccess,
+  filterUserIdsByExclusiveAccess,
+  hasRequestWithSameAudience,
+  listDisplacedReservations,
+  setClassroomExclusiveTeacher,
+  type ClassroomViewer,
+  type DisplacedReservation,
+  type SetClassroomExclusiveTeacherResult,
+} from '@openpath/domain-db/classroom-exclusive-access';

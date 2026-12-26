@@ -9,6 +9,8 @@ export type OpenPathClassroomRowForPresent = {
   activeGroupId: string | null;
   activeUnrestricted?: boolean | null;
   captivePortalDomains?: string[] | null;
+  exclusiveAccess?: boolean | null;
+  exclusiveTeacherId?: string | null;
   createdAt: Date | null;
   updatedAt: Date | null;
 };
@@ -37,6 +39,8 @@ export function presentClassroomBase(params: {
   activeGroupId: string | null;
   activeGroupUnrestricted: boolean;
   captivePortalDomains: string[];
+  exclusiveAccess: boolean;
+  exclusiveTeacherId: string | null;
   currentGroupId: string | null;
   currentGroupDisplayName: string | null;
   currentGroupSource: ReturnType<typeof resolveCurrentGroup>['source'];
@@ -62,6 +66,8 @@ export function presentClassroomBase(params: {
     activeGroupId: c.activeGroupId,
     activeGroupUnrestricted: c.activeUnrestricted ?? false,
     captivePortalDomains: Array.isArray(c.captivePortalDomains) ? c.captivePortalDomains : [],
+    exclusiveAccess: c.exclusiveAccess ?? false,
+    exclusiveTeacherId: c.exclusiveTeacherId ?? null,
     currentGroupId: currentGroup.id,
     currentGroupDisplayName: currentGroup.id
       ? (params.groupDisplayNamesById?.get(currentGroup.id) ?? null)
@@ -86,6 +92,8 @@ export function presentClassroomListItem(params: {
   activeGroupId: string | null;
   activeGroupUnrestricted: boolean;
   captivePortalDomains: string[];
+  exclusiveAccess: boolean;
+  exclusiveTeacherId: string | null;
   currentGroupId: string | null;
   currentGroupDisplayName: string | null;
   currentGroupSource: ReturnType<typeof resolveCurrentGroup>['source'];

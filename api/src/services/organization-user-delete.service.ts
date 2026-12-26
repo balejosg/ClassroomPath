@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm';
 
 import { db } from '../db/index.js';
 import * as schema from '../db/schema.js';
+import { detachExclusiveTeacherFromClassrooms } from '../db/openpath-repos/classroom-exclusive-access.repo.js';
 import { deleteAllSubscriptionsOwnedBy } from '../db/openpath-repos/push-subscriptions.repo.js';
 import { getOrCreateOrganizationMutationOperation } from '../lib/organization-mutation-workflow/operations.js';
 import { runLocalFirstMutationWorkflow } from '../lib/cross-system-workflow-engine.js';
@@ -76,6 +77,8 @@ export async function deleteOrganizationUser(params: {
       if (!result) {
         return;
       }
+
+      await detachExclusiveTeacherFromClassrooms(params.userId);
 
       await synchronizeOpenPathRole({
         userId: params.userId,

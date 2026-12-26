@@ -5,7 +5,7 @@ import {
   getMachinesByClassroomIds,
   type MachineRow,
 } from '../../db/openpath-repos/classrooms.repo.js';
-import { getOrgClassroomIds } from '../org-classroom-membership.service.js';
+import { getAccessibleClassroomIds } from '../org-classroom-membership.service.js';
 import type { MachineDecommissionStatus } from '../../openpath/shared.js';
 import { toMachineDecommissionStatus } from './classroom-machine-presenter.js';
 
@@ -39,9 +39,11 @@ export function presentClassroomMachineSummary(
 
 export async function listTenantClassroomMachines(params: {
   organizationId: string;
+  userRole: string | undefined;
+  userId: string;
   classroomId?: string;
 }): Promise<ClassroomMachineSummary[]> {
-  const classroomIds = await getOrgClassroomIds({ organizationId: params.organizationId });
+  const classroomIds = await getAccessibleClassroomIds(params);
   if (classroomIds.length === 0) {
     return [];
   }

@@ -179,7 +179,11 @@ describe('classroom-access.service', () => {
   });
 
   it('lists and fetches tenant classrooms through the extracted access service', async () => {
-    const classrooms = await listTenantClassrooms({ organizationId: ORG_ID });
+    const classrooms = await listTenantClassrooms({
+      organizationId: ORG_ID,
+      userRole: 'admin',
+      userId: 'access-admin',
+    });
     assert.strictEqual(classrooms.length, 1);
     assert.strictEqual(classrooms[0]?.id, CLASSROOM_ID);
 
@@ -190,7 +194,11 @@ describe('classroom-access.service', () => {
   });
 
   it('lists machines only for classrooms linked to the organization', async () => {
-    const machines = await listTenantClassroomMachines({ organizationId: ORG_ID });
+    const machines = await listTenantClassroomMachines({
+      organizationId: ORG_ID,
+      userRole: 'admin',
+      userId: 'access-admin',
+    });
     assert.strictEqual(machines.length, 1);
     assert.strictEqual(machines[0]?.id, MACHINE_ID);
     assert.strictEqual(machines[0]?.hasDownloadToken, true);

@@ -4,6 +4,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import * as schema from '../db/schema.js';
 import { openpathDb, openpathSchema } from '../db/openpath.js';
+import { filterClassroomIdsByExclusiveAccess } from '../db/openpath-repos/classroom-exclusive-access.repo.js';
 import { getRolesByUserId } from '../db/openpath-repos/roles.repo.js';
 
 export function isOrgAdmin(ctx: { userRole?: string }): boolean {
@@ -64,6 +65,34 @@ export async function assertOrgGroupAccess(organizationId: string, groupId: stri
   await getOrgGroupLinkOrThrow(organizationId, groupId);
 }
 
+function classroomAccessDenied(): TRPCError {
+  return new TRPCError({ code: 'NOT_FOUND', message: 'Classroom not found or access denied' });
+}
+
+/**
+ * Access check for anything a non-admin can reach: the organization link plus
+ * exclusivity. A classroom exclusive to someone else looks like it is missing.
+ */
+export async function assertClassroomAccess(
+  ctx: { organizationId?: string; userRole?: string; user: { sub: string } },
+  classroomId: string
+): Promise<void> {
+  if (!ctx.organizationId) {
+    throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Missing organizationId' });
+  }
+  await getOrgClassroomLinkOrThrow(ctx.organizationId, classroomId);
+
+  const visible = await filterClassroomIdsByExclusiveAccess([classroomId], {
+    userId: ctx.user.sub,
+    admin: isOrgAdmin(ctx),
+  });
+  if (visible.length === 0) throw classroomAccessDenied();
+}
+
+/**
+ * Organization link only, ignoring exclusivity: for admin-only paths. Anything a
+ * non-admin can reach must use assertClassroomAccess.
+ */
 export async function assertOrgClassroomAccess(
   organizationId: string,
   classroomId: string
@@ -88,12 +117,7 @@ export async function getOrgClassroomLinkOrThrow(
 
   const row = orgClassroom[0];
 
-  if (!row) {
-    throw new TRPCError({
-      code: 'NOT_FOUND',
-      message: 'Classroom not found or access denied',
-    });
-  }
+  if (!row) throw classroomAccessDenied();
 
   return row;
 }

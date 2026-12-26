@@ -22,6 +22,7 @@ import { resolveRequestClassContext } from './request-approval-class-context.ser
 import { getScheduleClock, getScheduleTimeZone } from './schedules/schedule-time.js';
 import {
   assertCanManageGroup,
+  assertCanReachRequestClassroom,
   assertPendingRequest,
   assertRequestBelongsToTenant,
   assertRequestHasGroupId,
@@ -81,6 +82,11 @@ export async function approveTenantRequest(
   assertPendingRequest(request);
   await assertRequestBelongsToTenant(ctx, requestGroupId);
   await assertCanManageGroup(ctx, requestGroupId);
+  await assertCanReachRequestClassroom(
+    ctx,
+    request,
+    'You do not have permission to approve for this group'
+  );
 
   const duration = options.duration ?? DEFAULT_APPROVAL_DURATION;
   if (options.unblock && duration !== 'permanent') {

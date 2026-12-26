@@ -12,7 +12,11 @@ import {
 import type { TenantProcedureContext } from '../trpc/tenant-procedure-helpers.js';
 import { findMatchingRules } from './request-approve.service.js';
 import { getOwnNotificationGroupIds } from '../lib/tenant-access.js';
-import { getAccessibleRequestGroupIds, presentTenantRequest } from './request-shared.service.js';
+import {
+  filterRequestsForViewer,
+  getAccessibleRequestGroupIds,
+  presentTenantRequest,
+} from './request-shared.service.js';
 import { resolveRequestClassContextsByHostname } from './request-approval-class-context.service.js';
 import { getScheduleTimeZone } from './schedules/schedule-time.js';
 
@@ -119,7 +123,7 @@ export async function getTenantRequestStats(ctx: TenantProcedureContext) {
     return { total: 0, pending: 0, approved: 0, rejected: 0 };
   }
 
-  const allRequests = await getRequestsByGroupIds(groupIds);
+  const allRequests = await filterRequestsForViewer(ctx, await getRequestsByGroupIds(groupIds));
 
   return {
     total: allRequests.length,
@@ -180,7 +184,10 @@ export async function listTenantRequests(
 
   if (groupIds.length === 0) return [];
 
-  const results = await listRequestsByGroupIds({ groupIds, status });
+  const results = await filterRequestsForViewer(
+    ctx,
+    await listRequestsByGroupIds({ groupIds, status })
+  );
   const withCauses = await attachBlockCauses(
     results.map((request) => presentTenantRequest(request))
   );

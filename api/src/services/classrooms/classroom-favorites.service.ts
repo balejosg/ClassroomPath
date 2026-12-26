@@ -3,8 +3,8 @@ import {
   listFavoriteClassroomIdsForUser,
   removeFavoriteClassroom,
 } from '../../db/openpath-repos/user-favorite-classrooms.repo.js';
-import { assertOrgClassroomAccess } from '../../lib/tenant-access.js';
-import { getOrgClassroomIds } from '../org-classroom-membership.service.js';
+import { assertClassroomAccess } from '../../lib/tenant-access.js';
+import { getAccessibleClassroomIds } from '../org-classroom-membership.service.js';
 
 export interface FavoriteClassroomsResult {
   classroomIds: string[];
@@ -15,9 +15,10 @@ export interface FavoriteClassroomsResult {
 // favorites of the organization they are acting in.
 export async function listFavoriteClassroomsForTenant(params: {
   organizationId: string;
+  userRole: string | undefined;
   userId: string;
 }): Promise<FavoriteClassroomsResult> {
-  const classroomIds = await getOrgClassroomIds({ organizationId: params.organizationId });
+  const classroomIds = await getAccessibleClassroomIds(params);
   return {
     classroomIds: await listFavoriteClassroomIdsForUser({ userId: params.userId, classroomIds }),
   };
@@ -25,12 +26,17 @@ export async function listFavoriteClassroomsForTenant(params: {
 
 export async function setFavoriteClassroomForTenant(params: {
   organizationId: string;
+  userRole: string | undefined;
   userId: string;
   classroomId: string;
   favorite: boolean;
 }): Promise<FavoriteClassroomsResult> {
   if (params.favorite) {
-    await assertOrgClassroomAccess(params.organizationId, params.classroomId);
+    const { organizationId, userRole, userId } = params;
+    await assertClassroomAccess(
+      { organizationId, userRole, user: { sub: userId } },
+      params.classroomId
+    );
     await addFavoriteClassroom(params.userId, params.classroomId);
   } else {
     await removeFavoriteClassroom(params.userId, params.classroomId);

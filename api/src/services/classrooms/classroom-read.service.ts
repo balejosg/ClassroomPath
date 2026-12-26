@@ -6,7 +6,7 @@ import {
   type ClassroomRow,
 } from '../../db/openpath-repos/classrooms.repo.js';
 import { getGroupDisplayNamesByIds } from '../../db/openpath-repos/groups.repo.js';
-import { getOrgClassroomIds } from '../org-classroom-membership.service.js';
+import { getAccessibleClassroomIds } from '../org-classroom-membership.service.js';
 import {
   getCurrentScheduleGroupByClassroomId,
   getCurrentScheduleGroupId,
@@ -42,8 +42,12 @@ export async function loadClassroomGroupDisplayNames(params: {
   return getGroupDisplayNamesByIds(groupIds);
 }
 
-export async function listTenantClassrooms(params: { organizationId: string }) {
-  const classroomIds = await getOrgClassroomIds({ organizationId: params.organizationId });
+export async function listTenantClassrooms(params: {
+  organizationId: string;
+  userRole: string | undefined;
+  userId: string;
+}) {
+  const classroomIds = await getAccessibleClassroomIds(params);
   if (classroomIds.length === 0) {
     return [];
   }

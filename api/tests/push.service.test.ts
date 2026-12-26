@@ -49,6 +49,7 @@ describe('push service', () => {
       reason: null,
       requesterEmail: 'student@example.test',
       groupId: 'grp-1',
+      machineHostname: null,
     });
 
     assert.deepStrictEqual(result, { sent: 0, failed: 0, disabled: true });
@@ -230,6 +231,7 @@ describe('push service', () => {
         reason: 'lesson',
         requesterEmail: 'student@example.test',
         groupId: 'grp-1',
+        machineHostname: null,
       });
 
       assert.deepStrictEqual(result, { sent: 1, failed: 2 });
@@ -301,6 +303,7 @@ describe('push service', () => {
           reason: 'lesson',
           requesterEmail: 'student@example.test',
           groupId: 'grp-1',
+          machineHostname: null,
         },
         { locale: 'es' }
       );
@@ -366,6 +369,7 @@ describe('push service', () => {
           reason: 'lesson',
           requesterEmail: 'student@example.test',
           groupId: 'grp-1',
+          machineHostname: null,
         },
         { locale: 'es' }
       );
