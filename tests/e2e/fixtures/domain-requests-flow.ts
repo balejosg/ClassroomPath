@@ -198,6 +198,13 @@ export function requestRowByDomain(page: Page, domain: string): Locator {
     .first();
 }
 
+export function historyRowByDomain(page: Page, domain: string): Locator {
+  return page
+    .locator('[data-testid="history-row"]')
+    .filter({ has: page.getByText(domain) })
+    .first();
+}
+
 export function parsePendingCounter(text: string): number {
   const match = text.match(/Pendientes:\s*(\d+)/i);
   return match ? Number(match[1]) : 0;

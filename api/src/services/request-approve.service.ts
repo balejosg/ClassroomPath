@@ -4,9 +4,10 @@ import { nanoid } from 'nanoid';
 import {
   applyApprovedRuleAndPublish,
   getRulesByGroupId,
+  ruleReachesHost,
   type WhitelistRuleRow,
 } from '../db/openpath-repos/whitelist-rules.repo.js';
-import { resolveRequest } from '../db/openpath-repos/requests.repo.js';
+import { resolveRequest, type RequestRow } from '../db/openpath-repos/requests.repo.js';
 import {
   DEFAULT_APPROVAL_DURATION,
   DEFAULT_APPROVAL_SCOPE,
@@ -35,17 +36,6 @@ export interface ApproveTenantRequestOptions {
   duration?: ApprovalDurationValue;
 }
 
-function matchesRule(host: string, pattern: string): boolean {
-  const normalizedPattern = pattern.toLowerCase();
-
-  if (normalizedPattern.startsWith('*.')) {
-    const baseDomain = normalizedPattern.slice(2);
-    return host === baseDomain || host.endsWith(`.${baseDomain}`);
-  }
-
-  return host === normalizedPattern || host.endsWith(`.${normalizedPattern}`);
-}
-
 function ruleBase(rule: string): string {
   return rule.startsWith('*.') ? rule.slice(2) : rule;
 }
@@ -60,7 +50,7 @@ export function findMatchingRules(
 ): string[] {
   const matched = new Set<string>();
   for (const rule of rules) {
-    if (matchesRule(host, rule.value)) {
+    if (ruleReachesHost(host, rule.value)) {
       matched.add(rule.value.toLowerCase());
     }
   }
@@ -88,15 +78,20 @@ export async function approveTenantRequest(
     'You do not have permission to approve for this group'
   );
 
-  const duration = options.duration ?? DEFAULT_APPROVAL_DURATION;
-  if (options.unblock && duration !== 'permanent') {
-    throw new TRPCError({
-      code: 'BAD_REQUEST',
-      message: 'Temporary approval is not available when unblocking blocked rules',
-    });
-  }
+  await applyTenantRequestApproval(ctx, request, requestGroupId, options);
+  return { success: true };
+}
 
-  const now = new Date();
+/**
+ * How long an approval lasts, with the note that records it. `bounds` is null for
+ * a permanent approval.
+ */
+export async function resolveTenantApprovalDuration(
+  request: { machineHostname: string | null },
+  targetGroupId: string,
+  duration: ApprovalDurationValue,
+  now: Date
+): Promise<{ bounds: TemporaryApprovalBounds | null; temporaryNote: string | null }> {
   const classContext =
     duration === 'class'
       ? await resolveRequestClassContext({ machineHostname: request.machineHostname }, now)
@@ -104,7 +99,7 @@ export async function approveTenantRequest(
   const boundsResult = resolveTemporaryApprovalBounds({
     duration,
     now,
-    targetGroupId: requestGroupId,
+    targetGroupId,
     classContext,
     timeZone: getScheduleTimeZone(),
   });
@@ -121,6 +116,34 @@ export async function approveTenantRequest(
       : bounds.boundGroupSource !== null && classContext !== null
         ? `Temporary until the class in ${classContext.classroomDisplayName} ends`
         : `Temporary until ${getScheduleClock(bounds.expiresAt).timeHHMM}`;
+
+  return { bounds, temporaryNote };
+}
+
+/**
+ * Grant the access a request asks for. The caller has already checked that the
+ * request is in the status it expects and that the user may manage its group.
+ */
+export async function applyTenantRequestApproval(
+  ctx: TenantProcedureContext,
+  request: RequestRow,
+  requestGroupId: string,
+  options: ApproveTenantRequestOptions
+): Promise<void> {
+  const duration = options.duration ?? DEFAULT_APPROVAL_DURATION;
+  if (options.unblock && duration !== 'permanent') {
+    throw new TRPCError({
+      code: 'BAD_REQUEST',
+      message: 'Temporary approval is not available when unblocking blocked rules',
+    });
+  }
+
+  const { bounds, temporaryNote } = await resolveTenantApprovalDuration(
+    request,
+    requestGroupId,
+    duration,
+    new Date()
+  );
 
   const host = normalizeRequestHost(request.domain);
   const groupRules = (await getRulesByGroupId(requestGroupId)).filter((rule) => rule.enabled === 1);
@@ -169,11 +192,9 @@ export async function approveTenantRequest(
     resolutionNote = `${resolutionNote}; ${temporaryNote}`;
   }
 
-  await resolveRequest(requestId, {
+  await resolveRequest(request.id, {
     status: 'approved',
     resolvedBy: ctx.user.name,
     resolutionNote,
   });
-
-  return { success: true };
 }

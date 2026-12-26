@@ -265,7 +265,10 @@ function ClassroomPathShellContent({
                 path="/domain-requests/approve/:requestId"
                 element={<DomainRequestApprovalPage />}
               />
-              <Route path="/domain-requests" element={<DomainRequestsPage />} />
+              <Route
+                path="/domain-requests"
+                element={<DomainRequestsPage onNavigateToRules={handleNavigateToRules} />}
+              />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="*" element={<Navigate replace to="/" />} />
             </Routes>

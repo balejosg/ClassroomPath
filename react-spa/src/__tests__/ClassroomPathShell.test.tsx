@@ -161,7 +161,18 @@ vi.mock('../openpath/public-shell', () => ({
     </div>
   ),
   Settings: () => <div>Settings View</div>,
-  DomainRequests: () => <div>Domain Requests View</div>,
+  DomainRequests: ({
+    onNavigateToRules,
+  }: {
+    onNavigateToRules?: (group: { id: string; name: string; readOnly?: boolean }) => void;
+  }) => (
+    <div>
+      <div>Domain Requests View</div>
+      <button onClick={() => onNavigateToRules?.({ id: 'grp-4', name: 'Grupo del historial' })}>
+        Historial a reglas
+      </button>
+    </div>
+  ),
   RulesManager: ({
     groupName,
     readOnly,
@@ -488,6 +499,16 @@ describe('ClassroomPathShell', () => {
 
     expect(screen.getByRole('heading', { name: 'Unblock requests' })).toBeInTheDocument();
     expect(screen.getByText('Domain Requests View')).toBeInTheDocument();
+  });
+
+  it("opens a group's rules from the request history", () => {
+    window.history.pushState({}, '', '/domain-requests');
+
+    renderShell();
+    fireEvent.click(screen.getByRole('button', { name: 'Historial a reglas' }));
+
+    expect(window.location.pathname).toBe('/policies/grp-4');
+    expect(screen.getByText('Rules Manager for Grupo del historial')).toBeInTheDocument();
   });
 
   it('renders the focused notification approval route before the general requests page', () => {

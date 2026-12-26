@@ -63,3 +63,14 @@ export {
   type DisplacedReservation,
   type SetClassroomExclusiveTeacherResult,
 } from '@openpath/domain-db/classroom-exclusive-access';
+export {
+  deleteReviewedRequests,
+  getRequestAccesses,
+  getRequestOrigins,
+  restoreRequestAccess,
+  revokeRequestAccess,
+  ruleReachesHost,
+  setRequestAccessDuration,
+  type RequestOrigin,
+} from '@openpath/domain-db/request-access';
+export { WhitelistRuleError } from '@openpath/domain-db/whitelist-rules';

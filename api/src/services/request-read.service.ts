@@ -3,10 +3,14 @@ import {
   getRequestsByGroupIds,
   listRequestsByGroupIds,
 } from '../db/openpath-repos/requests.repo.js';
-import { getRulesByGroupId } from '../db/openpath-repos/whitelist-rules.repo.js';
+import {
+  getRequestAccessesByRules,
+  getRulesByGroupId,
+} from '../db/openpath-repos/whitelist-rules.repo.js';
 import {
   normalizeRequestHost,
   resolveTemporaryApprovalBounds,
+  type RequestAccess,
   type RequestBlockCause,
 } from '../openpath/domain.js';
 import type { TenantProcedureContext } from '../trpc/tenant-procedure-helpers.js';
@@ -133,22 +137,41 @@ export async function getTenantRequestStats(ctx: TenantProcedureContext) {
   };
 }
 
+/** What the rules do with each reviewed domain today, whatever was decided back then. */
+async function attachAccess<
+  T extends { id: string; groupId: string | null; domain: string; status: string | null },
+>(rows: T[], now: Date = new Date()): Promise<Array<T & { access?: RequestAccess }>> {
+  const reviewed = rows.flatMap((row) =>
+    row.status !== 'pending' && row.groupId
+      ? [{ id: row.id, groupId: row.groupId, domain: row.domain }]
+      : []
+  );
+  if (reviewed.length === 0) {
+    return rows;
+  }
+
+  const accesses = await getRequestAccessesByRules(reviewed, now);
+  return rows.map((row) => {
+    const access = accesses.get(row.id);
+    return access ? { ...row, access } : row;
+  });
+}
+
 async function attachClassDurationAvailability<
-  T extends { status: string | null; groupId: string | null; machineHostname: string | null },
+  T extends { groupId: string | null; machineHostname: string | null },
 >(rows: T[], now: Date = new Date()): Promise<Array<T & { classDurationAvailable?: boolean }>> {
-  const pending = rows.filter((row) => row.status === 'pending' && row.groupId);
-  if (pending.length === 0) {
+  if (rows.length === 0) {
     return rows;
   }
 
   const contexts = await resolveRequestClassContextsByHostname(
-    pending.map((row) => row.machineHostname),
+    rows.map((row) => row.machineHostname),
     now
   );
   const timeZone = getScheduleTimeZone();
 
   return rows.map((row) => {
-    if (row.status !== 'pending' || !row.groupId) {
+    if (!row.groupId) {
       return row;
     }
     const hostname = row.machineHostname?.trim().toLowerCase();
@@ -191,5 +214,5 @@ export async function listTenantRequests(
   const withCauses = await attachBlockCauses(
     results.map((request) => presentTenantRequest(request))
   );
-  return await attachClassDurationAvailability(withCauses);
+  return await attachClassDurationAvailability(await attachAccess(withCauses));
 }

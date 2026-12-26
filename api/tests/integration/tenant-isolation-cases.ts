@@ -286,6 +286,14 @@ export const CROSS_TENANT_CASES: Record<string, CrossTenantCase> = {
   'requests.approve': reject('FORBIDDEN', (a) => ({ id: a.requestId })),
   'requests.reject': reject('FORBIDDEN', (a) => ({ id: a.requestId })),
   'requests.delete': reject('FORBIDDEN', (a) => ({ id: a.requestId })),
+  'requests.allow': reject('FORBIDDEN', (a) => ({ id: a.requestId })),
+  'requests.setDuration': reject('FORBIDDEN', (a) => ({ id: a.requestId, duration: '1h' })),
+  'requests.revoke': reject('FORBIDDEN', (a) => ({ id: a.requestId, mode: 'remove_rules' })),
+  'requests.restore': reject('FORBIDDEN', (a) => ({
+    id: a.requestId,
+    undo: { removedRules: [], blockedHost: null },
+  })),
+  'requests.clearHistory': reject('FORBIDDEN', (a) => ({ ids: [a.requestId] })),
 
   // ---- pendingUsers (admin) ----
   'pendingUsers.list': scoped(() => undefined, 'org-scoped waiting-user list'),

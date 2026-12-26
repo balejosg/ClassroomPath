@@ -15,3 +15,10 @@ export {
   deleteTenantRequest,
   rejectTenantRequest,
 } from './request-write.service.js';
+export {
+  allowTenantRequest,
+  clearTenantRequestHistory,
+  restoreTenantRequestAccess,
+  revokeTenantRequestAccess,
+  setTenantRequestDuration,
+} from './request-history.service.js';

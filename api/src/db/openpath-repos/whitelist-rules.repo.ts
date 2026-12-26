@@ -9,10 +9,17 @@ import {
 import { openpathDb, whitelistRules } from '../openpath.js';
 import {
   applyWhitelistApproval,
+  getRequestAccesses,
+  restoreRequestAccess,
+  revokeRequestAccess,
+  ruleReachesHost,
+  setRequestAccessDuration,
+  WhitelistRuleError,
   type ApplyWhitelistApprovalResult,
   type DbExecutor,
   type TemporaryApprovalBounds,
 } from '../../openpath/domain-db.js';
+import type { RequestAccess, RequestAccessUndo, RevokeAccessMode } from '../../openpath/domain.js';
 import { publishWhitelistGroupChanged, publishWhitelistGroupsChanged } from './publish.js';
 
 // Owning module for all whitelist_rules writes. Every method that changes
@@ -21,6 +28,8 @@ import { publishWhitelistGroupChanged, publishWhitelistGroupsChanged } from './p
 // hand-roll: created / insertedCount>0 / valueChanged / deleted. Tenant
 // scoping stays in the calling services (ADR 0003) -- this module never sees
 // an organizationId.
+
+export { ruleReachesHost, WhitelistRuleError };
 
 export type WhitelistRuleRow = typeof whitelistRules.$inferSelect;
 export type WhitelistRuleSeed = Pick<WhitelistRuleRow, 'type' | 'value' | 'comment'>;
@@ -444,4 +453,54 @@ export async function insertRuleIfAbsentAndPublish(values: {
   }
 
   return false;
+}
+
+// Actions on reviewed requests. The domain-db functions change the group's rules
+// and record the decision on the request row, so both commit together.
+
+export interface ReviewedRequestRuleChange {
+  requestId: string;
+  groupId: string;
+  domain: string;
+  resolvedBy: string;
+  now: Date;
+}
+
+/** Current access of reviewed requests, according to their group's rules. */
+export async function getRequestAccessesByRules(
+  reviewed: readonly { id: string; groupId: string; domain: string }[],
+  now: Date
+): Promise<Map<string, RequestAccess>> {
+  return getRequestAccesses(openpathDb as unknown as DbExecutor, reviewed, now);
+}
+
+export async function revokeRequestAccessAndPublish(
+  input: ReviewedRequestRuleChange & { mode: RevokeAccessMode }
+): Promise<RequestAccessUndo> {
+  const undo = await openpathDb.transaction((tx) =>
+    revokeRequestAccess(tx as unknown as DbExecutor, input)
+  );
+  await publishWhitelistGroupChanged(input.groupId);
+  return undo;
+}
+
+export async function restoreRequestAccessAndPublish(
+  input: ReviewedRequestRuleChange & { undo: RequestAccessUndo }
+): Promise<{ restored: boolean }> {
+  const result = await openpathDb.transaction((tx) =>
+    restoreRequestAccess(tx as unknown as DbExecutor, input)
+  );
+  if (result.restored) {
+    await publishWhitelistGroupChanged(input.groupId);
+  }
+  return result;
+}
+
+export async function setRequestAccessDurationAndPublish(
+  input: ReviewedRequestRuleChange & { bounds: TemporaryApprovalBounds | null; note: string }
+): Promise<void> {
+  await openpathDb.transaction((tx) =>
+    setRequestAccessDuration(tx as unknown as DbExecutor, input)
+  );
+  await publishWhitelistGroupChanged(input.groupId);
 }

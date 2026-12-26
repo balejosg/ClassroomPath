@@ -1282,4 +1282,159 @@ describe('ClassroomPath requests integration (/cp/trpc)', async () => {
       .limit(1);
     assert.match(updatedRequest?.resolutionNote ?? '', /Temporary until the class in Aula CP ends/);
   });
+
+  test('teacher manages and clears the reviewed history of own groups only', async () => {
+    await resetDb();
+
+    const teacherId = 'req-history-teacher';
+    const teacherEmail = uniqueEmail(teacherId);
+    const orgId = 'org-history';
+    const ownGroupId = 'group-history-own';
+    const otherGroupId = 'group-history-other';
+    const ownRequestId = 'request-history-own';
+    const pendingRequestId = 'request-history-pending';
+    const otherRequestId = 'request-history-other';
+
+    await ensureOpenPathUser({ userId: teacherId, email: teacherEmail, name: 'History Teacher' });
+    const token = signToken({
+      jwtSecret: TEST_JWT_SECRET,
+      userId: teacherId,
+      email: teacherEmail,
+      name: 'History Teacher',
+      roles: [{ role: 'teacher', groupIds: [ownGroupId] }],
+    });
+    await buildScenario().seedOrganizationForToken({
+      token,
+      organizationName: `Org ${orgId}`,
+      organizationId: orgId,
+      membershipRole: 'teacher',
+    });
+    await seedGroupForOrg({ orgId, groupId: ownGroupId });
+    await seedGroupForOrg({ orgId, groupId: otherGroupId });
+    await seedTeacherRoleOwnership({ userId: teacherId, groupId: ownGroupId });
+
+    await seedRequest({ requestId: ownRequestId, groupId: ownGroupId, domain: 'own.example.test' });
+    await seedRequest({
+      requestId: pendingRequestId,
+      groupId: ownGroupId,
+      domain: 'pending.example.test',
+    });
+    await seedRequest({
+      requestId: otherRequestId,
+      groupId: otherGroupId,
+      domain: 'other.example.test',
+    });
+    await openpathDb
+      .update(openpathSchema.requests)
+      .set({ status: 'approved' })
+      .where(eq(openpathSchema.requests.id, ownRequestId));
+    await openpathDb
+      .update(openpathSchema.requests)
+      .set({ status: 'approved' })
+      .where(eq(openpathSchema.requests.id, otherRequestId));
+    await openpathDb.insert(openpathSchema.whitelistRules).values([
+      {
+        id: 'rule-history-own',
+        groupId: ownGroupId,
+        type: 'whitelist',
+        value: 'own.example.test',
+        comment: 'kept comment',
+      },
+      {
+        id: 'rule-history-other',
+        groupId: otherGroupId,
+        type: 'whitelist',
+        value: 'other.example.test',
+      },
+    ]);
+
+    const call = (procedure: string, input: unknown) =>
+      trpcMutate(integration.baseUrl, procedure, input, bearerAuth(token));
+    const rulesOf = (groupId: string) =>
+      openpathDb
+        .select()
+        .from(openpathSchema.whitelistRules)
+        .where(eq(openpathSchema.whitelistRules.groupId, groupId));
+    const accessOf = async (requestId: string) => {
+      const resp = await trpcQuery(integration.baseUrl, 'requests.list', {}, bearerAuth(token));
+      assertStatus(resp, 200);
+      const parsed = (await parseTRPC(resp)) as {
+        data?: Array<{ id: string; access?: { state: string; expiresAt: string | null } }>;
+      };
+      return parsed.data?.find((row) => row.id === requestId)?.access;
+    };
+
+    assert.strictEqual((await accessOf(ownRequestId))?.state, 'allowed');
+    assert.strictEqual(await accessOf(pendingRequestId), undefined);
+
+    const revokeResp = await call('requests.revoke', { id: ownRequestId, mode: 'remove_rules' });
+    assertStatus(revokeResp, 200);
+    const { undo } = ((await parseTRPC(revokeResp)) as { data: { undo: unknown } }).data;
+    assert.deepStrictEqual(await rulesOf(ownGroupId), []);
+    assert.strictEqual((await accessOf(ownRequestId))?.state, 'none');
+
+    const foreignClassroomResp = await call('requests.restore', {
+      id: ownRequestId,
+      undo: {
+        removedRules: [
+          {
+            value: 'own.example.test',
+            comment: null,
+            expiresAt: new Date(Date.now() + 60_000).toISOString(),
+            boundClassroomId: 'classroom-of-nobody',
+            boundGroupSource: 'manual',
+            restoreDisabled: false,
+          },
+        ],
+        blockedHost: null,
+      },
+    });
+    assertStatus(foreignClassroomResp, 404);
+    assert.deepStrictEqual(await rulesOf(ownGroupId), []);
+
+    assertStatus(await call('requests.restore', { id: ownRequestId, undo }), 200);
+    const [restored] = await rulesOf(ownGroupId);
+    assert.strictEqual(restored?.value, 'own.example.test');
+    assert.strictEqual(restored.comment, 'kept comment');
+
+    assertStatus(await call('requests.setDuration', { id: ownRequestId, duration: '1h' }), 200);
+    assert.ok((await accessOf(ownRequestId))?.expiresAt);
+    assertStatus(
+      await call('requests.setDuration', { id: ownRequestId, duration: 'permanent' }),
+      200
+    );
+    assert.strictEqual((await accessOf(ownRequestId))?.expiresAt, null);
+
+    assertStatus(await call('requests.revoke', { id: ownRequestId, mode: 'block_host' }), 200);
+    assert.strictEqual((await accessOf(ownRequestId))?.state, 'blocked');
+    assertStatus(await call('requests.allow', { id: ownRequestId, unblock: true }), 200);
+    assert.strictEqual((await accessOf(ownRequestId))?.state, 'allowed');
+
+    for (const [procedure, input] of [
+      ['requests.allow', { id: otherRequestId }],
+      ['requests.setDuration', { id: otherRequestId, duration: '1h' }],
+      ['requests.revoke', { id: otherRequestId, mode: 'remove_rules' }],
+      ['requests.restore', { id: otherRequestId, undo: { removedRules: [], blockedHost: null } }],
+      ['requests.clearHistory', { ids: [ownRequestId, otherRequestId] }],
+    ] as const) {
+      assertStatus(await call(procedure, input), 403);
+    }
+    assert.strictEqual((await rulesOf(otherGroupId)).length, 1);
+    assert.strictEqual((await openpathDb.select().from(openpathSchema.requests)).length, 3);
+
+    const ownRules = await rulesOf(ownGroupId);
+    const clearResp = await call('requests.clearHistory', {
+      ids: [ownRequestId, pendingRequestId],
+    });
+    assertStatus(clearResp, 200);
+    assert.deepStrictEqual(((await parseTRPC(clearResp)) as { data: unknown }).data, {
+      deleted: 1,
+    });
+    const remaining = await openpathDb.select().from(openpathSchema.requests);
+    assert.deepStrictEqual(remaining.map((row) => row.id).sort(), [
+      otherRequestId,
+      pendingRequestId,
+    ]);
+    assert.deepStrictEqual(await rulesOf(ownGroupId), ownRules);
+  });
 });

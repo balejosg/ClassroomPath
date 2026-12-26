@@ -322,6 +322,36 @@ describe('exclusive classrooms', { concurrency: 1 }, () => {
     assert.equal((await callerFor(ADMIN, 'admin').requests.list({})).length, 2);
   });
 
+  test('reviewed requests from the classroom cannot be managed by other teachers', async () => {
+    await assign();
+    await openpathDb
+      .insert(openpathSchema.machines)
+      .values({ id: 'excl-machine', hostname: HOST, classroomId: CLASSROOM });
+    const reviewed = { groupId: GROUP, status: 'approved' as const };
+    await openpathDb.insert(openpathSchema.requests).values([
+      { id: 'excl-hidden', domain: 'hidden.test', machineHostname: HOST, ...reviewed },
+      { id: 'excl-shared', domain: 'shared.test', ...reviewed },
+    ]);
+    const outsider = callerFor(OUTSIDER).requests;
+    const id = 'excl-hidden';
+
+    await expectError(outsider.allow({ id }), 'FORBIDDEN');
+    await expectError(outsider.setDuration({ id, duration: '1h' }), 'FORBIDDEN');
+    await expectError(outsider.revoke({ id, mode: 'remove_rules' }), 'FORBIDDEN');
+    await expectError(
+      outsider.restore({ id, undo: { removedRules: [], blockedHost: null } }),
+      'FORBIDDEN'
+    );
+    // One request out of reach refuses the whole call.
+    await expectError(outsider.clearHistory({ ids: [id, 'excl-shared'] }), 'FORBIDDEN');
+
+    const admin = callerFor(ADMIN, 'admin').requests;
+    assert.equal((await admin.list({})).length, 2);
+    await admin.allow({ id });
+    assert.deepEqual(await admin.clearHistory({ ids: [id] }), { deleted: 1 });
+    assert.deepEqual(await outsider.clearHistory({ ids: ['excl-shared'] }), { deleted: 1 });
+  });
+
   test('stays closed to teachers after its teacher leaves the organization', async () => {
     await assign();
 

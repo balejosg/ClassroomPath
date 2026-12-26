@@ -1,5 +1,11 @@
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 
+import {
+  deleteReviewedRequests,
+  getRequestOrigins,
+  type DbExecutor,
+  type RequestOrigin,
+} from '../../openpath/domain-db.js';
 import { openpathDb, requests } from '../openpath.js';
 
 // Owning module for requests-table writes. Deliberately publish-free: request
@@ -139,4 +145,13 @@ export async function resolveRequest(
 
 export async function deleteRequestById(requestId: string): Promise<void> {
   await openpathDb.delete(requests).where(eq(requests.id, requestId));
+}
+
+export async function getRequestOriginsByIds(ids: readonly string[]): Promise<RequestOrigin[]> {
+  return getRequestOrigins(openpathDb as unknown as DbExecutor, ids);
+}
+
+/** History clean-up: pending requests are never deleted and no rule changes. */
+export async function deleteReviewedRequestsByIds(ids: readonly string[]): Promise<number> {
+  return openpathDb.transaction((tx) => deleteReviewedRequests(tx as unknown as DbExecutor, ids));
 }

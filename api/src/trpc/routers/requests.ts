@@ -1,16 +1,27 @@
 import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
-import { ApprovalDuration, ApprovalScope } from '../../openpath/domain.js';
+import {
+  ApprovalDuration,
+  ApprovalScope,
+  ClearRequestHistoryDTO,
+  RequestAccessUndo,
+  RevokeAccessMode,
+} from '../../openpath/domain.js';
 import { router, tenantAdminProcedure, tenantMemberProcedure } from '../trpc.js';
 
 import {
+  allowTenantRequest,
   approveTenantRequest,
+  clearTenantRequestHistory,
   createTenantRequest,
   deleteTenantRequest,
   getTenantRequestStats,
   listAccessibleRequestGroups,
   listTenantRequests,
   rejectTenantRequest,
+  restoreTenantRequestAccess,
+  revokeTenantRequestAccess,
+  setTenantRequestDuration,
 } from '../../services/requests.service.js';
 
 export const requestsRouter = router({
@@ -94,6 +105,47 @@ export const requestsRouter = router({
     .input(z.object({ id: z.string(), reason: z.string().optional() }))
     .mutation(async ({ ctx, input }) => {
       return rejectTenantRequest(ctx, input.id, input.reason);
+    }),
+
+  allow: tenantMemberProcedure
+    .input(
+      z.object({
+        id: z.string(),
+        scope: ApprovalScope.optional(),
+        unblock: z.boolean().optional(),
+        duration: ApprovalDuration.optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      return allowTenantRequest(ctx, input.id, {
+        scope: input.scope,
+        unblock: input.unblock,
+        duration: input.duration,
+      });
+    }),
+
+  setDuration: tenantMemberProcedure
+    .input(z.object({ id: z.string(), duration: ApprovalDuration }))
+    .mutation(async ({ ctx, input }) => {
+      return setTenantRequestDuration(ctx, input.id, input.duration);
+    }),
+
+  revoke: tenantMemberProcedure
+    .input(z.object({ id: z.string(), mode: RevokeAccessMode }))
+    .mutation(async ({ ctx, input }) => {
+      return revokeTenantRequestAccess(ctx, input.id, input.mode);
+    }),
+
+  restore: tenantMemberProcedure
+    .input(z.object({ id: z.string(), undo: RequestAccessUndo }))
+    .mutation(async ({ ctx, input }) => {
+      return restoreTenantRequestAccess(ctx, input.id, input.undo);
+    }),
+
+  clearHistory: tenantMemberProcedure
+    .input(ClearRequestHistoryDTO)
+    .mutation(async ({ ctx, input }) => {
+      return clearTenantRequestHistory(ctx, input.ids);
     }),
 
   delete: tenantAdminProcedure

@@ -5,12 +5,16 @@ import {
   createTenantRequest,
   ensureTenantGroup,
   getSessionBearerToken,
+  historyRowByDomain,
   parsePendingCounter,
   requestRowByDomain,
   uniqueDomain,
 } from './fixtures/domain-requests-flow';
 
 test.describe('Domain approval regression flow', () => {
+  // The assertions use the Spanish texts; the browser would otherwise ask for English.
+  test.use({ locale: 'es-ES' });
+
   test('covers create -> pending -> approve with filters, counters and normalized search @requests @regression', async ({
     page,
   }) => {
@@ -57,7 +61,7 @@ test.describe('Domain approval regression flow', () => {
         reason: 'E2E regression pending candidate',
       });
 
-      await page.getByRole('button', { name: 'Solicitudes' }).click();
+      await page.getByRole('button', { name: 'Solicitudes', exact: true }).click();
       await waitForNetworkIdle(page);
       await expect(page.getByRole('heading', { name: 'Solicitudes de desbloqueo' })).toBeVisible();
 
@@ -65,51 +69,46 @@ test.describe('Domain approval regression flow', () => {
 
       const approveRow = requestRowByDomain(page, domainToApprove);
       const pendingRow = requestRowByDomain(page, domainToKeepPending);
+      const historyRow = historyRowByDomain(page, domainToApprove);
+      const pendingTab = page.getByRole('tab', { name: /^Pendientes/ });
+      const historyTab = page.getByRole('tab', { name: 'Historial' });
 
-      const pendingSummary = page.getByText(/Pendientes:\s*\d+/i).first();
+      // The sidebar has a counter of join requests with the same text.
+      const pendingSummary = page.getByRole('tabpanel').getByText(/Pendientes:\s*\d+/i);
       await expect(pendingSummary).toBeVisible();
       const pendingBefore = parsePendingCounter(await pendingSummary.innerText());
       expect(pendingBefore).toBeGreaterThan(0);
 
-      // Reviewed requests leave the list when it only shows pending ones.
-      await selectFilter('Filtrar por estado', 'all');
       await searchInput.fill(domainToApprove);
       await expect(approveRow).toBeVisible({ timeout: 15000 });
 
       await approveRow.getByTitle('Aprobar').click();
 
-      const approveModal = page.getByRole('dialog').or(page.locator('.fixed.inset-0')).last();
-      await expect(approveModal.getByRole('button', { name: 'Aprobar' })).toBeVisible();
-      await approveModal.getByRole('button', { name: 'Aprobar' }).click();
+      const approveModal = page.getByRole('dialog', { name: 'Aprobar solicitud' });
+      await approveModal.getByRole('button', { name: 'Confirmar' }).click();
       await expect(approveModal).toBeHidden({ timeout: 10000 });
 
-      await expect(approveRow).toContainText('Aprobado', { timeout: 10000 });
+      // Reviewed requests leave the pending tab and move to the history.
+      await expect(approveRow).toBeHidden({ timeout: 10000 });
 
-      await page.getByRole('button', { name: 'Limpiar busqueda' }).click();
+      await page.getByRole('button', { name: 'Limpiar búsqueda' }).click();
       await searchInput.fill(domainToKeepPending);
       await expect(pendingRow).toContainText('Pendiente', { timeout: 10000 });
 
-      await page.getByRole('button', { name: 'Limpiar busqueda' }).click();
-      await selectFilter('Filtrar por estado', 'all');
+      await page.getByRole('button', { name: 'Limpiar búsqueda' }).click();
       await selectFilter('Filtrar por fuente', 'all');
 
       await expect
         .poll(async () => parsePendingCounter(await pendingSummary.innerText()), { timeout: 10000 })
         .toBe(pendingBefore - 1);
 
-      await selectFilter('Filtrar por estado', 'approved');
-      await searchInput.fill(domainToApprove);
-      await expect(approveRow).toBeVisible({ timeout: 10000 });
-      await expect(pendingRow).toBeHidden();
-
-      await page.getByRole('button', { name: 'Limpiar busqueda' }).click();
-      await selectFilter('Filtrar por estado', 'all');
+      await historyTab.click();
       await searchInput.fill(`   ${domainToApprove.toUpperCase()}   `);
+      await expect(historyRow).toBeVisible({ timeout: 10000 });
+      await expect(historyRow).toContainText('Aprobado');
+      await expect(historyRowByDomain(page, domainToKeepPending)).toBeHidden();
 
-      await expect(approveRow).toBeVisible({ timeout: 10000 });
-      await expect(pendingRow).toBeHidden();
-
-      await page.getByRole('button', { name: 'Limpiar busqueda' }).click();
+      await pendingTab.click();
       await expect(pendingRow).toBeVisible({ timeout: 10000 });
     } finally {
       await cleanupRequestsByDomain(page, token, createdDomains);
