@@ -68,10 +68,76 @@ async function navigateToClassrooms(page: Page): Promise<void> {
   ).toBeVisible();
 }
 
+const desktopClassroomName = 'Tenant Layout Room 01';
+const openedClassroom = { id: 'tenant-layout-room-3', name: 'Tenant Layout Room 03' };
+
+const shellContent = (page: Page) => page.getByTestId('classroompath-shell-content');
+const sidebar = (page: Page) => page.locator('aside').first();
+const menuButton = (page: Page) => page.getByRole('button', { name: /^(Open menu|Abrir menú)$/ });
+const classroomsEntry = (page: Page) =>
+  sidebar(page).getByRole('button', { name: /^(Classrooms|Aulas|My classrooms|Mis aulas)$/ });
+const backBar = (page: Page) =>
+  page.getByRole('main').getByRole('button', { name: /^(Classrooms|Aulas)$/ });
+const classroomCard = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const tabList = (page: Page) => page.getByRole('tablist', { name: /classroom detail sections/i });
+
+async function expectListScreen(page: Page): Promise<void> {
+  await expect(page).toHaveURL(/\/classrooms$/);
+  await expect(classroomCard(page, desktopClassroomName)).toBeVisible();
+  await expect(tabList(page)).toBeHidden();
+  await expect(backBar(page)).toBeHidden();
+}
+
+async function expectDetailScreen(page: Page): Promise<void> {
+  await expect(page).toHaveURL(new RegExp(`/classrooms/${openedClassroom.id}$`));
+  await expect(backBar(page)).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: openedClassroom.name, level: 2, exact: true })
+  ).toBeVisible();
+  await expect(tabList(page)).toBeVisible();
+  await expect(classroomCard(page, desktopClassroomName)).toBeHidden();
+}
+
+/** With the sidebar away, the content takes the whole width and nothing scrolls sideways. */
+async function expectContentFillsViewport(page: Page, width: number): Promise<void> {
+  await expect(sidebar(page)).toBeHidden();
+  await expect
+    .poll(async () => {
+      const box = await shellContent(page).boundingBox();
+      return box && { left: box.x, right: box.x + box.width };
+    })
+    .toEqual({ left: 0, right: width });
+  for (const scroller of [page.locator('html'), page.getByTestId('classroompath-shell-main')]) {
+    const overflow = await scroller.evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+  }
+}
+
+async function expectTabListScrollsSidewaysOnly(page: Page): Promise<void> {
+  const tabs = await tabList(page).evaluate((element) => ({
+    overflowX: window.getComputedStyle(element).overflowX,
+    overflowY: window.getComputedStyle(element).overflowY,
+    hiddenHeight: element.scrollHeight - element.clientHeight,
+  }));
+  expect(tabs.overflowX).toBe('auto');
+  expect(tabs.overflowY).toBe('hidden');
+  expect(tabs.hiddenHeight).toBeLessThanOrEqual(2);
+}
+
+async function openClassroomFromList(page: Page): Promise<void> {
+  await classroomCard(page, openedClassroom.name).click();
+  await expectDetailScreen(page);
+}
+
 test.describe('ClassroomPath classrooms layout', () => {
   test.beforeEach(async ({ page }) => {
     await mockClassroomPathClassrooms(page);
     await loginAsAdmin(page);
+  });
+
+  test.afterEach(async ({ page }) => {
+    // Requests still in flight would fail their mock route when the page closes.
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
 
   test('keeps desktop classrooms in the SaaS shell split view @commit-smoke', async ({ page }) => {
@@ -118,40 +184,81 @@ test.describe('ClassroomPath classrooms layout', () => {
     expect(detailBox!.x).toBeGreaterThan(listBox!.x + listBox!.width);
   });
 
-  test('keeps compact classrooms usable without vertical tab-selector scroll @commit-smoke', async ({
-    page,
-  }) => {
-    for (const width of [760, 900]) {
+  for (const [width, height] of [
+    [390, 844],
+    [768, 1024],
+    [1024, 768],
+  ] as const) {
+    const tag = width === 390 ? ' @commit-smoke' : '';
+
+    test(`walks the list and the detail as two screens at ${width}px${tag}`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await page.goto('/classrooms');
+      await expectListScreen(page);
+
+      await openClassroomFromList(page);
+      await expectTabListScrollsSidewaysOnly(page);
+      await backBar(page).click();
+      await expectListScreen(page);
+      await page.goForward();
+      await expectDetailScreen(page);
+      await page.goBack();
+      await expectListScreen(page);
+
+      // The entry of a classroom still leads back to the list after a reload.
+      await openClassroomFromList(page);
+      await page.reload();
+      await expectDetailScreen(page);
+      await backBar(page).click();
+      await expectListScreen(page);
+      await page.goForward();
+      await expectDetailScreen(page);
+
+      // A direct link gives way to the list, so Back leaves the classrooms. Going through
+      // another page first makes it a new entry and not a second load of the current one.
+      await page.goto('/');
+      await page.goto(`/classrooms/${openedClassroom.id}`);
+      await expectDetailScreen(page);
+      await backBar(page).click();
+      await expectListScreen(page);
+      await page.goBack();
+      await expect(page).toHaveURL('/');
+
+      await page.goto('/classrooms/tenant-layout-unknown-room');
+      await expectListScreen(page);
+      await page.goBack();
+      await expect(page).toHaveURL('/');
+    });
+  }
+
+  for (const width of [768, 1023]) {
+    test(`keeps the classrooms clear of the sidebar at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
-      await navigateToClassrooms(page);
+      await page.goto('/classrooms');
+      await expectListScreen(page);
+      await expectContentFillsViewport(page, width);
 
-      const listPane = page
-        .locator('div.custom-scrollbar')
-        .filter({ hasText: 'Tenant Layout Room 01' })
-        .first();
-      const listMetrics = await listPane.evaluate((list) => ({
-        scrollHeight: list.scrollHeight,
-        clientHeight: list.clientHeight,
-        overflowY: window.getComputedStyle(list).overflowY,
-      }));
-      expect(listMetrics.overflowY).toBe('auto');
-      expect(listMetrics.scrollHeight).toBeGreaterThan(listMetrics.clientHeight + 100);
-      expect(listMetrics.clientHeight).toBeLessThanOrEqual(360);
+      await openClassroomFromList(page);
+      await expectContentFillsViewport(page, width);
+    });
+  }
 
-      const tabList = page.getByRole('tablist', { name: /classroom detail sections/i });
-      const tabListBox = await tabList.boundingBox();
-      expect(tabListBox).not.toBeNull();
-      expect(tabListBox!.y).toBeLessThan(760);
+  test('opens the sidebar as a drawer that hands focus back', async ({ page }) => {
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await page.goto(`/classrooms/${openedClassroom.id}`);
+    await expectDetailScreen(page);
+    await expect(sidebar(page)).toBeHidden();
 
-      const tabListOverflow = await tabList.evaluate((element) => ({
-        overflowX: window.getComputedStyle(element).overflowX,
-        overflowY: window.getComputedStyle(element).overflowY,
-        scrollHeight: element.scrollHeight,
-        clientHeight: element.clientHeight,
-      }));
-      expect(tabListOverflow.overflowX).toBe('auto');
-      expect(tabListOverflow.overflowY).toBe('hidden');
-      expect(tabListOverflow.scrollHeight).toBeLessThanOrEqual(tabListOverflow.clientHeight + 2);
-    }
+    await menuButton(page).click();
+    await expect(sidebar(page)).toBeVisible();
+    await expect(classroomsEntry(page)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(sidebar(page)).toBeHidden();
+    await expect(menuButton(page)).toBeFocused();
+
+    await menuButton(page).click();
+    await classroomsEntry(page).click();
+    await expect(sidebar(page)).toBeHidden();
+    await expectListScreen(page);
   });
 });

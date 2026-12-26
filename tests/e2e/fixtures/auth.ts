@@ -155,6 +155,8 @@ export async function loginUser(page: Page, email: string, password: string): Pr
         page.getByRole('button', { name: 'Mi panel' }),
         page.getByRole('button', { name: 'Vista general' }),
         page.getByTestId('app-brand'),
+        // On narrow screens the sidebar is closed and only its menu button shows.
+        page.getByRole('button', { name: /^(Abrir menú|Open menu)$/ }),
       ];
 
       const errorLocator = page.getByText(

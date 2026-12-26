@@ -41,13 +41,17 @@ vi.mock('../openpath/public-shell', () => ({
   Sidebar: ({
     setActiveTab,
     badges,
+    isOpen,
+    onClose,
   }: {
     badges?: Record<string, number>;
     activeTab: string;
     isOpen: boolean;
+    onClose?: () => void;
     setActiveTab: (tab: string) => void;
   }) => (
-    <nav data-badges={JSON.stringify(badges)}>
+    <nav data-badges={JSON.stringify(badges)} data-open={String(isOpen)}>
+      <button onClick={onClose}>Cerrar desde el menú</button>
       <button onClick={() => setActiveTab('users')}>Users and Roles</button>
       <button onClick={() => setActiveTab('classrooms')}>Classrooms</button>
       <button onClick={() => setActiveTab('groups')}>Políticas</button>
@@ -120,6 +124,9 @@ vi.mock('../openpath/public-shell', () => ({
   ),
   Classrooms: ({
     canDeleteClassroom,
+    openClassroomId,
+    onOpenClassroom,
+    onCloseDetail,
     initialSelectedClassroomId,
     onInitialSelectedClassroomIdConsumed,
     initialDetailTab,
@@ -127,6 +134,9 @@ vi.mock('../openpath/public-shell', () => ({
     renderEnrollmentPinPanel,
   }: {
     canDeleteClassroom?: boolean;
+    openClassroomId?: string | null;
+    onOpenClassroom?: (classroomId: string) => void;
+    onCloseDetail?: () => void;
     initialSelectedClassroomId?: string | null;
     onInitialSelectedClassroomIdConsumed?: () => void;
     initialDetailTab?: { tab: string } | null;
@@ -135,6 +145,9 @@ vi.mock('../openpath/public-shell', () => ({
   }) => (
     <div>
       <div>Classrooms View</div>
+      <div>Open classroom: {openClassroomId ?? 'none'}</div>
+      <button onClick={() => onOpenClassroom?.('classroom-4')}>Abrir aula de la lista</button>
+      <button onClick={onCloseDetail}>Volver a la lista</button>
       <div>Can delete classrooms: {String(canDeleteClassroom)}</div>
       <div>Initial classroom: {initialSelectedClassroomId ?? 'none'}</div>
       <div>Initial detail tab: {initialDetailTab?.tab ?? 'none'}</div>
@@ -287,28 +300,28 @@ describe('ClassroomPathShell', () => {
     expect(banner.firstElementChild).toHaveClass('space-y-2');
   });
 
-  it('applies desktop viewport containment on the classrooms route', () => {
+  it('contains the classrooms route in the viewport only from xl', () => {
     window.history.pushState({}, '', '/classrooms');
 
     renderShell();
 
     expect(screen.getByTestId('classroompath-shell-root')).toHaveClass(
-      'lg:h-screen',
-      'lg:overflow-hidden'
+      'xl:h-screen',
+      'xl:overflow-hidden'
     );
     expect(screen.getByTestId('classroompath-shell-content')).toHaveClass(
-      'lg:h-full',
-      'lg:min-h-0',
-      'lg:overflow-hidden'
+      'xl:h-full',
+      'xl:min-h-0',
+      'xl:overflow-hidden'
     );
     expect(screen.getByTestId('classroompath-shell-main')).toHaveClass(
       'overflow-y-auto',
-      'lg:min-h-0',
-      'lg:overflow-hidden'
+      'xl:min-h-0',
+      'xl:overflow-hidden'
     );
     expect(screen.getByTestId('classroompath-shell-content-wrapper')).toHaveClass(
-      'lg:h-full',
-      'lg:min-h-0'
+      'xl:h-full',
+      'xl:min-h-0'
     );
   });
 
@@ -341,22 +354,22 @@ describe('ClassroomPathShell', () => {
     renderShell();
 
     expect(screen.getByTestId('classroompath-shell-root')).not.toHaveClass(
-      'lg:h-screen',
-      'lg:overflow-hidden'
+      'xl:h-screen',
+      'xl:overflow-hidden'
     );
     expect(screen.getByTestId('classroompath-shell-content')).not.toHaveClass(
-      'lg:h-full',
-      'lg:min-h-0',
-      'lg:overflow-hidden'
+      'xl:h-full',
+      'xl:min-h-0',
+      'xl:overflow-hidden'
     );
     expect(screen.getByTestId('classroompath-shell-main')).toHaveClass('overflow-y-auto');
     expect(screen.getByTestId('classroompath-shell-main')).not.toHaveClass(
-      'lg:min-h-0',
-      'lg:overflow-hidden'
+      'xl:min-h-0',
+      'xl:overflow-hidden'
     );
     expect(screen.getByTestId('classroompath-shell-content-wrapper')).not.toHaveClass(
-      'lg:h-full',
-      'lg:min-h-0'
+      'xl:h-full',
+      'xl:min-h-0'
     );
   });
 
@@ -408,17 +421,31 @@ describe('ClassroomPathShell', () => {
     expect(screen.getByText('Can delete classrooms: false')).toBeInTheDocument();
   });
 
-  it('opens the mobile menu overlay and closes it when the overlay is clicked', () => {
+  it('opens the drawer below lg and closes it from the overlay or the sidebar', () => {
     renderShell();
+    const sidebar = screen.getByRole('navigation');
+    const menuButton = screen.getByRole('button', { name: 'Abrir menú' });
+    expect(sidebar).toHaveAttribute('data-open', 'false');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Abrir menú' }));
-
+    fireEvent.click(menuButton);
+    expect(sidebar).toHaveAttribute('data-open', 'true');
     const overlay = document.querySelector('.fixed.inset-0.z-30');
-    expect(overlay).not.toBeNull();
+    expect(overlay).toHaveClass('lg:hidden');
 
     fireEvent.click(overlay as Element);
-
+    expect(sidebar).toHaveAttribute('data-open', 'false');
     expect(document.querySelector('.fixed.inset-0.z-30')).toBeNull();
+
+    fireEvent.click(menuButton);
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar desde el menú' }));
+    expect(sidebar).toHaveAttribute('data-open', 'false');
+    expect(document.querySelector('.fixed.inset-0.z-30')).toBeNull();
+  });
+
+  it('leaves the sidebar column from lg and lets the content shrink', () => {
+    renderShell();
+
+    expect(screen.getByTestId('classroompath-shell-content')).toHaveClass('min-w-0', 'lg:ml-64');
   });
 
   it('navigates to rules for a selected group and can return to the groups view', () => {
@@ -448,14 +475,65 @@ describe('ClassroomPathShell', () => {
 
     expect(screen.getByRole('heading', { name: 'Classroom management' })).toBeInTheDocument();
     expect(screen.getByText('Classrooms View')).toBeInTheDocument();
-    expect(screen.getByText('Initial classroom: classroom-1')).toBeInTheDocument();
+    expect(screen.getByText('Open classroom: classroom-1')).toBeInTheDocument();
     expect(window.location.pathname).toBe('/classrooms/classroom-1');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Consumir selección inicial' }));
     fireEvent.click(screen.getByRole('button', { name: 'Users and Roles' }));
     fireEvent.click(screen.getByRole('button', { name: 'Classrooms' }));
 
-    expect(screen.getByText('Initial classroom: none')).toBeInTheDocument();
+    expect(screen.getByText('Open classroom: none')).toBeInTheDocument();
+  });
+
+  it('shows the list when the sidebar entry is pressed on a classroom', () => {
+    window.history.pushState({}, '', '/classrooms/classroom-7');
+    renderShell();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Classrooms' }));
+
+    expect(window.location.pathname).toBe('/classrooms');
+    expect(screen.getByText('Open classroom: none')).toBeInTheDocument();
+  });
+
+  it('replaces a classroom opened from the dashboard with the list on the back bar', async () => {
+    window.history.pushState({}, '', '/');
+    renderShell();
+    fireEvent.click(screen.getByRole('button', { name: 'Dashboard a aula' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Volver a la lista' }));
+
+    expect(window.location.pathname).toBe('/classrooms');
+    window.history.back();
+    await waitFor(() => expect(window.location.pathname).toBe('/'));
+  });
+
+  it('goes back to the list entry from a classroom that the bell switched', async () => {
+    window.history.pushState({}, '', '/users');
+    window.history.pushState({}, '', '/classrooms');
+    renderShell();
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir aula de la lista' }));
+    const entries = window.history.length;
+
+    fireEvent.click(screen.getByRole('button', { name: 'Bell app request' }));
+    expect(screen.getByText('Open classroom: classroom-9')).toBeInTheDocument();
+    expect(window.history.length).toBe(entries);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Volver a la lista' }));
+    expect(await screen.findByText('Open classroom: none')).toBeInTheDocument();
+    window.history.back();
+    await waitFor(() => expect(window.location.pathname).toBe('/users'));
+  });
+
+  it('opens the Applications tab again for a second request of the same classroom', () => {
+    window.history.pushState({}, '', '/');
+    renderShell();
+    fireEvent.click(screen.getByRole('button', { name: 'Bell app request' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Consumir selección inicial' }));
+    expect(screen.getByText('Initial detail tab: none')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Bell app request' }));
+
+    expect(screen.getByText('Initial classroom: classroom-9')).toBeInTheDocument();
+    expect(screen.getByText('Initial detail tab: apps')).toBeInTheDocument();
   });
 
   it('falls back to the dashboard when an unknown tab is requested', () => {
@@ -487,7 +565,7 @@ describe('ClassroomPathShell', () => {
 
     expect(screen.getByRole('heading', { name: 'Classrooms' })).toBeInTheDocument();
     expect(screen.getByText('Classrooms View')).toBeInTheDocument();
-    expect(screen.getByText('Initial classroom: classroom-2')).toBeInTheDocument();
+    expect(screen.getByText('Open classroom: classroom-2')).toBeInTheDocument();
     expect(window.location.pathname).toBe('/classrooms/classroom-2');
   });
 
@@ -566,7 +644,7 @@ describe('ClassroomPathShell', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Dashboard a aula' }));
 
     expect(window.location.pathname).toBe('/classrooms/classroom-1');
-    expect(screen.getByText('Initial classroom: classroom-1')).toBeInTheDocument();
+    expect(screen.getByText('Open classroom: classroom-1')).toBeInTheDocument();
     expect(screen.getByText('Initial detail tab: none')).toBeInTheDocument();
   });
 

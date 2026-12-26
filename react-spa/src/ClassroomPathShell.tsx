@@ -34,6 +34,7 @@ import { DomainRequestsPage } from './views/DomainRequestsPage';
 import { DomainRequestApprovalPage } from './views/DomainRequestApprovalPage';
 import { SettingsPage } from './views/SettingsPage';
 import {
+  getClassroomNavigationOptions,
   getGroupIdFromPathname,
   getPathForClassroom,
   getPathForGroup,
@@ -41,6 +42,7 @@ import {
   getTabFromPathname,
   normalizeShellPathname,
   type AppTab,
+  type ClassroomDetailTab,
 } from './app/classroom-path-shell-routing';
 import {
   getShellTitle,
@@ -113,23 +115,23 @@ function ClassroomPathShellContent({
 
   const shellClassName = cx(
     'flex min-h-screen bg-slate-50 font-sans text-slate-900',
-    isClassroomsView ? 'lg:h-screen lg:overflow-hidden' : ''
+    isClassroomsView ? 'xl:h-screen xl:overflow-hidden' : ''
   );
 
   const contentShellClassName = cx(
-    'flex min-h-screen flex-1 flex-col transition-all duration-300',
-    sidebarCollapsed ? 'md:ml-16' : 'md:ml-64',
-    isClassroomsView ? 'lg:h-full lg:min-h-0 lg:overflow-hidden' : ''
+    'flex min-h-screen min-w-0 flex-1 flex-col transition-all duration-300',
+    sidebarCollapsed ? 'lg:ml-16' : 'lg:ml-64',
+    isClassroomsView ? 'xl:h-full xl:min-h-0 xl:overflow-hidden' : ''
   );
 
   const mainClassName = cx(
     'flex-1 p-6 md:p-8',
-    isClassroomsView ? 'overflow-y-auto lg:min-h-0 lg:overflow-hidden' : 'overflow-y-auto'
+    isClassroomsView ? 'overflow-y-auto xl:min-h-0 xl:overflow-hidden' : 'overflow-y-auto'
   );
 
   const contentWrapperClassName = cx(
     'mx-auto max-w-7xl',
-    isClassroomsView ? 'lg:h-full lg:min-h-0' : ''
+    isClassroomsView ? 'xl:h-full xl:min-h-0' : ''
   );
 
   const navigateToTab = (tab: AppTab) => {
@@ -154,13 +156,17 @@ function ClassroomPathShellContent({
     navigate(getPathForTab('groups'));
   };
 
+  const showClassroom = (classroomId: string, tab?: ClassroomDetailTab) => {
+    navigate(getPathForClassroom(classroomId, tab), getClassroomNavigationOptions(location));
+  };
+
   const handleNavigateToClassroom = (classroom: { id: string; name: string }) => {
-    navigate(getPathForClassroom(classroom.id));
+    showClassroom(classroom.id);
   };
 
   const openAppRequest = (classroomId: string) => {
     setSidebarOpen(false);
-    navigate(getPathForClassroom(classroomId, 'apps'));
+    showClassroom(classroomId, 'apps');
   };
 
   const renderDashboard = () =>
@@ -192,6 +198,7 @@ function ClassroomPathShellContent({
         activeTab={activeTab}
         setActiveTab={(tab) => navigateToTab(tab as AppTab)}
         isOpen={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
         collapsed={sidebarCollapsed}
         onToggleCollapse={toggleSidebarCollapsed}
         allowDomainRequestsForNonAdmins
@@ -199,7 +206,7 @@ function ClassroomPathShellContent({
 
       {sidebarOpen ? (
         <div
-          className="fixed inset-0 z-30 bg-slate-900/50 backdrop-blur-sm md:hidden"
+          className="fixed inset-0 z-30 bg-slate-900/50 backdrop-blur-sm lg:hidden"
           onClick={() => setSidebarOpen(false)}
         />
       ) : null}

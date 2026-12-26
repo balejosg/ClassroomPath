@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  CLASSROOM_FROM_LIST_STATE,
   getClassroomDetailTabFromSearch,
   getClassroomIdFromPathname,
+  getClassroomNavigationOptions,
   getGroupIdFromPathname,
   getPathForClassroom,
   getPathForGroup,
   getPathForTab,
   getTabFromPathname,
+  isFromClassroomList,
   normalizeShellPathname,
 } from '../classroom-path-shell-routing';
 
@@ -37,6 +40,29 @@ describe('classroom-path-shell-routing', () => {
     expect(getClassroomDetailTabFromSearch('?tab=schedule')).toBe('schedule');
     expect(getClassroomDetailTabFromSearch('?tab=other')).toBeNull();
     expect(getClassroomDetailTabFromSearch('')).toBeNull();
+  });
+
+  it('marks the entry of a classroom opened from the list', () => {
+    expect(getClassroomNavigationOptions({ pathname: '/classrooms', state: null })).toEqual({
+      replace: false,
+      state: CLASSROOM_FROM_LIST_STATE,
+    });
+    expect(getClassroomNavigationOptions({ pathname: '/', state: null })).toEqual({
+      replace: false,
+      state: null,
+    });
+    expect(isFromClassroomList(CLASSROOM_FROM_LIST_STATE)).toBe(true);
+    expect(isFromClassroomList(null)).toBe(false);
+    expect(isFromClassroomList({ selectedGroup: null })).toBe(false);
+  });
+
+  it('replaces the entry of one classroom with the next, keeping where it came from', () => {
+    for (const state of [CLASSROOM_FROM_LIST_STATE, null]) {
+      expect(getClassroomNavigationOptions({ pathname: '/classrooms/room-1', state })).toEqual({
+        replace: true,
+        state,
+      });
+    }
   });
 
   it('returns stable canonical paths for shell tabs', () => {

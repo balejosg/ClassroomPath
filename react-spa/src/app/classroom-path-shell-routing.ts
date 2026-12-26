@@ -10,6 +10,9 @@ export type AppTab =
 export const CLASSROOM_DETAIL_TABS = ['settings', 'machines', 'schedule', 'apps'] as const;
 export type ClassroomDetailTab = (typeof CLASSROOM_DETAIL_TABS)[number];
 
+/** History state of a classroom entry pushed from the classroom list. */
+export const CLASSROOM_FROM_LIST_STATE = { classroomFromList: true } as const;
+
 export function normalizeShellPathname(pathname: string): string {
   const trimmed = pathname.replace(/\/+$/, '');
   return trimmed.length === 0 ? '/' : trimmed;
@@ -57,6 +60,26 @@ export function getClassroomDetailTabFromSearch(search: string): ClassroomDetail
 export function getPathForClassroom(classroomId: string, tab?: ClassroomDetailTab): string {
   const path = `/classrooms/${encodeURIComponent(classroomId)}`;
   return tab ? `${path}?tab=${tab}` : path;
+}
+
+/**
+ * How to navigate to a classroom from `location`. From another classroom the entry is replaced
+ * and keeps its state; otherwise one is pushed, marked when it comes from the list.
+ */
+export function getClassroomNavigationOptions(location: { pathname: string; state: unknown }): {
+  replace: boolean;
+  state: unknown;
+} {
+  if (getClassroomIdFromPathname(location.pathname) !== null) {
+    return { replace: true, state: location.state };
+  }
+
+  const fromList = getTabFromPathname(location.pathname) === 'classrooms';
+  return { replace: false, state: fromList ? CLASSROOM_FROM_LIST_STATE : null };
+}
+
+export function isFromClassroomList(state: unknown): boolean {
+  return typeof state === 'object' && state !== null && 'classroomFromList' in state;
 }
 
 export function getPathForGroup(groupId: string): string {
