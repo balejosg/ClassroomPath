@@ -130,6 +130,18 @@ describe('Smoke Tests exact deployed release reader', () => {
     }
   });
 
+  test('jobs that hand the release identity to other jobs do not read the SSH port as a secret', () => {
+    // GitHub drops a job output that contains the value of any secret the job
+    // reads. The port is 22, and "22" is common in run ids, SHAs and digests.
+    for (const fileName of ['smoke-tests.yml', 'deploy.yml']) {
+      const workflow = readProjectWorkflow(`.github/workflows/${fileName}`);
+      const readers = Object.entries(workflow.jobs ?? {})
+        .filter(([, job]) => /secrets\.[A-Z_]*PORT\b/.test(JSON.stringify(job)))
+        .map(([jobName]) => jobName);
+      assert.deepEqual(readers, [], `${fileName} must read the SSH ports from vars`);
+    }
+  });
+
   test('the real generated production command reads a canonical fixture with a special root', () => {
     const deployRoot = makeRoot();
     const stateRoot = join(deployRoot, 'release-state');
