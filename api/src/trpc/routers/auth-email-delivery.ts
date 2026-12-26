@@ -5,7 +5,7 @@ import bcrypt from 'bcrypt';
 import { config } from '../../config.js';
 import { replaceEmailVerificationToken } from '../../db/openpath-repos/auth-tokens.repo.js';
 import { getApiCopy } from '../../lib/api-content.js';
-import { logger } from '../../lib/logger.js';
+import { logger, redactEmailAddresses } from '../../lib/logger.js';
 import { sendTransactionalEmail } from '../../services/email.service.js';
 
 export interface EmailVerificationDeliveryResult {
@@ -84,8 +84,7 @@ export async function deliverEmailVerification(params: {
     emailSent = delivery.sent;
   } catch (error) {
     logger.warn('Email verification delivery failed', {
-      email: params.email,
-      error: error instanceof Error ? error.message : String(error),
+      error: redactEmailAddresses(error instanceof Error ? error.message : String(error)),
     });
   }
 

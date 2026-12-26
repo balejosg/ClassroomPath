@@ -82,6 +82,13 @@ await describe('logger', async () => {
     assert.equal(redactSensitiveUrlText('/cp/health'), '/cp/health');
   });
 
+  await test('redacts an email address carried in a query string', () => {
+    assert.equal(
+      redactSensitiveUrlText('/reset-password?email=teacher%40example.com&token=abc'),
+      '/reset-password?email=REDACTED&token=REDACTED'
+    );
+  });
+
   await test('requestMiddleware keeps the machine token of a whitelist download out of the log', () => {
     const { output } = captureStdout(() => {
       logger.requestMiddleware(

@@ -2,9 +2,13 @@ import assert from 'node:assert';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { afterEach, describe, it } from 'node:test';
+import { afterEach, describe, it, mock } from 'node:test';
 
-import { sendTransactionalEmail } from '../src/services/email.service.js';
+import { logger } from '../src/lib/logger.js';
+import {
+  EmailDeliveryProviderError,
+  sendTransactionalEmail,
+} from '../src/services/email.service.js';
 
 const originalFetch = globalThis.fetch;
 const originalResendApiKey = process.env.RESEND_API_KEY;
@@ -225,4 +229,81 @@ describe('email.service', () => {
       text: 'Hello',
     });
   });
+
+  async function captureLogs(run: () => Promise<unknown>): Promise<unknown[][]> {
+    const calls: unknown[][] = [];
+    for (const level of ['info', 'warn', 'error', 'debug'] as const) {
+      mock.method(logger, level, (...args: unknown[]) => calls.push([level, ...args]));
+    }
+    try {
+      await run();
+    } finally {
+      mock.restoreAll();
+    }
+    return calls;
+  }
+
+  const params = {
+    to: 'teacher@example.com',
+    subject: 'Invitation to Jane Example school',
+    html: '<p>Hello</p>',
+  };
+
+  function assertNoPersonalData(calls: unknown[][]): void {
+    assert.strictEqual(calls.length, 1);
+    assert.doesNotMatch(JSON.stringify(calls), /teacher@example\.com|Jane Example/);
+  }
+
+  it('keeps recipient and subject out of the log when delivery is mocked', async () => {
+    process.env.CP_FAKE_EMAIL_DELIVERY = '1';
+
+    assertNoPersonalData(await captureLogs(() => sendTransactionalEmail(params)));
+  });
+
+  it('keeps recipient and subject out of the log when delivery is disabled', async () => {
+    delete process.env.RESEND_API_KEY;
+    delete process.env.RESEND_FROM_EMAIL;
+    delete process.env.CP_FAKE_EMAIL_DELIVERY;
+
+    assertNoPersonalData(await captureLogs(() => sendTransactionalEmail(params)));
+  });
+
+  for (const { title, body, providerError } of [
+    {
+      title: 'logs only status and error name when the provider rejects a delivery',
+      body: JSON.stringify({
+        message: `Invalid recipient teacher@example.com ${'x'.repeat(600)}`,
+        name: 'validation_error',
+      }),
+      providerError: 'validation_error',
+    },
+    {
+      title: 'ignores a provider error name that is not a plain identifier',
+      body: JSON.stringify({ name: 'teacher@example.com' }),
+      providerError: undefined,
+    },
+    {
+      title: 'does not log a provider body that is not JSON',
+      body: 'Rejected teacher@example.com',
+      providerError: undefined,
+    },
+  ]) {
+    it(title, async () => {
+      process.env.RESEND_API_KEY = 're_test_123';
+      process.env.RESEND_FROM_EMAIL = 'noreply@classroompath.test';
+      delete process.env.CP_FAKE_EMAIL_DELIVERY;
+      globalThis.fetch = (async () => new Response(body, { status: 422 })) as typeof fetch;
+
+      const calls = await captureLogs(() =>
+        assert.rejects(sendTransactionalEmail(params), EmailDeliveryProviderError)
+      );
+
+      assertNoPersonalData(calls);
+      assert.deepStrictEqual(calls[0], [
+        'error',
+        'Failed to send email with Resend',
+        { status: 422, providerError },
+      ]);
+    });
+  }
 });

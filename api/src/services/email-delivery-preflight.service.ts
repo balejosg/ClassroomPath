@@ -1,9 +1,11 @@
 import {
   EmailDeliveryProviderError,
+  getProviderErrorName,
   type SendEmailParams,
   type SendEmailResult,
   sendTransactionalEmail,
 } from './email.service.js';
+import { redactEmailAddresses } from '../lib/logger.js';
 
 type EmailDeliveryPreflightCode =
   | 'success'
@@ -44,6 +46,8 @@ function defaultRecipient(now: () => number): string {
 
 function classifyProviderError(error: EmailDeliveryProviderError): EmailDeliveryPreflightResult {
   const body = error.body;
+  // The result is printed to deploy logs, so it never repeats the provider body.
+  const safeMessage = getProviderErrorName(body) ?? error.message;
 
   if (error.status === 401 || error.status === 403) {
     return {
@@ -51,7 +55,7 @@ function classifyProviderError(error: EmailDeliveryProviderError): EmailDelivery
       code: 'provider_unauthorized',
       provider: 'resend',
       status: error.status,
-      message: body,
+      message: safeMessage,
     };
   }
 
@@ -74,7 +78,7 @@ function classifyProviderError(error: EmailDeliveryProviderError): EmailDelivery
       code: 'provider_daily_quota_exceeded',
       provider: 'resend',
       status: error.status,
-      message: body || error.message,
+      message: 'You have reached your daily email sending quota',
     };
   }
 
@@ -83,7 +87,7 @@ function classifyProviderError(error: EmailDeliveryProviderError): EmailDelivery
     code: 'provider_unavailable',
     provider: 'resend',
     status: error.status,
-    message: body || error.message,
+    message: safeMessage,
   };
 }
 
@@ -157,7 +161,10 @@ export async function checkTransactionalEmailDelivery(
       return {
         ok: false,
         code: 'delivery_failed',
-        message: error instanceof Error ? error.message : 'Unknown email delivery failure',
+        message:
+          error instanceof Error
+            ? redactEmailAddresses(error.message)
+            : 'Unknown email delivery failure',
       };
     }
   }

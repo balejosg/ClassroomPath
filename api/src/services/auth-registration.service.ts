@@ -27,7 +27,7 @@ import {
   updateUser,
 } from '../db/openpath-repos/users.repo.js';
 import { generateId } from '../lib/id.js';
-import { logger } from '../lib/logger.js';
+import { logger, redactEmailAddresses } from '../lib/logger.js';
 import { storeSessionFromPayload } from '../lib/session-cookies.js';
 import type { SessionClientMode } from '../lib/session-cookies.js';
 import { googleLoginOpenPathUser, registerOpenPathUser } from '../lib/openpath/auth-client.js';
@@ -116,8 +116,10 @@ async function verifyGoogleIdentity(idToken: string): Promise<GoogleIdentity> {
       throw error;
     }
 
+    // google-auth-library appends the token or its payload (email, name) after a colon.
+    const reason = (error instanceof Error ? error.message : String(error)).split(':')[0] ?? '';
     logger.warn('Google signup verification failed', {
-      error: error instanceof Error ? error.message : String(error),
+      error: redactEmailAddresses(reason),
     });
 
     throw new TRPCError({

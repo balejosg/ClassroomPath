@@ -6,7 +6,7 @@
 
 import type { ErrorRequestHandler, NextFunction, Request, Response } from 'express';
 
-import { logger, redactSensitiveUrlText } from './logger.js';
+import { logger, redactEmailAddresses, redactSensitiveUrlText } from './logger.js';
 import { getRequestId } from './request-id.js';
 import { getClientIp } from './http-request-meta.js';
 
@@ -73,7 +73,9 @@ export function createGatewayErrorMiddleware(): ErrorRequestHandler {
       method: req.method,
       path: redactSensitiveUrlText(req.originalUrl || req.url),
       ip: getClientIp(req),
-      error: redactSensitiveUrlText(error instanceof Error ? error.message : String(error)),
+      error: redactEmailAddresses(
+        redactSensitiveUrlText(error instanceof Error ? error.message : String(error))
+      ),
     });
 
     res.status(500).json(

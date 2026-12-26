@@ -183,4 +183,21 @@ describe('email delivery preflight', () => {
       false
     );
   });
+
+  it('does not repeat the provider body, which may hold the recipient', async () => {
+    for (const status of [403, 422]) {
+      const result = await checkTransactionalEmailDelivery({
+        maxAttempts: 1,
+        sendEmail: async () => {
+          throw new EmailDeliveryProviderError('Email delivery failed', {
+            status,
+            body: '{"name":"validation_error","message":"Bad recipient teacher@example.com"}',
+          });
+        },
+      });
+
+      assert.equal(result.ok, false);
+      assert.equal(result.message, 'validation_error');
+    }
+  });
 });

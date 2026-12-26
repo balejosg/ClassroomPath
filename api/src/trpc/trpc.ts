@@ -1,9 +1,10 @@
 import { initTRPC, TRPCError } from '@trpc/server';
+import { getHTTPStatusCodeFromError } from '@trpc/server/http';
 import type { Context } from './context.js';
 import { hasExpiredRoleForUser } from '../db/openpath-repos/roles.repo.js';
 import { getSingleMembershipOrThrow } from '../lib/tenant-memberships.js';
 import { getRequestId } from '../lib/request-id.js';
-import { logger } from '../lib/logger.js';
+import { logger, redactEmailAddresses, redactSensitiveUrlText } from '../lib/logger.js';
 import { assertOrganizationEntitled } from '../services/billing.service.js';
 import {
   requireOrgAdminTenantProcedureContext,
@@ -103,11 +104,31 @@ export function createTenantAdminProcedure(message = 'Admin access required') {
 
 export const tenantAdminProcedure = createTenantAdminProcedure();
 
+function redactLogText(value: string): string {
+  return redactEmailAddresses(redactSensitiveUrlText(value));
+}
+
 export function logTrpcError(params: { path?: string; ctx?: Context; error: Error }): void {
-  const requestId = params.ctx ? getRequestId(params.ctx.req) : undefined;
-  logger.error('tRPC request failed', {
-    requestId,
+  const { error } = params;
+  const trpcError =
+    error instanceof TRPCError
+      ? error
+      : new TRPCError({ code: 'INTERNAL_SERVER_ERROR', cause: error });
+  const meta = {
+    requestId: params.ctx ? getRequestId(params.ctx.req) : undefined,
     path: params.path,
-    error: params.error.message,
+    code: trpcError.code,
+    error: redactLogText(error.message),
+  };
+
+  if (getHTTPStatusCodeFromError(trpcError) < 500) {
+    logger.warn('tRPC request failed', meta);
+    return;
+  }
+
+  const stack = (error.cause instanceof Error ? error.cause.stack : undefined) ?? error.stack;
+  logger.error('tRPC request failed', {
+    ...meta,
+    stack: stack === undefined ? undefined : redactLogText(stack),
   });
 }

@@ -27,6 +27,16 @@ export class EmailDeliveryProviderError extends Error {
   }
 }
 
+// Only the error name is safe to repeat: the rest of the body may hold the recipient.
+export function getProviderErrorName(body: string): string | undefined {
+  try {
+    const name = (JSON.parse(body) as { name?: unknown } | null)?.name;
+    return typeof name === 'string' && /^\w{1,64}$/.test(name) ? name : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function isReservedTestRecipient(to: string): boolean {
   const normalized = to.trim().toLowerCase();
   return normalized.endsWith('@test.local') || normalized.endsWith('@classroompath.test');
@@ -40,10 +50,7 @@ async function writeMockDelivery(params: SendEmailParams): Promise<SendEmailResu
     text: params.text,
     createdAt: new Date().toISOString(),
   });
-  logger.info('Email delivery mocked for test environment', {
-    to: params.to,
-    subject: params.subject,
-  });
+  logger.info('Email delivery mocked for test environment');
   return { sent: true, provider: 'mock', id: 'mock-email' };
 }
 
@@ -55,10 +62,7 @@ export async function sendTransactionalEmail(params: SendEmailParams): Promise<S
   }
 
   if (emailDeliveryMode !== 'resend') {
-    logger.warn('Resend delivery disabled because credentials are not configured', {
-      to: params.to,
-      subject: params.subject,
-    });
+    logger.warn('Resend delivery disabled because credentials are not configured');
     return { sent: false, provider: 'disabled' };
   }
 
@@ -84,10 +88,8 @@ export async function sendTransactionalEmail(params: SendEmailParams): Promise<S
   if (!response.ok) {
     const body = await response.text().catch(() => '');
     logger.error('Failed to send email with Resend', {
-      to: params.to,
-      subject: params.subject,
       status: response.status,
-      body: body.slice(0, 500),
+      providerError: getProviderErrorName(body),
     });
     throw new EmailDeliveryProviderError('Email delivery failed', {
       status: response.status,

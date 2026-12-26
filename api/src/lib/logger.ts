@@ -28,7 +28,13 @@ interface HttpRequestLogMeta extends LogMeta {
 // Case-insensitive on purpose: Express also delivers /W/<token>/whitelist.txt.
 const MACHINE_TOKEN_PATH_PATTERN = /(\/w\/)[^/?#\s"'<>]+/giu;
 const SENSITIVE_QUERY_PARAMETER_PATTERN =
-  /([?&](?:ref|token|access_token|accessToken|enrollmentToken|jwt|authorization|cookie)=)[^&#\s"'<>]*/giu;
+  /([?&](?:ref|email|token|access_token|accessToken|enrollmentToken|jwt|authorization|cookie)=)[^&#\s"'<>]*/giu;
+
+const EMAIL_ADDRESS_PATTERN = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/gu;
+
+export function redactEmailAddresses(value: string): string {
+  return value.replace(EMAIL_ADDRESS_PATTERN, 'REDACTED');
+}
 
 export function redactSensitiveUrlText(value: string): string {
   return value
