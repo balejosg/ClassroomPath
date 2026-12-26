@@ -69,7 +69,7 @@ export function RulesPreviewModal(props: RulesPreviewModalProps) {
           <button
             type="button"
             onClick={props.onPrimaryAction}
-            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 text-white px-3 py-2 text-sm font-medium hover:bg-blue-700 disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 text-white px-3 py-2 text-sm font-medium hover:bg-blue-700 disabled:opacity-60 touch:min-h-11"
             disabled={props.primaryActionDisabled}
           >
             <Copy size={16} />
@@ -121,7 +121,7 @@ export function RulesPreviewModal(props: RulesPreviewModalProps) {
                 type="button"
                 onClick={props.onPrevPage}
                 disabled={props.offset === 0}
-                className="text-sm px-3 py-2 rounded-lg border border-slate-200 text-slate-700 disabled:opacity-60"
+                className="text-sm px-3 py-2 rounded-lg border border-slate-200 text-slate-700 disabled:opacity-60 touch:min-h-11"
               >
                 {props.t('groupLibrary.previous')}
               </button>
@@ -129,7 +129,7 @@ export function RulesPreviewModal(props: RulesPreviewModalProps) {
                 type="button"
                 onClick={props.onNextPage}
                 disabled={!hasMore}
-                className="text-sm px-3 py-2 rounded-lg border border-slate-200 text-slate-700 disabled:opacity-60"
+                className="text-sm px-3 py-2 rounded-lg border border-slate-200 text-slate-700 disabled:opacity-60 touch:min-h-11"
               >
                 {props.t('groupLibrary.next')}
               </button>

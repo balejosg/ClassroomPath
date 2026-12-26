@@ -287,7 +287,10 @@ function DomainRequestApproval({ requestId }: { requestId: string }) {
             {t('domainApproval.scope.label')}
           </legend>
           {(['host', 'family'] as const).map((value) => (
-            <label key={value} className="flex items-center gap-2 text-sm text-slate-700">
+            <label
+              key={value}
+              className="flex items-center gap-2 text-sm text-slate-700 touch:min-h-11"
+            >
               <input
                 type="radio"
                 name="approval-scope"
@@ -313,7 +316,10 @@ function DomainRequestApproval({ requestId }: { requestId: string }) {
             return null;
           }
           return (
-            <label key={option.value} className="flex items-center gap-2 text-sm text-slate-700">
+            <label
+              key={option.value}
+              className="flex items-center gap-2 text-sm text-slate-700 touch:min-h-11"
+            >
               <input
                 type="radio"
                 name="approval-duration"
@@ -342,7 +348,7 @@ function DomainRequestApproval({ requestId }: { requestId: string }) {
               })}
             </p>
           ) : null}
-          <label className="flex items-center gap-2 font-medium">
+          <label className="flex items-center gap-2 font-medium touch:min-h-11">
             <input
               type="checkbox"
               checked={unblock}

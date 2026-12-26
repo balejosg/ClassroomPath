@@ -50,7 +50,7 @@ function PendingInvitationTransferCard(props: {
       <div className="w-full max-w-md rounded-xl border border-amber-200 bg-white p-8 shadow-sm">
         <h2 className="text-2xl font-bold text-slate-900">{t('onboarding.gate.pendingTitle')}</h2>
         <p className="mt-3 text-sm text-slate-600">{t('onboarding.gate.pendingBody')}</p>
-        <div className="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+        <div className="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 [overflow-wrap:anywhere]">
           <p>
             {t('auth.invitation.currentOrg', {
               organization: props.currentOrganizationName ?? t('auth.invitation.noCurrentOrg'),
@@ -63,7 +63,7 @@ function PendingInvitationTransferCard(props: {
             type="button"
             onClick={props.onAccept}
             disabled={props.isBusy}
-            className="rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+            className="rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60 touch:min-h-11"
           >
             {props.isBusy ? t('auth.invitation.accepting') : t('onboarding.gate.changeOrg')}
           </button>
@@ -71,7 +71,7 @@ function PendingInvitationTransferCard(props: {
             type="button"
             onClick={props.onDismiss}
             disabled={props.isBusy}
-            className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+            className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60 touch:min-h-11"
           >
             {t('onboarding.gate.keepOrg')}
           </button>
@@ -97,14 +97,14 @@ export function OnboardingAccessGate(props: OnboardingAccessGateProps) {
               <button
                 type="button"
                 onClick={props.onRetry}
-                className="px-4 py-2 rounded-lg bg-blue-600 text-white font-medium hover:bg-blue-700"
+                className="px-4 py-2 rounded-lg bg-blue-600 text-white font-medium hover:bg-blue-700 touch:min-h-11"
               >
                 {t('app.common.retry')}
               </button>
               <button
                 type="button"
                 onClick={props.onLogoutToLogin}
-                className="px-4 py-2 rounded-lg bg-slate-100 text-slate-800 font-medium hover:bg-slate-200"
+                className="px-4 py-2 rounded-lg bg-slate-100 text-slate-800 font-medium hover:bg-slate-200 touch:min-h-11"
               >
                 {t('app.common.backToLogin')}
               </button>
@@ -129,14 +129,14 @@ export function OnboardingAccessGate(props: OnboardingAccessGateProps) {
             <button
               type="button"
               onClick={props.onRetry}
-              className="px-4 py-2 rounded-lg bg-blue-600 text-white font-medium hover:bg-blue-700"
+              className="px-4 py-2 rounded-lg bg-blue-600 text-white font-medium hover:bg-blue-700 touch:min-h-11"
             >
               {t('app.common.retry')}
             </button>
             <button
               type="button"
               onClick={props.onLogoutToLogin}
-              className="px-4 py-2 rounded-lg bg-slate-100 text-slate-800 font-medium hover:bg-slate-200"
+              className="px-4 py-2 rounded-lg bg-slate-100 text-slate-800 font-medium hover:bg-slate-200 touch:min-h-11"
             >
               {t('app.common.backToLogin')}
             </button>

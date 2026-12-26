@@ -43,7 +43,7 @@ export function ClassroomPathLandingPage({ onNavigateToLogin }: ClassroomPathLan
             <div className="flex items-center gap-3 sm:gap-5">
               <a
                 href="/pricing"
-                className="hidden text-sm font-medium text-slate-300 transition hover:text-white sm:inline"
+                className="hidden text-sm font-medium text-slate-300 transition hover:text-white sm:inline touch:min-h-8 touch:sm:inline-flex touch:sm:items-center"
               >
                 {t('public.nav.pricing')}
               </a>
@@ -53,13 +53,13 @@ export function ClassroomPathLandingPage({ onNavigateToLogin }: ClassroomPathLan
                   event.preventDefault();
                   onNavigateToLogin();
                 }}
-                className="hidden text-sm font-medium text-slate-400 transition hover:text-white sm:inline"
+                className="hidden text-sm font-medium text-slate-400 transition hover:text-white sm:inline touch:min-h-8 touch:sm:inline-flex touch:sm:items-center"
               >
                 {t('public.nav.access')}
               </a>
               <a
                 href="/pricing"
-                className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-sky-900/50 transition hover:bg-sky-500"
+                className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-sky-900/50 transition hover:bg-sky-500 touch:inline-flex touch:min-h-11 touch:items-center"
               >
                 {t('public.nav.calculatePrice')}
               </a>

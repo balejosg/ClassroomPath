@@ -207,7 +207,7 @@ export function Onboarding({ initialOrgName, onWaitClick, onLogout }: Props) {
                 type="button"
                 data-testid="onboarding-switch-path"
                 onClick={() => choosePath(path === 'school' ? 'teacher' : 'school')}
-                className="text-sm font-medium text-blue-700 underline hover:text-blue-900"
+                className="text-sm font-medium text-blue-700 underline hover:text-blue-900 touch:min-h-8"
               >
                 {path === 'school'
                   ? t('onboarding.choice.switchToTeacher')
@@ -222,7 +222,7 @@ export function Onboarding({ initialOrgName, onWaitClick, onLogout }: Props) {
             <button
               type="button"
               onClick={onLogout}
-              className="text-sm text-slate-500 hover:text-slate-700 underline"
+              className="text-sm text-slate-500 hover:text-slate-700 underline touch:min-h-8"
             >
               {t('app.common.logout')}
             </button>

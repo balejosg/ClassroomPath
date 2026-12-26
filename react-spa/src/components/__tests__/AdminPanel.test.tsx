@@ -46,9 +46,9 @@ describe('AdminPanel', () => {
 
     const dialog = screen.getByRole('dialog', { name: 'Solicitudes para unirse' });
     expect(dialog).toBeInTheDocument();
-    expect(dialog).toHaveClass('fixed');
-    expect(dialog).toHaveClass('right-0');
-    expect(dialog).toHaveClass('top-16');
+    // Wide enough for the table from md up, and not pushed below the screen.
+    expect(dialog).toHaveClass('md:max-w-5xl');
+    expect(dialog).not.toHaveClass('top-16');
     expect(screen.getByText('Pending Users Panel')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Cerrar panel' }));

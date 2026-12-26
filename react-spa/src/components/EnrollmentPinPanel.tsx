@@ -172,7 +172,7 @@ export default function EnrollmentPinPanel({
             <button
               type="button"
               onClick={handleCopy}
-              className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium touch:min-h-11 text-slate-700 hover:bg-slate-50"
             >
               {copied ? t('cp.enrollmentPin.copied') : t('cp.enrollmentPin.copy')}
             </button>
@@ -193,7 +193,7 @@ export default function EnrollmentPinPanel({
                   type="button"
                   onClick={() => void runAction(confirming)}
                   disabled={busy !== null}
-                  className="rounded-md bg-red-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
+                  className="rounded-md bg-red-600 px-2.5 py-1.5 text-xs font-medium touch:min-h-11 text-white hover:bg-red-700 disabled:opacity-50"
                 >
                   {confirming === 'generate'
                     ? t('cp.enrollmentPin.confirmRegenerateAction')
@@ -202,7 +202,7 @@ export default function EnrollmentPinPanel({
                 <button
                   type="button"
                   onClick={() => setConfirming(null)}
-                  className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium touch:min-h-11 text-slate-700 hover:bg-slate-50"
                 >
                   {t('cp.enrollmentPin.cancel')}
                 </button>
@@ -213,7 +213,7 @@ export default function EnrollmentPinPanel({
                   type="button"
                   onClick={() => setConfirming('generate')}
                   disabled={busy !== null}
-                  className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                  className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium touch:min-h-11 text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                 >
                   {t('cp.enrollmentPin.regenerate')}
                 </button>
@@ -221,7 +221,7 @@ export default function EnrollmentPinPanel({
                   type="button"
                   onClick={() => setConfirming('revoke')}
                   disabled={busy !== null}
-                  className="rounded-md border border-red-300 bg-white px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+                  className="rounded-md border border-red-300 bg-white px-2.5 py-1.5 text-xs font-medium touch:min-h-11 text-red-700 hover:bg-red-50 disabled:opacity-50"
                 >
                   {t('cp.enrollmentPin.revoke')}
                 </button>
@@ -235,7 +235,7 @@ export default function EnrollmentPinPanel({
               type="button"
               onClick={() => void runAction('generate')}
               disabled={busy !== null}
-              className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+              className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium touch:min-h-11 text-white hover:bg-blue-700 disabled:opacity-50"
             >
               {busy === 'generate'
                 ? t('cp.enrollmentPin.generating')

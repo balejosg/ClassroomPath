@@ -253,7 +253,7 @@ export function Login({ onLogin, onNavigateToRegister, onNavigateToResetPassword
                 type="button"
                 onClick={() => onNavigateToResetPassword?.()}
                 data-testid="navigate-to-reset-password"
-                className="text-sm text-blue-600 font-medium hover:underline cursor-pointer"
+                className="text-sm text-blue-600 font-medium hover:underline cursor-pointer touch:min-h-8"
               >
                 {t('auth.login.resetPrompt')}
               </button>
@@ -308,7 +308,7 @@ export function Login({ onLogin, onNavigateToRegister, onNavigateToResetPassword
             onClick={onNavigateToRegister}
             data-testid="navigate-to-register"
             aria-label={t('auth.login.registerAria')}
-            className="text-blue-600 font-bold hover:underline cursor-pointer"
+            className="text-blue-600 font-bold hover:underline cursor-pointer touch:min-h-8"
           >
             {t('auth.login.register')}
           </button>

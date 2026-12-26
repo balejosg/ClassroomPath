@@ -33,12 +33,14 @@ type GroupLibraryDialogProps = {
   t: ClassroomPathT;
 };
 
+const CARD_NAME = 'truncate touch:whitespace-normal touch:[overflow-wrap:anywhere]';
+
 function TabButton(props: { label: string; isActive: boolean; onClick: () => void }) {
   return (
     <button
       type="button"
       onClick={props.onClick}
-      className={`text-sm font-medium px-3 py-2 rounded-lg border transition-colors ${
+      className={`text-sm font-medium px-3 py-2 rounded-lg border transition-colors touch:min-h-11 ${
         props.isActive
           ? 'bg-slate-900 text-white border-slate-900'
           : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
@@ -66,12 +68,12 @@ export function GroupLibraryDialog(props: GroupLibraryDialogProps) {
         className="border-b border-slate-200 px-5 py-4"
       >
         <p className="mb-4 text-sm text-slate-500">{t('groupLibrary.description')}</p>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <input
             value={props.search}
             onChange={(event) => props.onSearchChange(event.target.value)}
             placeholder={t('groupLibrary.searchPlaceholder')}
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+            className="min-w-40 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10"
           />
 
           {props.isAdmin && (
@@ -109,19 +111,24 @@ export function GroupLibraryDialog(props: GroupLibraryDialogProps) {
                 {props.filteredOrgGroups.map((group) => (
                   <div
                     key={group.id}
-                    className="border border-slate-200 rounded-xl p-4 flex items-start justify-between gap-4"
+                    className="border border-slate-200 rounded-xl p-4 flex flex-wrap items-start justify-between gap-4"
                   >
-                    <div className="min-w-0">
-                      <div className="font-semibold text-slate-900 truncate">
+                    <div className="min-w-32 flex-1">
+                      <div
+                        title={group.displayName || group.name}
+                        className={`font-semibold text-slate-900 ${CARD_NAME}`}
+                      >
                         {group.displayName || group.name}
                       </div>
-                      <div className="text-xs text-slate-500 truncate">{group.name}</div>
+                      <div title={group.name} className={`text-xs text-slate-500 ${CARD_NAME}`}>
+                        {group.name}
+                      </div>
                       <div className="text-xs text-slate-500 mt-2">
                         {t('groupLibrary.domains')}: {getGroupLibraryDomainCount(group)}
                       </div>
                     </div>
 
-                    <div className="flex flex-col items-end gap-2">
+                    <div className="ml-auto flex max-w-full flex-col items-end gap-2">
                       <select
                         value={group.visibility ?? 'private'}
                         onChange={(event) =>
@@ -130,7 +137,7 @@ export function GroupLibraryDialog(props: GroupLibraryDialogProps) {
                             event.target.value as 'private' | 'instance_public'
                           )
                         }
-                        className="text-sm rounded-lg border border-slate-200 px-2 py-1 bg-white"
+                        className="max-w-full text-sm rounded-lg border border-slate-200 px-2 py-1 bg-white touch:min-h-11"
                         disabled={props.updateDisabled}
                       >
                         <option value="private">{t('groupLibrary.visibility.private')}</option>
@@ -148,7 +155,7 @@ export function GroupLibraryDialog(props: GroupLibraryDialogProps) {
                             displayName: group.displayName,
                           })
                         }
-                        className="text-xs px-3 py-2 rounded-lg bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-60"
+                        className="text-xs px-3 py-2 rounded-lg bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-60 touch:min-h-11"
                         disabled={props.publishDisabled}
                       >
                         {t('groupLibrary.publishTemplate')}
@@ -172,15 +179,23 @@ export function GroupLibraryDialog(props: GroupLibraryDialogProps) {
                 {props.filteredTemplates.map((template) => (
                   <div
                     key={template.id}
-                    className="border border-slate-200 rounded-xl p-4 flex items-start justify-between gap-4"
+                    className="border border-slate-200 rounded-xl p-4 flex items-start justify-between gap-4 touch:flex-wrap"
                   >
-                    <div className="min-w-0">
-                      <div className="font-semibold text-slate-900 truncate">
+                    <div className="min-w-0 touch:min-w-32 touch:flex-1">
+                      <div
+                        title={template.displayName || template.name}
+                        className={`font-semibold text-slate-900 ${CARD_NAME}`}
+                      >
                         {template.displayName || template.name}
                       </div>
-                      <div className="text-xs text-slate-500 truncate">{template.name}</div>
+                      <div title={template.name} className={`text-xs text-slate-500 ${CARD_NAME}`}>
+                        {template.name}
+                      </div>
                       {template.description && (
-                        <div className="text-xs text-slate-500 mt-2 line-clamp-2">
+                        <div
+                          title={template.description}
+                          className="text-xs text-slate-500 mt-2 line-clamp-2 touch:line-clamp-none [overflow-wrap:anywhere]"
+                        >
                           {template.description}
                         </div>
                       )}
@@ -189,11 +204,11 @@ export function GroupLibraryDialog(props: GroupLibraryDialogProps) {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="ml-auto flex items-center gap-2">
                       <button
                         type="button"
                         onClick={() => props.onPreviewTemplate(template.id)}
-                        className="p-2 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50"
+                        className="p-2 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 touch:flex touch:size-11 touch:items-center touch:justify-center"
                         aria-label={t('groupLibrary.previewAction')}
                       >
                         <Eye size={16} />
@@ -201,7 +216,7 @@ export function GroupLibraryDialog(props: GroupLibraryDialogProps) {
                       <button
                         type="button"
                         onClick={() => props.onImportTemplate(template.id)}
-                        className="p-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-60"
+                        className="p-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-60 touch:flex touch:size-11 touch:items-center touch:justify-center"
                         aria-label={t('groupLibrary.import')}
                         disabled={props.importDisabled}
                       >

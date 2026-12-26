@@ -19,19 +19,28 @@ export function SharedFooter() {
               href="https://github.com/balejosg/openpath"
               target="_blank"
               rel="noopener noreferrer"
-              className="text-sm font-medium text-sky-700 transition hover:text-sky-600"
+              className="text-sm font-medium text-sky-700 transition hover:text-sky-600 touch:inline-flex touch:min-h-8 touch:items-center"
             >
               OpenPath ↗
             </a>
           </div>
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-slate-500">
-            <a href="/legal" className="transition hover:text-slate-900">
+            <a
+              href="/legal"
+              className="transition hover:text-slate-900 touch:inline-flex touch:min-h-8 touch:items-center"
+            >
               {t('public.nav.legalNotice')}
             </a>
-            <a href="/privacidad" className="transition hover:text-slate-900">
+            <a
+              href="/privacidad"
+              className="transition hover:text-slate-900 touch:inline-flex touch:min-h-8 touch:items-center"
+            >
               {t('public.nav.privacyPolicy')}
             </a>
-            <a href="mailto:hola@classroompath.com" className="transition hover:text-slate-900">
+            <a
+              href="mailto:hola@classroompath.com"
+              className="transition hover:text-slate-900 touch:inline-flex touch:min-h-8 touch:items-center"
+            >
               hola@classroompath.com
             </a>
             <span>© {new Date().getFullYear()} ClassroomPath</span>

@@ -112,7 +112,7 @@ export function AcceptInvitation({
           <button
             type="button"
             onClick={onLoginClick}
-            className="mt-6 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+            className="mt-6 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 touch:min-h-11"
           >
             {t('app.common.backToHome')}
           </button>
@@ -141,7 +141,7 @@ export function AcceptInvitation({
           <button
             type="button"
             onClick={onLoginClick}
-            className="mt-6 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+            className="mt-6 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 touch:min-h-11"
           >
             {t('app.common.backToHome')}
           </button>
@@ -163,8 +163,8 @@ export function AcceptInvitation({
 
         <div className="mb-6 rounded-lg border border-slate-200 bg-slate-50 p-4">
           <div className="flex items-center gap-3">
-            <Mail size={18} className="text-slate-500" />
-            <div>
+            <Mail size={18} className="shrink-0 text-slate-500" />
+            <div className="min-w-0 [overflow-wrap:anywhere]">
               <p className="text-sm font-semibold text-slate-900">{invitation.name}</p>
               <p className="text-sm text-slate-600">{invitation.email}</p>
               <p className="text-xs uppercase tracking-wide text-slate-500 mt-1">
@@ -186,7 +186,7 @@ export function AcceptInvitation({
             <p className="text-sm text-slate-600">{t('auth.invitation.existingAccount')}</p>
 
             {isOrganizationTransfer ? (
-              <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 [overflow-wrap:anywhere]">
                 <p className="font-semibold">{t('auth.invitation.transferWarning')}</p>
                 <p className="mt-2">
                   {t('auth.invitation.currentOrg', {
@@ -203,7 +203,7 @@ export function AcceptInvitation({
                 data-testid="accept-existing-invitation-submit"
                 onClick={() => void handleExistingAccountSubmit()}
                 disabled={isBusy}
-                className="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60 flex items-center justify-center gap-2"
+                className="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60 flex items-center justify-center gap-2 touch:min-h-11"
               >
                 {acceptMutation.isPending ? (
                   <>
@@ -220,7 +220,7 @@ export function AcceptInvitation({
               <a
                 href={buildInvitationLoginPath(token)}
                 onClick={onLoginClick}
-                className="block w-full rounded-lg bg-blue-600 px-4 py-2.5 text-center text-sm font-semibold text-white hover:bg-blue-700"
+                className="block w-full rounded-lg bg-blue-600 px-4 py-2.5 text-center text-sm font-semibold text-white hover:bg-blue-700 touch:py-3"
               >
                 {t('auth.invitation.loginToContinue')}
               </a>
@@ -259,7 +259,7 @@ export function AcceptInvitation({
               />
             </div>
 
-            <label className="flex items-start gap-2 text-sm text-slate-600">
+            <label className="flex items-start gap-2 text-sm text-slate-600 touch:py-1">
               <input
                 type="checkbox"
                 checked={termsAccepted}
@@ -280,7 +280,7 @@ export function AcceptInvitation({
               type="submit"
               data-testid="accept-invitation-submit"
               disabled={isBusy}
-              className="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60 flex items-center justify-center gap-2"
+              className="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60 flex items-center justify-center gap-2 touch:min-h-11"
             >
               {acceptMutation.isPending ? (
                 <>
@@ -299,7 +299,7 @@ export function AcceptInvitation({
           <button
             type="button"
             onClick={onLoginClick}
-            className="text-blue-600 font-bold hover:underline cursor-pointer"
+            className="text-blue-600 font-bold hover:underline cursor-pointer touch:min-h-8"
           >
             {t('auth.register.login')}
           </button>

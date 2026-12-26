@@ -137,7 +137,7 @@ export function PlatformAdminPanel({ onLogout, onBackToOrganization }: PlatformA
                   type="button"
                   aria-pressed={statusFilter === value}
                   onClick={() => setStatusFilter(value)}
-                  className={`rounded-md px-3 py-1.5 text-sm font-medium ${
+                  className={`rounded-md px-3 py-1.5 text-sm font-medium touch:min-h-11 ${
                     statusFilter === value
                       ? 'bg-white text-slate-900 shadow-sm'
                       : 'text-slate-600 hover:text-slate-900'
@@ -166,17 +166,21 @@ export function PlatformAdminPanel({ onLogout, onBackToOrganization }: PlatformA
                 >
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div className="min-w-0 flex-1">
-                      <div className="font-semibold text-slate-900">{request.organizationName}</div>
+                      <div className="font-semibold text-slate-900 [overflow-wrap:anywhere]">
+                        {request.organizationName}
+                      </div>
                       <div className="mt-1 text-sm text-slate-600">
                         {labelForEnum('billingKind', request.kind, t)} ·{' '}
                         {t('platform.classrooms', { count: request.classrooms })} ·{' '}
                         {labelForEnum('billingStatus', request.status, t)}
                       </div>
                       {request.note ? (
-                        <div className="mt-2 text-sm text-slate-500">{request.note}</div>
+                        <div className="mt-2 text-sm text-slate-500 [overflow-wrap:anywhere]">
+                          {request.note}
+                        </div>
                       ) : null}
                       {request.resolutionNote ? (
-                        <div className="mt-2 text-sm text-slate-700">
+                        <div className="mt-2 text-sm text-slate-700 [overflow-wrap:anywhere]">
                           {t('platform.resolution')} <strong>{request.resolutionNote}</strong>
                         </div>
                       ) : null}
@@ -264,7 +268,9 @@ export function PlatformAdminPanel({ onLogout, onBackToOrganization }: PlatformA
                   key={entitlement.organizationId}
                   className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm"
                 >
-                  <div className="font-semibold text-slate-900">{entitlement.organizationName}</div>
+                  <div className="font-semibold text-slate-900 [overflow-wrap:anywhere]">
+                    {entitlement.organizationName}
+                  </div>
                   <div className="mt-1 text-sm text-slate-600">
                     {labelForEnum('billingKind', entitlement.productKind, t)} ·{' '}
                     {t('platform.classrooms', { count: entitlement.classroomLimit })} ·{' '}
@@ -305,14 +311,14 @@ export function PlatformAdminPanel({ onLogout, onBackToOrganization }: PlatformA
                   className="rounded-lg border border-slate-200 bg-white px-4 py-3"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="text-sm font-medium text-slate-900">
+                    <div className="min-w-0 text-sm font-medium text-slate-900 [overflow-wrap:anywhere]">
                       {labelForEnum('auditAction', event.action, t)}
                     </div>
                     <div className="text-xs text-slate-500">
                       {formatDate(event.createdAt, t('app.common.pending'), locale)}
                     </div>
                   </div>
-                  <div className="mt-1 text-sm text-slate-600">
+                  <div className="mt-1 text-sm text-slate-600 [overflow-wrap:anywhere]">
                     {labelForEnum('auditActor', event.actorType, t)} ·{' '}
                     {labelForEnum('auditTarget', event.targetType, t)} · {event.targetId}
                   </div>

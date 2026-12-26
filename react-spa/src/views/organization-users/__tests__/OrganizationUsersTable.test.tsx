@@ -104,6 +104,44 @@ describe('OrganizationUsersTable', () => {
     expect(onRequestRevoke).toHaveBeenCalledWith(invitationRow);
   });
 
+  it('can lay the rows out as cards without losing the table roles or column names', () => {
+    render(
+      <OrganizationUsersTable
+        rows={[
+          {
+            kind: 'member',
+            id: 'user-1',
+            name: 'Ada Lovelace',
+            email: 'ada@example.com',
+            role: 'admin',
+            status: 'active',
+          },
+        ]}
+        isInitialLoading={false}
+        hasQueryError={false}
+        queryErrorMessage=""
+        onRetry={() => {}}
+        onRequestReset={() => {}}
+        onRequestRevoke={() => {}}
+      />
+    );
+
+    const table = screen.getByRole('table');
+    expect(table).toHaveClass('card-table');
+    expect(table).toHaveAttribute('role', 'table');
+    expect(table.querySelectorAll('thead:not([role="rowgroup"])')).toHaveLength(0);
+    expect(table.querySelectorAll('tbody:not([role="rowgroup"])')).toHaveLength(0);
+    expect(table.querySelectorAll('tr:not([role="row"])')).toHaveLength(0);
+    expect(table.querySelectorAll('th:not([role="columnheader"])')).toHaveLength(0);
+    expect(table.querySelectorAll('td:not([role="cell"])')).toHaveLength(0);
+
+    const columns = screen.getAllByRole('columnheader').map((header) => header.textContent);
+    const labels = Array.from(table.querySelectorAll('tbody td'), (cell) =>
+      cell.getAttribute('data-label')
+    );
+    expect(labels).toEqual([...columns.slice(0, -1), null]);
+  });
+
   it('formats invitation dates with the active locale', () => {
     render(
       <OrganizationUsersTable

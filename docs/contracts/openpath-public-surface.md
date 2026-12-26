@@ -53,6 +53,13 @@ Note: the Vite alias for `@openpath/shared` bypasses the bridge layer -- imports
 `@openpath/shared/roles` resolve directly to the submodule. The `roles.ts` bridge re-exports
 `normalizeUserRoleString`, and the `domain.ts` bridge re-exports `getLocalAccessRule`.
 
+## Test-Only Imports
+
+The browser tests may import the responsive test fixtures of the submodule
+(`upstream/openpath/react-spa/e2e/fixtures/responsive-checks.ts`,
+`responsive-walk.ts` and `responsive-data.ts`), so both apps are measured with the
+same checks. Application code never imports from that folder.
+
 ## Decision Rule: Wrapper Work vs. Upstream Proposal
 
 ### Edit the ClassroomPath wrapper when:

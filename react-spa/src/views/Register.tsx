@@ -264,10 +264,10 @@ export function Register({ onLoginClick, onAuthenticated }: Props) {
               data-testid="register-terms"
               checked={termsAccepted}
               onChange={(e) => setTermsAccepted(e.target.checked)}
-              className="mt-1 h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
+              className="mt-1 h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded touch:mt-1.5"
               disabled={isBusy}
             />
-            <label htmlFor="terms" className="text-sm text-gray-600">
+            <label htmlFor="terms" className="text-sm text-gray-600 touch:py-1">
               {t('auth.register.acceptTermsPrefix')}{' '}
               <a href="/terms.html" target="_blank" className="text-blue-600 hover:underline">
                 {t('auth.register.termsLink')}
@@ -290,7 +290,7 @@ export function Register({ onLoginClick, onAuthenticated }: Props) {
           <button
             type="button"
             onClick={onLoginClick}
-            className="text-blue-600 font-medium hover:underline cursor-pointer"
+            className="text-blue-600 font-medium hover:underline cursor-pointer touch:min-h-8"
           >
             {t('auth.register.login')}
           </button>

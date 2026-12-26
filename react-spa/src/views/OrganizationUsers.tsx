@@ -159,7 +159,7 @@ export function OrganizationUsers() {
         }}
         onConfirm={() => void state.handleConfirmRevoke()}
       >
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-slate-600 [overflow-wrap:anywhere]">
           {state.revokeTarget?.kind === 'invitation'
             ? t('orgUsers.revokeInvitationBody', { email: state.revokeTarget?.email ?? '' })
             : t('orgUsers.revokeAccessBody', { email: state.revokeTarget?.email ?? '' })}
@@ -175,7 +175,7 @@ export function OrganizationUsers() {
         onClose={state.cancelRoleChange}
         onConfirm={() => void state.handleConfirmRoleChange()}
       >
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-slate-600 [overflow-wrap:anywhere]">
           {t('orgUsers.roleChange.body', {
             name: state.roleTarget?.name ?? '',
             role: getRoleLabel(state.roleTarget?.nextRole ?? 'teacher', t),
@@ -196,7 +196,7 @@ export function OrganizationUsers() {
         }}
         onConfirm={() => void state.handleGenerateReset()}
       >
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-slate-600 [overflow-wrap:anywhere]">
           {t('orgUsers.generateRecoveryBody', { email: state.resetTarget?.email ?? '' })}
         </p>
       </ConfirmDialog>

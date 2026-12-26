@@ -75,7 +75,7 @@ export function ResetPassword({ onLoginClick }: ResetPasswordProps) {
           <button
             type="button"
             onClick={onLoginClick}
-            className="mt-6 inline-flex w-full items-center justify-center rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
+            className="mt-6 inline-flex w-full items-center justify-center rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 touch:min-h-11"
           >
             {t('app.common.backToHome')}
           </button>
@@ -90,7 +90,7 @@ export function ResetPassword({ onLoginClick }: ResetPasswordProps) {
         <button
           type="button"
           onClick={onLoginClick}
-          className="mb-6 inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-slate-700"
+          className="mb-6 inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-slate-700 touch:min-h-11"
         >
           <ArrowLeft size={16} />
           {t('app.common.backToHome')}
@@ -186,7 +186,7 @@ export function ResetPassword({ onLoginClick }: ResetPasswordProps) {
               <button
                 type="button"
                 onClick={() => setShowPassword((current) => !current)}
-                className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600"
+                className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 touch:inset-y-0 touch:right-0 touch:flex touch:w-11 touch:items-center touch:justify-center"
               >
                 {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>
@@ -219,7 +219,7 @@ export function ResetPassword({ onLoginClick }: ResetPasswordProps) {
               <button
                 type="button"
                 onClick={() => setShowConfirmPassword((current) => !current)}
-                className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600"
+                className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 touch:inset-y-0 touch:right-0 touch:flex touch:w-11 touch:items-center touch:justify-center"
               >
                 {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>
@@ -229,7 +229,7 @@ export function ResetPassword({ onLoginClick }: ResetPasswordProps) {
           <button
             type="submit"
             disabled={resetMutation.isPending}
-            className="inline-flex w-full items-center justify-center rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex w-full items-center justify-center rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60 touch:min-h-11"
           >
             {resetMutation.isPending ? t('auth.reset.updating') : t('auth.reset.submit')}
           </button>

@@ -90,7 +90,7 @@ export function PricingPageHeader({ onNavigateToLogin }: { onNavigateToLogin: ()
           <div className="flex items-center gap-3 sm:gap-5">
             <a
               href="/"
-              className="hidden text-sm font-medium text-slate-300 transition hover:text-white sm:inline"
+              className="hidden text-sm font-medium text-slate-300 transition hover:text-white sm:inline touch:min-h-8 touch:sm:inline-flex touch:sm:items-center"
             >
               {t('public.nav.home')}
             </a>
@@ -100,13 +100,13 @@ export function PricingPageHeader({ onNavigateToLogin }: { onNavigateToLogin: ()
                 event.preventDefault();
                 onNavigateToLogin();
               }}
-              className="hidden text-sm font-medium text-slate-400 transition hover:text-white sm:inline"
+              className="hidden text-sm font-medium text-slate-400 transition hover:text-white sm:inline touch:min-h-8 touch:sm:inline-flex touch:sm:items-center"
             >
               {t('public.nav.access')}
             </a>
             <a
               href="#calculator"
-              className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-sky-900/50 transition hover:bg-sky-500"
+              className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-sky-900/50 transition hover:bg-sky-500 touch:inline-flex touch:min-h-11 touch:items-center"
             >
               {t('public.nav.calculatePrice')}
             </a>
@@ -173,7 +173,10 @@ export function PricingHero({
           </div>
           <div className="mt-6 flex flex-wrap items-center gap-4 text-sm text-slate-300">
             <span>{t('pricing.hero.proof')}</span>
-            <a href="#request" className="font-semibold text-sky-300 transition hover:text-sky-200">
+            <a
+              href="#request"
+              className="font-semibold text-sky-300 transition hover:text-sky-200 touch:inline-flex touch:min-h-8 touch:items-center"
+            >
               {t('pricing.hero.demo')}
             </a>
           </div>
@@ -244,7 +247,7 @@ export function PricingNextStepsSection() {
               <p className="mt-3 text-sm leading-7 text-slate-600">{item.text}</p>
               <a
                 href={item.href}
-                className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-sky-700 transition hover:text-sky-600"
+                className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-sky-700 transition hover:text-sky-600 touch:min-h-8"
               >
                 {item.cta} <ArrowRight size={16} />
               </a>

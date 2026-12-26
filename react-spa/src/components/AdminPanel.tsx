@@ -54,7 +54,7 @@ export function AdminPanel({ userRole }: AdminPanelProps) {
             </div>
             <button
               onClick={() => setIsExpanded(true)}
-              className="flex items-center gap-1 bg-amber-600 hover:bg-amber-700 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors"
+              className="flex items-center gap-1 bg-amber-600 hover:bg-amber-700 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors touch:min-h-11"
             >
               {t('admin.review')}
               <ChevronDown size={16} />
@@ -68,7 +68,7 @@ export function AdminPanel({ userRole }: AdminPanelProps) {
         onClose={() => setIsExpanded(false)}
         title={t('admin.accessRequests')}
         closeLabel={t('admin.closePanel')}
-        className="fixed bottom-0 right-0 top-16 h-[calc(100dvh-4rem)] w-full max-w-3xl rounded-none md:rounded-l-xl"
+        className="h-[calc(100dvh-4rem)] md:max-w-5xl"
       >
         <p className="mb-4 text-sm text-slate-500">
           {t(

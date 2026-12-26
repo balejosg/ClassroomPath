@@ -301,7 +301,7 @@ export function PushNotificationControl() {
         ) : null}
       </div>
       <button
-        className="inline-flex min-h-10 items-center justify-center rounded-md bg-sky-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-sky-800 disabled:cursor-not-allowed disabled:bg-slate-400"
+        className="inline-flex min-h-10 touch:min-h-11 items-center justify-center rounded-md bg-sky-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-sky-800 disabled:cursor-not-allowed disabled:bg-slate-400"
         disabled={state === 'enabling' || state === 'enabled'}
         onClick={enableNotifications}
         type="button"

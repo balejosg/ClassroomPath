@@ -58,7 +58,7 @@ export function BillingStatusBanner({
     <button
       type="button"
       onClick={onManageBilling}
-      className="ml-3 font-semibold underline underline-offset-2 hover:no-underline"
+      className="ml-3 font-semibold underline underline-offset-2 hover:no-underline touch:inline-flex touch:min-h-11 touch:items-center"
     >
       {t('billing.banner.manage')}
     </button>
