@@ -17,8 +17,9 @@ type BillingSuccessProps = {
 
 export function BillingSuccess({ onComplete, onLogout }: BillingSuccessProps) {
   const t = useClassroomPathT();
-  const refreshMutation = useRefreshSession();
-  const statusQuery = useOnboardingStatus({ enabled: false, retry: 0 });
+  // The functions keep their identity between renders; the objects holding them do not.
+  const { mutateAsync: refreshSession } = useRefreshSession();
+  const { refetch: refetchStatus } = useOnboardingStatus({ enabled: false, retry: 0 });
   const [error, setError] = useState('');
   const [message, setMessage] = useState(t('billing.success.initial'));
   const [isManualReview, setIsManualReview] = useState(false);
@@ -28,11 +29,11 @@ export function BillingSuccess({ onComplete, onLogout }: BillingSuccessProps) {
 
     void (async () => {
       try {
-        await refreshMutation.mutateAsync({});
+        await refreshSession({});
         setMessage(t('billing.success.waiting'));
 
         for (let attempt = 0; attempt < 10; attempt += 1) {
-          const result = await statusQuery.refetch();
+          const result = await refetchStatus();
           const status = result.data;
 
           if (cancelled) return;
@@ -69,7 +70,7 @@ export function BillingSuccess({ onComplete, onLogout }: BillingSuccessProps) {
     return () => {
       cancelled = true;
     };
-  }, [onComplete, refreshMutation, statusQuery, t]);
+  }, [onComplete, refreshSession, refetchStatus, t]);
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">

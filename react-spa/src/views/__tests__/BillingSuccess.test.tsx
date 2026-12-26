@@ -1,6 +1,7 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { setClassroomPathTestLocale } from '../../test/locale';
+import { ClassroomPathI18nProvider } from '../../i18n/classroompath-i18n';
 
 const { mockMutateAsync, mockRefetch, mockMeQuery, mockPersistSession } = vi.hoisted(() => ({
   mockMutateAsync: vi.fn(),
@@ -69,6 +70,30 @@ describe('BillingSuccess', () => {
       expect(mockPersistSession).toHaveBeenCalledWith({ user: { id: 'persisted-user' } });
       expect(onComplete).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('refreshes the session once, however often the screen renders again', async () => {
+    const onComplete = vi.fn();
+    const onLogout = vi.fn();
+    const screenUnderTest = (
+      <ClassroomPathI18nProvider locale="es">
+        <BillingSuccess onComplete={onComplete} onLogout={onLogout} />
+      </ClassroomPathI18nProvider>
+    );
+
+    const view = render(screenUnderTest);
+    view.rerender(screenUnderTest);
+    view.rerender(
+      <ClassroomPathI18nProvider locale="es">
+        <BillingSuccess onComplete={onComplete} onLogout={vi.fn()} />
+      </ClassroomPathI18nProvider>
+    );
+
+    await waitFor(() => {
+      expect(onComplete).toHaveBeenCalled();
+    });
+    expect(mockMutateAsync).toHaveBeenCalledTimes(1);
+    expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
   it('shows a retry message when billing confirmation does not arrive in time', async () => {
