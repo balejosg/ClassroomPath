@@ -6,8 +6,10 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert';
-import { readFileSync, existsSync } from 'node:fs';
-import { resolve, dirname } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const currentFilePath = fileURLToPath(import.meta.url);
@@ -36,6 +38,66 @@ void describe('Deploy Docker Tool Helpers', () => {
       helperContent.includes('npm ci --silent -w @classroompath/api'),
       'shared Docker tool helper should install the ClassroomPath API workspace before validating'
     );
+  });
+
+  function pullWithFakeDocker(pullErrors: string[]): { status: number | null; pulls: number } {
+    const root = mkdtempSync(join(tmpdir(), 'cp-docker-pull-'));
+    try {
+      const callsFile = join(root, 'pulls');
+      writeFileSync(callsFile, '');
+      pullErrors.forEach((message, index) => {
+        writeFileSync(join(root, `error-${String(index + 1)}`), `${message}\n`);
+      });
+      const docker = join(root, 'docker');
+      writeFileSync(
+        docker,
+        `#!/usr/bin/env bash
+[ "$1" = pull ] || exit 1
+echo pull >> "${callsFile}"
+error_file="${root}/error-$(wc -l < "${callsFile}" | tr -d ' ')"
+[ -f "$error_file" ] || exit 0
+cat "$error_file" >&2
+exit 1
+`
+      );
+      chmodSync(docker, 0o755);
+      const result = spawnSync(
+        'bash',
+        [
+          '-c',
+          'set -euo pipefail; source scripts/lib/common.sh; source scripts/lib/deploy-images.sh; docker_require_image registry.test/image:1 "test image"',
+        ],
+        {
+          cwd: projectRoot,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            PATH: `${root}:${process.env.PATH ?? ''}`,
+            CLASSROOMPATH_IMAGE_PULL_RETRY_SECONDS: '0',
+          },
+        }
+      );
+      const pulls = readFileSync(callsFile, 'utf8').split('\n').filter(Boolean).length;
+      return { status: result.status, pulls };
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+
+  void test('an image download that the registry cuts off is tried again', () => {
+    const cutOff = 'failed to copy: httpReadSeeker: failed open: connection reset by peer';
+    assert.deepEqual(pullWithFakeDocker([cutOff, cutOff]), { status: 0, pulls: 3 });
+    assert.deepEqual(pullWithFakeDocker([cutOff, cutOff, cutOff]), { status: 1, pulls: 3 });
+  });
+
+  void test('an image download that cannot work is tried once', () => {
+    for (const message of [
+      'write /var/lib/docker/tmp/layer: no space left on device',
+      'Error response from daemon: manifest unknown',
+      'Error response from daemon: Head "https://registry.test/v2/image": denied',
+    ]) {
+      assert.deepEqual(pullWithFakeDocker([message]), { status: 1, pulls: 1 }, message);
+    }
   });
 
   void test('staging source-build deploys forward the Windows offline template pins', () => {

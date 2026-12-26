@@ -5,6 +5,8 @@
 docker_require_image() {
   local image_ref="$1"
   local label="${2:-image}"
+  local retry_seconds="${CLASSROOMPATH_IMAGE_PULL_RETRY_SECONDS:-5}"
+  local attempt=1
   local pull_log=""
 
   require_cmd docker
@@ -13,11 +15,22 @@ docker_require_image() {
     return 0
   fi
 
+  # A registry or CDN connection can be cut off mid-download. Try again unless
+  # the answer is final.
   pull_log="$(mktemp)"
-  if docker pull "$image_ref" >"$pull_log" 2>&1; then
-    rm -f "$pull_log"
-    return 0
-  fi
+  while true; do
+    if docker pull "$image_ref" >"$pull_log" 2>&1; then
+      rm -f "$pull_log"
+      return 0
+    fi
+    if [ "$attempt" -ge 3 ] ||
+      grep -qiE 'no space left on device|manifest unknown|not found|unauthorized|denied' "$pull_log"; then
+      break
+    fi
+    log_warn "Pull attempt $attempt of 3 failed for ${label}; trying again"
+    sleep "$((attempt * retry_seconds))"
+    attempt=$((attempt + 1))
+  done
 
   if grep -qi 'no space left on device' "$pull_log"; then
     log_error "Unable to fetch ${label}: $image_ref"
