@@ -1737,5 +1737,6 @@ export function translateClassroomPathText(
   key: ClassroomPathI18nKey,
   params?: ProductI18nParams
 ): string {
-  return formatMessage(classroomPathI18nCatalogs[locale][key], params);
+  // Keys built from server values may not be in the catalog: callers get the key back.
+  return formatMessage(classroomPathI18nCatalogs[locale][key] ?? key, params);
 }

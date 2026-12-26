@@ -174,6 +174,26 @@ describe('PlatformAdminPanel', () => {
     expect(screen.queryByText(/platform_admin/)).not.toBeInTheDocument();
   });
 
+  it('shows the raw value of an audit entry that has no translation', () => {
+    auditTrailState = {
+      data: [
+        {
+          id: 'audit_2',
+          action: 'checkout.completed',
+          actorType: 'system',
+          targetType: 'organization',
+          targetId: 'org_1',
+          createdAt: '2026-04-10T12:00:00.000Z',
+        },
+      ],
+      isLoading: false,
+    };
+
+    render(<PlatformAdminPanel />);
+
+    expect(screen.getByText('checkout.completed')).toBeInTheDocument();
+  });
+
   it('shows loading placeholders while queries are pending', () => {
     requestsState = { data: [], isLoading: true };
     entitlementsState = { data: [], isLoading: true };
