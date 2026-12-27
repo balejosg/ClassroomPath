@@ -98,21 +98,6 @@ function ClassroomPathShellContent({
       onNavigateToClassroom?: (classroom: { id: string; name: string }) => void;
     }
   >;
-  // Optional props newer than the pinned upstream submodule; older builds ignore them.
-  const DashboardWithStatNav = Dashboard as React.ComponentType<
-    React.ComponentProps<typeof Dashboard> & {
-      onNavigateToGroups?: () => void;
-      onNavigateToDomainRequests?: () => void;
-    }
-  >;
-  const SidebarWithBadges = Sidebar as React.ComponentType<
-    React.ComponentProps<typeof Sidebar> & { badges?: Partial<Record<string, number>> }
-  >;
-
-  const HeaderWithContext = Header as React.ComponentType<
-    React.ComponentProps<typeof Header> & { contextLabel?: string }
-  >;
-
   const shellClassName = cx(
     'flex min-h-screen bg-slate-50 font-sans text-slate-900',
     isClassroomsView ? 'xl:h-screen xl:overflow-hidden' : ''
@@ -171,7 +156,7 @@ function ClassroomPathShellContent({
 
   const renderDashboard = () =>
     admin ? (
-      <DashboardWithStatNav
+      <Dashboard
         onNavigateToRules={handleNavigateToRules}
         onNavigateToClassroom={handleNavigateToClassroom}
         onNavigateToGroups={() => navigateToTab('groups')}
@@ -193,7 +178,7 @@ function ClassroomPathShellContent({
 
   return (
     <div data-testid="classroompath-shell-root" className={shellClassName}>
-      <SidebarWithBadges
+      <Sidebar
         badges={badges}
         activeTab={activeTab}
         setActiveTab={(tab) => navigateToTab(tab as AppTab)}
@@ -212,7 +197,7 @@ function ClassroomPathShellContent({
       ) : null}
 
       <div data-testid="classroompath-shell-content" className={contentShellClassName}>
-        <HeaderWithContext
+        <Header
           contextLabel={organizationName}
           onMenuClick={() => setSidebarOpen((current) => !current)}
           title={getShellTitle({ activeTab, admin, selectedGroup, t })}
