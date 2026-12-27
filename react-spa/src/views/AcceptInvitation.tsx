@@ -8,6 +8,7 @@ import { PasswordStrength } from '../components/PasswordStrength';
 import { CURRENT_TERMS_VERSION } from '../constants/legal';
 import { AuthSplitLayout } from './auth/AuthSplitLayout';
 import { getPasswordSetupError, persistAuthSession } from './auth-helpers';
+import { EmailAddress } from './EmailAddress';
 import { useClassroomPathT } from '../i18n/classroompath-i18n';
 
 function buildInvitationLoginPath(token: string): string {
@@ -166,7 +167,9 @@ export function AcceptInvitation({
             <Mail size={18} className="shrink-0 text-slate-500" />
             <div className="min-w-0 [overflow-wrap:anywhere]">
               <p className="text-sm font-semibold text-slate-900">{invitation.name}</p>
-              <p className="text-sm text-slate-600">{invitation.email}</p>
+              <p className="text-sm text-slate-600">
+                <EmailAddress address={invitation.email} />
+              </p>
               <p className="text-xs uppercase tracking-wide text-slate-500 mt-1">
                 {invitation.role === 'admin' ? t('app.common.admin') : t('app.common.teacher')} ·{' '}
                 {invitation.organizationName}

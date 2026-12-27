@@ -112,7 +112,7 @@ export function PricingPageHeader({ onNavigateToLogin }: { onNavigateToLogin: ()
             </a>
             <a
               href="#activation"
-              className="hidden rounded-lg border border-white/10 bg-white/5 px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/10 md:inline-flex"
+              className="hidden rounded-lg border border-white/10 bg-white/5 px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/10 md:inline-flex touch:min-h-11 touch:items-center"
             >
               {t('public.nav.requestActivation')}
             </a>

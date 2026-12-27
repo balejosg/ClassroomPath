@@ -90,6 +90,7 @@ export const STATUS = {
 export interface Scenario {
   status: OnboardingStatusDto;
   invitationHasAccount: boolean;
+  invitationEmail: string;
 }
 
 const members = [
@@ -195,14 +196,18 @@ export async function mockWrapperData(
   page: Page,
   extra: Parameters<typeof mockResponsiveData>[1] = {}
 ): Promise<Scenario> {
-  const scenario: Scenario = { status: STATUS.admin, invitationHasAccount: false };
+  const scenario: Scenario = {
+    status: STATUS.admin,
+    invitationHasAccount: false,
+    invitationEmail: LONG_EMAIL,
+  };
 
   await mockResponsiveData(page, {
     'onboarding.status': () => scenario.status,
     'onboarding.listOrganizations': () => [{ id: 'rr-school', name: LONG_SCHOOL_NAME }],
     'auth.getInvitation': () => ({
       name: LONG_PERSON_NAME,
-      email: LONG_EMAIL,
+      email: scenario.invitationEmail,
       role: 'teacher',
       organizationName: LONG_SCHOOL_NAME,
       hasExistingAccount: scenario.invitationHasAccount,

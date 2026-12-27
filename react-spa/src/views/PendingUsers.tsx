@@ -126,7 +126,7 @@ export function PendingUsers() {
                           only breaks when it is longer than the column allows. */}
                       <EmailAddress
                         address={user.email}
-                        className="block md:max-xl:min-w-40 xl:w-max xl:max-w-64"
+                        className="block md:max-xl:min-w-40 xl:w-max xl:max-w-62"
                       />
                     </td>
                     <td

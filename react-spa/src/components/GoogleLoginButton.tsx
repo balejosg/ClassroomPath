@@ -369,7 +369,7 @@ export default function GoogleLoginButton({
             type="button"
             onClick={handleRetry}
             disabled={disabled}
-            className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 touch:min-h-11"
           >
             {t('google.retry')}
           </button>

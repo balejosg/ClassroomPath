@@ -14,6 +14,7 @@ import { translateClassroomPathText } from '../../react-spa/src/i18n/classroompa
 import { translateProductText } from '../../upstream/openpath/react-spa/src/public/i18n';
 import {
   LONG_CLASSROOM_NAME,
+  LONG_HOSTNAME,
   PENDING_DOMAIN,
   RULES_GROUP_NAME,
   RULE_ROOTS,
@@ -205,6 +206,17 @@ for (const { screen, language } of WALKS) {
         submit: scope.locator('form button[type="submit"]'),
       });
 
+      /** The header offers it from tablets up. */
+      const requestActivation = (scope: Locator): Record<string, Locator> => {
+        const name = own('public.nav.requestActivation');
+        if (width < 768) return {};
+        return {
+          [name]: scope.locator('header').first().getByRole('link', { name, exact: true }),
+        };
+      };
+      // The test servers configure no Google client, so the sign-in screens offer a retry.
+      const googleRetry = button(page, own('google.retry'));
+
       const openPublicPage = async (path: string): Promise<undefined> => {
         await open(path, page.getByRole('heading', { level: 1 }));
         await revealSections(page);
@@ -217,22 +229,27 @@ for (const { screen, language } of WALKS) {
         () => openPublicPage('/'),
         (scope) => ({
           ...submitOf(scope),
+          ...requestActivation(scope),
           [own('public.nav.calculatePrice')]: scope
             .locator('header')
             .first()
             .getByRole('link', { name: own('public.nav.calculatePrice'), exact: true }),
         })
       );
-      await check('pricing', () => openPublicPage('/pricing'), submitOf);
+      await check(
+        'pricing',
+        () => openPublicPage('/pricing'),
+        (scope) => ({ ...submitOf(scope), ...requestActivation(scope) })
+      );
       await check(
         'login',
-        () => open('/login', page.getByTestId('login-email')),
-        (scope) => testIds(scope, 'login-submit')
+        () => open('/login', page.getByTestId('login-email'), googleRetry),
+        (scope) => ({ ...testIds(scope, 'login-submit'), retry: googleRetry })
       );
       await check(
         'register',
-        () => open('/register', page.getByTestId('register-email')),
-        (scope) => testIds(scope, 'register-submit')
+        () => open('/register', page.getByTestId('register-email'), googleRetry),
+        (scope) => ({ ...testIds(scope, 'register-submit'), retry: googleRetry })
       );
       await check(
         'reset-password',
@@ -249,6 +266,18 @@ for (const { screen, language } of WALKS) {
           ),
         (scope) => testIds(scope, 'accept-invitation-submit')
       );
+      if (width === 360) {
+        scenario.invitationEmail = MEMBER_EMAIL;
+        await check('invitation-everyday-address', async () => {
+          await open('/accept-invitation?token=rr-token', page.getByText(MEMBER_EMAIL));
+          await expectReadableAddresses(page.locator('body'), `${size} [invitation]`, {
+            everyday: MEMBER_EMAIL,
+            long: [],
+          });
+          return undefined;
+        });
+        scenario.invitationEmail = LONG_EMAIL;
+      }
       await check(
         'invitation-without-token',
         () => open('/accept-invitation', heading(own('auth.invitation.invalidTitle'))),
@@ -389,6 +418,18 @@ for (const { screen, language } of WALKS) {
       const openUsers = () =>
         open('/users', page.getByText(LONG_EMAIL), page.getByText(INVITED_EMAIL));
       await check('members', openUsers, (scope) => buttons(scope, own('orgUsers.inviteUser')));
+      const decisions = (scope: Locator): Record<string, Locator> =>
+        buttons(scope, own('app.common.approve'), own('app.common.reject'));
+      await check(
+        'members-requests',
+        async () => {
+          await openUsers();
+          await press(page.getByRole('tab', { name: own('orgUsers.tabs.requests') }));
+          await loaded(page.getByText(PENDING_USER_EMAIL));
+          return undefined;
+        },
+        decisions
+      );
       const userDialog = async (action: string, title: string): Promise<Locator> => {
         await openUsers();
         await press(button(page, action).first());
@@ -432,14 +473,7 @@ for (const { screen, language } of WALKS) {
         await loaded(shown.getByText(PENDING_USER_EMAIL));
         return shown;
       };
-      await check('pending-users', pendingPanel, (scope) =>
-        Object.fromEntries(
-          [own('app.common.approve'), own('app.common.reject')].map((name) => [
-            name,
-            button(scope, name),
-          ])
-        )
-      );
+      await check('pending-users', pendingPanel, decisions);
 
       // The rest of the dialogs have the same layout with a mouse.
       if (touch) {
@@ -584,8 +618,10 @@ for (const { screen, language } of WALKS) {
 }
 
 // The users are tables from tablets up; a wide monitor shows each address and its actions whole.
+const LARGE_TABLET = { width: 1366, height: 1024, touch: true };
 const TABLE_SCREENS = [
   ...SCREENS.filter((screen) => screen.width >= 768),
+  LARGE_TABLET,
   { width: 1536, height: 864, touch: false },
 ];
 
@@ -608,36 +644,145 @@ for (const { width, height, touch } of TABLE_SCREENS) {
         page.setDefaultNavigationTimeout(20_000);
         await signIn(page);
 
-        await check('members', async () => {
-          await page.goto('/users');
-          const table = page.getByTestId('users-table');
-          await loaded(table.getByText(LONG_EMAIL));
-          await expectReadableAddresses(table, `${size} [members]`, {
-            everyday: MEMBER_EMAIL,
-            long: [LONG_EMAIL, INVITED_EMAIL],
-            wide: width >= 1536,
-          });
-          if (!touch) {
-            await expectCompactActions(table, `${size} [members]`, width >= 1536 ? 1 : 2);
-          }
-          return undefined;
-        });
-        await check('pending-users', async () => {
-          await page.goto('/');
-          await loaded(page.getByTestId('admin-pending-users-banner'));
-          const review = translateClassroomPathText(language, 'admin.review');
-          await press(page.getByRole('button', { name: review, exact: true }));
-          const panel = page.getByRole('dialog');
-          await loaded(panel.getByText(PENDING_USER_EMAIL));
-          await expectReadableAddresses(panel, `${size} [pending-users]`, {
+        const own = (key: Parameters<typeof translateClassroomPathText>[1]): string =>
+          translateClassroomPathText(language, key);
+        const buttons = (scope: Locator, ...keys: Parameters<typeof own>[0][]) =>
+          Object.fromEntries(
+            keys.map((key) => [
+              own(key),
+              scope.getByRole('button', { name: own(key), exact: true }),
+            ])
+          );
+        const expectReadablePendingUsers = async (scope: Locator, name: string) => {
+          await loaded(scope.getByText(PENDING_USER_EMAIL));
+          await expectReadableAddresses(scope, `${size} [${name}]`, {
             everyday: EVERYDAY_PENDING_EMAIL,
             long: [PENDING_USER_EMAIL],
           });
-          return panel;
-        });
+        };
+        const decisions = (scope: Locator) =>
+          buttons(scope, 'app.common.approve', 'app.common.reject');
+
+        await check(
+          'members',
+          async () => {
+            await page.goto('/users');
+            const table = page.getByTestId('users-table');
+            await loaded(table.getByText(LONG_EMAIL));
+            await expectReadableAddresses(table, `${size} [members]`, {
+              everyday: MEMBER_EMAIL,
+              long: [LONG_EMAIL, INVITED_EMAIL],
+              wide: width >= 1536,
+            });
+            if (!touch) {
+              await expectCompactActions(table, `${size} [members]`, width >= 1536 ? 1 : 2);
+            }
+            return undefined;
+          },
+          (scope) =>
+            buttons(
+              scope,
+              'orgUsers.table.makeAdmin',
+              'orgUsers.table.resetAccess',
+              'orgUsers.revokeAccess',
+              'orgUsers.table.resend',
+              'orgUsers.revokeInvitation'
+            )
+        );
+        await check(
+          'members-requests',
+          async () => {
+            await page.goto('/users');
+            await press(page.getByRole('tab', { name: own('orgUsers.tabs.requests') }));
+            await expectReadablePendingUsers(page.getByRole('main'), 'members-requests');
+            return undefined;
+          },
+          decisions
+        );
+        await check(
+          'pending-users',
+          async () => {
+            await page.goto('/');
+            await loaded(page.getByTestId('admin-pending-users-banner'));
+            const review = own('admin.review');
+            await press(page.getByRole('button', { name: review, exact: true }));
+            const panel = page.getByRole('dialog');
+            await expectReadablePendingUsers(panel, 'pending-users');
+            return panel;
+          },
+          decisions
+        );
       });
     });
   }
+}
+
+const longMachineExemption = {
+  id: 'rr-long-exemption',
+  machineId: 'rr-1-m3',
+  machineHostname: LONG_HOSTNAME,
+  classroomId: 'rr-1',
+  scheduleId: null,
+  groupId: 'rg-long',
+  source: 'operational',
+  reason: 'Practical exam for the vocational training students',
+  createdBy: 'admin',
+  createdAt: TEACHER_NOW.toISOString(),
+  expiresAt: TEACHER_NOW.toISOString(),
+};
+
+for (const language of ['en', 'es'] as const) {
+  const { width, height, touch } = LARGE_TABLET;
+  const size = `${String(width)}x${String(height)} touch in ${language}`;
+
+  test.describe(`Responsive wrapper classroom panes ${size}`, () => {
+    test.use({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
+
+    test(`shows a long machine name and its exemption at ${size} @responsive`, async ({ page }) => {
+      await mockWrapperData(page, {
+        'classrooms.listExemptions': () => ({ exemptions: [longMachineExemption] }),
+      });
+      const { check } = await startWalk(page, {
+        label: size,
+        shotPrefix: `panes-${String(width)}-${language}`,
+        width,
+        touch,
+        language,
+      });
+      page.setDefaultNavigationTimeout(20_000);
+      await signIn(page);
+
+      await check('classroom-exempt-long-name', async () => {
+        await page.goto('/classrooms');
+        const listed = page.getByRole('button', { name: LONG_CLASSROOM_NAME, exact: true });
+        await press(listed);
+        await press(page.locator('#classroom-detail-tab-machines'));
+        const panel = page.locator('#classroom-detail-panel-machines');
+        const name = panel.getByText(LONG_HOSTNAME, { exact: true });
+        const label = panel.getByText(longMachineExemption.reason);
+        await loaded(label);
+        await expect(listed, 'the classroom list stays beside the detail').toBeVisible();
+
+        for (const [what, text] of [
+          ['machine name', name],
+          ['exemption label', label],
+        ] as const) {
+          const { cutBy, ellipsis } = await text.evaluate((element) => ({
+            cutBy: element.scrollWidth - element.clientWidth,
+            ellipsis: getComputedStyle(element).textOverflow === 'ellipsis',
+          }));
+          expect.soft(cutBy, `${size} ${what} is cut, px`).toBeLessThanOrEqual(0);
+          expect.soft(ellipsis, `${size} ${what} ends in an ellipsis`).toBe(false);
+        }
+        const shown = await drawnLines(name);
+        expect
+          .soft(shown.length, `${size} lines of the machine name:\n  ${shown.join('\n  ')}`)
+          .toBeLessThanOrEqual(2);
+        await name.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+        return undefined;
+      });
+    });
+  });
 }
 
 test.describe('Responsive wrapper layout smoke', () => {
