@@ -91,7 +91,8 @@ await describe('compose-gateway', { concurrency: false }, async () => {
       },
     });
     assert.equal(healthResponse.status, 200);
-    assert.equal(healthResponse.headers.get('x-request-id'), 'compose-gateway-test');
+    assert.ok(healthResponse.headers.get('x-request-id'));
+    assert.notEqual(healthResponse.headers.get('x-request-id'), 'compose-gateway-test');
 
     const trpcResponse = await fetch(`${baseUrl}/cp/trpc/probe`, {
       method: 'POST',

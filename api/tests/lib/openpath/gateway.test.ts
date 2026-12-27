@@ -63,6 +63,23 @@ describe('OpenPathGateway', () => {
     assert.deepStrictEqual(result, { status: 'ok' });
   });
 
+  it('carries the current request id on health and system info calls', async () => {
+    const seenIds: Array<string | undefined> = [];
+    const gateway = createOpenPathGateway({
+      fetchImpl: async (_input, init) => {
+        seenIds.push((init?.headers as Record<string, string>)['X-Request-ID']);
+        return trpcResponse({ status: 'ok' });
+      },
+    });
+    const req = { headers: {}, requestId: 'own-id' };
+
+    await gateway.healthLive(req);
+    await gateway.healthReady(req);
+    await getOpenPathGatewaySystemInfo(gateway, req);
+
+    assert.deepStrictEqual(seenIds, ['own-id', 'own-id', 'own-id']);
+  });
+
   it('uses bearer auth and forwarded IP headers for API token requests', async () => {
     let seenHeaders: Record<string, string> = {};
     let seenBody = '';

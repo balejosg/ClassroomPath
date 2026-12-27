@@ -140,10 +140,12 @@ await describe('gateway server hardening', { concurrency: false }, async () => {
       'same-origin-allow-popups'
     );
     assert.strictEqual(response.headers.get('cross-origin-resource-policy'), 'cross-origin');
-    assert.strictEqual(response.headers.get('x-request-id'), REQUEST_ID);
+    const requestId = response.headers.get('x-request-id') ?? '';
+    assert.match(requestId, /^[A-Za-z0-9_-]{21}$/);
     assert.strictEqual(response.headers.get('x-powered-by'), null);
     assert.match(output, /HTTP request completed/i);
-    assert.match(output, new RegExp(REQUEST_ID));
+    assert.match(output, new RegExp(requestId));
+    assert.doesNotMatch(output, new RegExp(REQUEST_ID));
   });
 
   test('rejects oversized JSON bodies before reaching onboarding handlers', async () => {

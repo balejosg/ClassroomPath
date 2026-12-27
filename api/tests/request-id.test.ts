@@ -1,73 +1,46 @@
 import assert from 'node:assert';
 import { describe, test } from 'node:test';
 
-import {
-  REQUEST_ID_HEADER,
-  assignRequestId,
-  getRequestId,
-  getRequestIdFromHeaders,
-} from '../src/lib/request-id.js';
+import { REQUEST_ID_HEADER, assignRequestId, getRequestId } from '../src/lib/request-id.js';
 
 await describe('request-id helpers', async () => {
-  await test('reuses a valid incoming request id header', () => {
-    const requestId = getRequestIdFromHeaders({
-      'x-request-id': 'req-incoming-123',
-    });
+  await test('the middleware replaces any inbound request id with its own', () => {
+    for (const inbound of ['req-incoming-123', 'free text from the caller', undefined]) {
+      const headers: Record<string, string | undefined> = { 'x-request-id': inbound };
+      const responseHeaders = new Map<string, string>();
+      const req = { headers } as { headers: typeof headers; requestId?: string };
+      let nextCalls = 0;
 
-    assert.strictEqual(requestId, 'req-incoming-123');
+      assignRequestId(
+        req as never,
+        {
+          setHeader: (name: string, value: string) => {
+            responseHeaders.set(name, value);
+          },
+        } as never,
+        () => {
+          nextCalls += 1;
+        }
+      );
+
+      assert.match(req.requestId ?? '', /^[A-Za-z0-9_-]{21}$/);
+      assert.strictEqual(headers['x-request-id'], req.requestId);
+      assert.strictEqual(responseHeaders.get(REQUEST_ID_HEADER), req.requestId);
+      assert.strictEqual(nextCalls, 1);
+    }
   });
 
-  await test('generates a request id when the incoming header is missing or invalid', () => {
-    const generated = getRequestIdFromHeaders({});
-    const invalidGenerated = getRequestIdFromHeaders({
-      'x-request-id': 'invalid id with spaces',
-    });
-
-    assert.match(generated, /^[A-Za-z0-9_-]{10,}$/);
-    assert.match(invalidGenerated, /^[A-Za-z0-9_-]{10,}$/);
-    assert.notStrictEqual(generated, invalidGenerated);
-  });
-
-  await test('assignRequestId stores the id on the request and response', () => {
-    const headers: Record<string, string> = {
-      'x-request-id': 'req-middleware-123',
-    };
-    const responseHeaders = new Map<string, string>();
-    let nextCalls = 0;
-
-    assignRequestId(
-      {
-        headers,
-      } as never,
-      {
-        setHeader: (name: string, value: string) => {
-          responseHeaders.set(name, value);
-        },
-      } as never,
-      () => {
-        nextCalls += 1;
-      }
-    );
-
-    assert.strictEqual(headers['x-request-id'], 'req-middleware-123');
-    assert.strictEqual(responseHeaders.get(REQUEST_ID_HEADER), 'req-middleware-123');
-    assert.strictEqual(nextCalls, 1);
-  });
-
-  await test('getRequest prefers req.requestId and falls back to headers', () => {
+  await test('getRequestId without the middleware never takes the id from a header', () => {
     assert.strictEqual(
-      getRequestId({
-        requestId: 'req-from-request',
-        headers: {},
-      } as never),
+      getRequestId({ requestId: 'req-from-request', headers: {} } as never),
       'req-from-request'
     );
 
-    assert.strictEqual(
-      getRequestId({
-        headers: { 'x-request-id': 'req-from-header' },
-      } as never),
-      'req-from-header'
-    );
+    const req = { headers: { 'x-request-id': 'req-from-header' } } as never;
+    const requestId = getRequestId(req);
+
+    assert.notStrictEqual(requestId, 'req-from-header');
+    assert.match(requestId, /^[A-Za-z0-9_-]{21}$/);
+    assert.strictEqual(getRequestId(req), requestId);
   });
 });

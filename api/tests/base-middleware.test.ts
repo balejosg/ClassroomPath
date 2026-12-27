@@ -60,7 +60,8 @@ await describe('base-middleware', { concurrency: false }, async () => {
 
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('x-powered-by'), null);
-    assert.equal(response.headers.get('x-request-id'), 'base-middleware-test');
+    assert.ok(response.headers.get('x-request-id'));
+    assert.notEqual(response.headers.get('x-request-id'), 'base-middleware-test');
     assert.equal(response.headers.get('access-control-allow-origin'), 'http://127.0.0.1:4173');
     assert.equal(response.headers.get('access-control-allow-credentials'), 'true');
     assert.equal(response.headers.get('x-content-type-options'), 'nosniff');

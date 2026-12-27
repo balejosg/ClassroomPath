@@ -150,9 +150,9 @@ export type OpenPathWindowsOfflineInstallerInput = {
 export type OpenPathClassroomEnrollmentPinState = z.infer<typeof ENROLLMENT_PIN_STATE_SCHEMA>;
 
 export interface OpenPathGateway {
-  healthLive(): Promise<unknown>;
-  healthReady(): Promise<unknown>;
-  getSystemInfo(): Promise<OpenPathGatewaySystemInfo>;
+  healthLive(req?: OpenPathForwardRequest): Promise<unknown>;
+  healthReady(req?: OpenPathForwardRequest): Promise<unknown>;
+  getSystemInfo(req?: OpenPathForwardRequest): Promise<OpenPathGatewaySystemInfo>;
   listApiTokens(params: AuthenticatedOpenPathGatewayParams): Promise<OpenPathApiTokenListItem[]>;
   createApiToken(
     params: AuthenticatedOpenPathGatewayParams & { input: OpenPathApiTokenCreateInput }
@@ -333,12 +333,13 @@ export function createOpenPathGateway(options: OpenPathGatewayOptions = {}): Ope
     resolvePublicOrigin(configuredPublicOrigin ?? resolveGatewayConfig().publicOrigin);
 
   return {
-    healthLive: () =>
+    healthLive: (req) =>
       callOpenPathTrpc(
         buildCallOptions(
           {
             procedure: 'healthcheck.live',
             method: 'GET',
+            req,
             defaultErrorCode: 'INTERNAL_SERVER_ERROR',
             upstreamFailureMessage: 'Healthcheck service unavailable',
             unavailableMessage: 'Healthcheck service unavailable',
@@ -347,12 +348,13 @@ export function createOpenPathGateway(options: OpenPathGatewayOptions = {}): Ope
         )
       ),
 
-    healthReady: () =>
+    healthReady: (req) =>
       callOpenPathTrpc(
         buildCallOptions(
           {
             procedure: 'healthcheck.ready',
             method: 'GET',
+            req,
             defaultErrorCode: 'INTERNAL_SERVER_ERROR',
             upstreamFailureMessage: 'Healthcheck service unavailable',
             unavailableMessage: 'Healthcheck service unavailable',
@@ -484,12 +486,13 @@ export function createOpenPathGateway(options: OpenPathGatewayOptions = {}): Ope
       }
     },
 
-    getSystemInfo: async () => {
+    getSystemInfo: async (req) => {
       const payload = await callOpenPathTrpc(
         buildCallOptions(
           {
             procedure: 'healthcheck.systemInfo',
             method: 'GET',
+            req,
             defaultErrorCode: 'INTERNAL_SERVER_ERROR',
             upstreamFailureMessage: 'Healthcheck service unavailable',
             unavailableMessage: 'Healthcheck service unavailable',
@@ -586,12 +589,13 @@ export const openPathGateway = createOpenPathGateway();
 
 export async function forwardOpenPathHealthcheck(
   procedure: 'healthcheck.live' | 'healthcheck.ready',
-  gateway: OpenPathGateway = openPathGateway
+  gateway: OpenPathGateway = openPathGateway,
+  req?: OpenPathForwardRequest
 ): Promise<unknown> {
   try {
     return procedure === 'healthcheck.live'
-      ? await gateway.healthLive()
-      : await gateway.healthReady();
+      ? await gateway.healthLive(req)
+      : await gateway.healthReady(req);
   } catch {
     throw new TRPCError({
       code: 'INTERNAL_SERVER_ERROR',
@@ -601,10 +605,11 @@ export async function forwardOpenPathHealthcheck(
 }
 
 export async function getOpenPathGatewaySystemInfo(
-  gateway: OpenPathGateway = openPathGateway
+  gateway: OpenPathGateway = openPathGateway,
+  req?: OpenPathForwardRequest
 ): Promise<OpenPathGatewaySystemInfoStatus> {
   try {
-    const systemInfo = await gateway.getSystemInfo();
+    const systemInfo = await gateway.getSystemInfo(req);
 
     return {
       ...systemInfo,

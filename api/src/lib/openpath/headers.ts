@@ -1,5 +1,8 @@
+import { REQUEST_ID_HEADER } from '../request-id.js';
+
 export interface OpenPathForwardRequest {
   headers: Record<string, unknown>;
+  requestId?: string;
 }
 
 function headerToString(value: string | string[] | undefined): string | undefined {
@@ -24,6 +27,7 @@ export function buildOpenPathHeaders(params: {
     'Content-Type': 'application/json',
     ...(params.req ? getForwardHeaders(params.req) : {}),
     ...(params.extra ?? {}),
+    ...(params.req?.requestId ? { [REQUEST_ID_HEADER]: params.req.requestId } : {}),
   };
 
   if (params.includeAuth && params.token) {

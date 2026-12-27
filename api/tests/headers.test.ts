@@ -27,4 +27,18 @@ describe('openpath headers', () => {
       }
     );
   });
+
+  it('sends the id of the current request, never one taken from a header', () => {
+    assert.equal(
+      buildOpenPathHeaders({
+        req: { headers: { 'x-request-id': 'caller-text' }, requestId: 'own-id' },
+      })['X-Request-ID'],
+      'own-id'
+    );
+
+    assert.equal(
+      buildOpenPathHeaders({ req: { headers: { 'x-request-id': 'caller-text' } } })['X-Request-ID'],
+      undefined
+    );
+  });
 });
