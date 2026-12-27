@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { buildRefreshOpenPathIntegrityScript } from '../scripts/lib/windows-integrity-refresh.mjs';
 
 const projectRoot = resolve(fileURLToPath(new URL('..', import.meta.url)));
-// The real OpenPath lock code, so the test exercises the agent's own mutex rules.
+// The real OpenPath lock code, so the test exercises the agent's own lock rules.
 const endpointLocksPath = join(
   projectRoot,
   'upstream/openpath/windows/lib/internal/EndpointLocks.ps1'
@@ -39,9 +39,10 @@ type Scenario = {
 
 /**
  * A second process holds the agent update lock, as an update cycle's native-host stage
- * does, while the refresh script runs. The stand-in agent module uses the real
- * EndpointLocks.ps1, and its integrity writers take the lock with a zero timeout and
- * report false when it is busy, like the agent's Common.Integrity.ps1.
+ * does, while the refresh script runs. Both sides use the real EndpointLocks.ps1, so the
+ * test does not depend on what backs the lock. The stand-in agent module's integrity
+ * writers take the lock with a zero timeout and report false when it is busy, like the
+ * agent's Common.Integrity.ps1.
  */
 async function runWithBusyLock({ holdMilliseconds, buildScript }: Scenario) {
   const dir = mkdtempSync(join(tmpdir(), 'cp-integrity-refresh-'));
@@ -49,11 +50,15 @@ async function runWithBusyLock({ holdMilliseconds, buildScript }: Scenario) {
   const eventsPath = join(dir, 'events.txt');
   const heldPath = join(dir, 'held.txt');
   const modulePath = join(dir, 'Common.psm1');
-  writeFileSync(
-    modulePath,
-    `
+  // A lock of its own, in the test's folder instead of the machine-wide one.
+  const lockSetup = `
 . '${endpointLocksPath}'
 $script:OpenPathAgentUpdateLockName = '${lockName}'
+$script:OpenPathEndpointLockDirectory = '${join(dir, 'locks')}'
+`;
+  writeFileSync(
+    modulePath,
+    `${lockSetup}
 function Enter-OpenPathAgentUpdateLock {
   param([int]$TimeoutMilliseconds = 0, [int]$RetryDelayMilliseconds = 250)
   Enter-OpenPathEndpointLock -Lock AgentUpdate -TimeoutMilliseconds $TimeoutMilliseconds -RetryDelayMilliseconds $RetryDelayMilliseconds
@@ -75,13 +80,13 @@ Export-ModuleMember -Function Enter-OpenPathAgentUpdateLock, Exit-OpenPathAgentU
     '-NoProfile',
     '-NonInteractive',
     '-Command',
-    `
-$mutex = [System.Threading.Mutex]::new($false, '${lockName}')
-[void]$mutex.WaitOne()
+    `${lockSetup}
+$lock = Enter-OpenPathEndpointLock -Lock AgentUpdate
+if (-not $lock.Acquired) { throw "The lock holder could not take the lock: $($lock.BusyReason) $($lock.Error)" }
 Set-Content -Path '${heldPath}' -Value 'held'
 Start-Sleep -Milliseconds ${holdMilliseconds}
 Add-Content -Path '${eventsPath}' -Value 'update-cycle-released'
-$mutex.ReleaseMutex()
+Exit-OpenPathEndpointLock -Handle $lock
 `,
   ]);
   const holderExited = new Promise((resolveExit) => holder.on('exit', resolveExit));
