@@ -91,18 +91,22 @@ function drawnLines(element: Locator): Promise<string[]> {
   });
 }
 
-/** An everyday address is cut only after the `@`, and a long one takes few lines. */
+/**
+ * An everyday address is cut only after the `@`, or not at all where the screen is wide enough,
+ * and a long one takes few lines.
+ */
 async function expectReadableAddresses(
   scope: Locator,
   where: string,
-  { everyday, long }: { everyday: string; long: string[] }
+  { everyday, long, wide = false }: { everyday: string; long: string[]; wide?: boolean }
 ): Promise<void> {
   const lines = await drawnLines(scope.getByText(everyday, { exact: true }));
   const [local = '', domain = ''] = everyday.split('@');
+  const allowed = wide ? [[everyday]] : [[everyday], [`${local}@`, domain]];
   expect
     .soft(
-      [[everyday], [`${local}@`, domain]].map((allowed) => allowed.join('|')),
-      `${where} ${everyday} is cut inside a word`
+      allowed.map((shown) => shown.join('|')),
+      `${where} ${everyday} is cut where it should not`
     )
     .toContain(lines.join('|'));
   for (const address of long) {
@@ -579,7 +583,7 @@ for (const { screen, language } of WALKS) {
   });
 }
 
-// The users are tables from tablets up; a wide monitor has room for one line of actions.
+// The users are tables from tablets up; a wide monitor shows each address and its actions whole.
 const TABLE_SCREENS = [
   ...SCREENS.filter((screen) => screen.width >= 768),
   { width: 1536, height: 864, touch: false },
@@ -611,6 +615,7 @@ for (const { width, height, touch } of TABLE_SCREENS) {
           await expectReadableAddresses(table, `${size} [members]`, {
             everyday: MEMBER_EMAIL,
             long: [LONG_EMAIL, INVITED_EMAIL],
+            wide: width >= 1536,
           });
           if (!touch) {
             await expectCompactActions(table, `${size} [members]`, width >= 1536 ? 1 : 2);

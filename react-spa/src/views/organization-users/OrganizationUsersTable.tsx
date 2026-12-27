@@ -141,7 +141,7 @@ export function OrganizationUsersTable({
                           from 2xl a whole everyday address. */}
                       <EmailAddress
                         address={row.email}
-                        className="min-w-0 md:max-2xl:min-w-40 2xl:min-w-60 2xl:max-w-96"
+                        className="min-w-0 md:max-2xl:min-w-40 2xl:w-max 2xl:max-w-62"
                       />
                     </div>
                   </td>
