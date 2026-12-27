@@ -202,6 +202,8 @@ export async function mockWrapperData(
     invitationEmail: LONG_EMAIL,
   };
 
+  // Without a Google client, whatever the shell that runs the tests has set.
+  await page.route('**/api/config', (route) => route.fulfill({ json: {} }));
   await mockResponsiveData(page, {
     'onboarding.status': () => scenario.status,
     'onboarding.listOrganizations': () => [{ id: 'rr-school', name: LONG_SCHOOL_NAME }],

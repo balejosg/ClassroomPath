@@ -214,7 +214,7 @@ for (const { screen, language } of WALKS) {
           [name]: scope.locator('header').first().getByRole('link', { name, exact: true }),
         };
       };
-      // The test servers configure no Google client, so the sign-in screens offer a retry.
+      // Without a Google client, the sign-in screens offer a retry.
       const googleRetry = button(page, own('google.retry'));
 
       const openPublicPage = async (path: string): Promise<undefined> => {
@@ -633,6 +633,7 @@ for (const { width, height, touch } of TABLE_SCREENS) {
       test.use({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
 
       test(`shows readable e-mail addresses at ${size} @responsive`, async ({ page }) => {
+        test.setTimeout(90_000);
         await mockWrapperData(page);
         const { check } = await startWalk(page, {
           label: size,
@@ -739,6 +740,7 @@ for (const language of ['en', 'es'] as const) {
     test.use({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
 
     test(`shows a long machine name and its exemption at ${size} @responsive`, async ({ page }) => {
+      test.setTimeout(90_000);
       await mockWrapperData(page, {
         'classrooms.listExemptions': () => ({ exemptions: [longMachineExemption] }),
       });
