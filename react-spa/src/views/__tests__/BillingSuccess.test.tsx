@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { setClassroomPathTestLocale } from '../../test/locale';
@@ -34,6 +35,28 @@ vi.mock('../../lib/auth-storage', () => ({
 }));
 
 import { BillingSuccess } from '../BillingSuccess';
+
+/** Keeps the payment unconfirmed until the returned function is called. */
+function holdConfirmation(): () => void {
+  let confirm = (): void => undefined;
+  mockRefetch.mockReturnValue(
+    new Promise((resolve) => {
+      confirm = () => {
+        resolve({ data: { hasMembership: true, billing: { hasActiveEntitlement: true } } });
+      };
+    })
+  );
+  return confirm;
+}
+
+/** As the development build mounts it, with every effect run twice. */
+const screenInLocale = (locale: 'en' | 'es', onComplete: () => void) => (
+  <StrictMode>
+    <ClassroomPathI18nProvider locale={locale}>
+      <BillingSuccess onComplete={onComplete} onLogout={vi.fn()} />
+    </ClassroomPathI18nProvider>
+  </StrictMode>
+);
 
 describe('BillingSuccess', () => {
   beforeEach(() => {
@@ -94,6 +117,66 @@ describe('BillingSuccess', () => {
     });
     expect(mockMutateAsync).toHaveBeenCalledTimes(1);
     expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('calls only the latest onComplete when it changes during the confirmation', async () => {
+    const confirm = holdConfirmation();
+    const first = vi.fn();
+    const latest = vi.fn();
+    const view = render(screenInLocale('es', first));
+    await waitFor(() => {
+      expect(mockRefetch).toHaveBeenCalled();
+    });
+
+    view.rerender(screenInLocale('es', latest));
+    await act(async () => {
+      confirm();
+    });
+
+    await waitFor(() => {
+      expect(latest).toHaveBeenCalledTimes(1);
+    });
+    expect(first).not.toHaveBeenCalled();
+    expect(mockMutateAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps one confirmation running when the language changes', async () => {
+    const confirm = holdConfirmation();
+    const first = vi.fn();
+    const latest = vi.fn();
+    const view = render(screenInLocale('es', first));
+    await waitFor(() => {
+      expect(mockRefetch).toHaveBeenCalled();
+    });
+
+    view.rerender(screenInLocale('en', latest));
+    expect(screen.getByText('Waiting for payment confirmation...')).toBeInTheDocument();
+    await act(async () => {
+      confirm();
+    });
+
+    await waitFor(() => {
+      expect(latest).toHaveBeenCalledTimes(1);
+    });
+    expect(first).not.toHaveBeenCalled();
+    expect(mockMutateAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not complete once the screen is gone', async () => {
+    const confirm = holdConfirmation();
+    const onComplete = vi.fn();
+    const view = render(screenInLocale('es', onComplete));
+    await waitFor(() => {
+      expect(mockRefetch).toHaveBeenCalled();
+    });
+
+    view.unmount();
+    await act(async () => {
+      confirm();
+    });
+
+    expect(mockMeQuery).not.toHaveBeenCalled();
+    expect(onComplete).not.toHaveBeenCalled();
   });
 
   it('shows a retry message when billing confirmation does not arrive in time', async () => {

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Button } from '../openpath/public-ui';
 import { supportsOnlineCheckout } from '@classroompath/contracts/onboarding-policy';
 import { cpTrpc } from '../lib/cp-trpc';
@@ -15,40 +15,51 @@ type BillingSuccessProps = {
   onLogout: () => void;
 };
 
+type Step = 'initial' | 'waiting' | 'manual';
+
+/** Why the confirmation stopped: the server's words, or else a catalogue text. */
+type Failure = { detail?: string; key: 'missing' | 'refreshFailed' };
+
 export function BillingSuccess({ onComplete, onLogout }: BillingSuccessProps) {
   const t = useClassroomPathT();
   // The functions keep their identity between renders; the objects holding them do not.
   const { mutateAsync: refreshSession } = useRefreshSession();
   const { refetch: refetchStatus } = useOnboardingStatus({ enabled: false, retry: 0 });
-  const [error, setError] = useState('');
-  const [message, setMessage] = useState(t('billing.success.initial'));
-  const [isManualReview, setIsManualReview] = useState(false);
+  const [step, setStep] = useState<Step>('initial');
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const latestOnComplete = useRef(onComplete);
+  const isStarted = useRef(false);
+  const isMounted = useRef(false);
 
   useEffect(() => {
-    let cancelled = false;
+    latestOnComplete.current = onComplete;
+  }, [onComplete]);
 
-    void (async () => {
+  // One confirmation per mount, which outlives the second run of effects in development.
+  useEffect(() => {
+    isMounted.current = true;
+
+    const confirm = async () => {
       try {
         await refreshSession({});
-        setMessage(t('billing.success.waiting'));
+        setStep('waiting');
 
         for (let attempt = 0; attempt < 10; attempt += 1) {
           const result = await refetchStatus();
           const status = result.data;
 
-          if (cancelled) return;
+          if (!isMounted.current) return;
 
           if (status?.policy && !supportsOnlineCheckout(status.policy)) {
-            setIsManualReview(true);
-            setMessage(t('billing.success.manual'));
+            setStep('manual');
             return;
           }
 
           if (status?.hasMembership && status.billing?.hasActiveEntitlement) {
             const me = await cpTrpc.auth.me.query();
-            if (cancelled) return;
+            if (!isMounted.current) return;
             persistSession({ user: me.user });
-            onComplete();
+            latestOnComplete.current();
             return;
           }
 
@@ -57,32 +68,38 @@ export function BillingSuccess({ onComplete, onLogout }: BillingSuccessProps) {
           }
         }
 
-        if (!cancelled) {
-          setError(t('billing.success.missing'));
-        }
+        setFailure({ key: 'missing' });
       } catch (cause) {
-        if (!cancelled) {
-          setError(cause instanceof Error ? cause.message : t('billing.success.refreshFailed'));
-        }
+        setFailure({
+          key: 'refreshFailed',
+          detail: cause instanceof Error ? cause.message : undefined,
+        });
       }
-    })();
+    };
+
+    if (!isStarted.current) {
+      isStarted.current = true;
+      void confirm();
+    }
 
     return () => {
-      cancelled = true;
+      isMounted.current = false;
     };
-  }, [onComplete, refreshSession, refetchStatus, t]);
+  }, [refreshSession, refetchStatus]);
+
+  const error = failure ? (failure.detail ?? t(`billing.success.${failure.key}`)) : '';
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
       <div className="w-full max-w-lg rounded-xl border border-slate-200 bg-white p-8 shadow-sm">
         <h1 className="text-2xl font-semibold text-slate-900">{t('billing.success.title')}</h1>
-        <p className="mt-3 text-sm text-slate-600">{error || message}</p>
+        <p className="mt-3 text-sm text-slate-600">{error || t(`billing.success.${step}`)}</p>
         <div className="mt-6 flex gap-3">
           {error ? (
             <Button type="button" onClick={() => window.location.reload()}>
               {t('app.common.retry')}
             </Button>
-          ) : isManualReview ? (
+          ) : step === 'manual' ? (
             <Button type="button" onClick={onComplete}>
               {t('billing.cancel.back')}
             </Button>
