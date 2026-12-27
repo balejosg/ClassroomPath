@@ -11,7 +11,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { translateClassroomPathText } from '../../react-spa/src/i18n/classroompath-i18n-catalog';
-import { translateProductText } from '../../upstream/openpath/react-spa/src/i18n/product-i18n';
+import { translateProductText } from '../../upstream/openpath/react-spa/src/public/i18n';
 import {
   LONG_CLASSROOM_NAME,
   PENDING_DOMAIN,

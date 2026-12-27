@@ -55,10 +55,13 @@ Note: the Vite alias for `@openpath/shared` bypasses the bridge layer -- imports
 
 ## Test-Only Imports
 
-The browser tests may import the responsive test fixtures of the submodule
-(`upstream/openpath/react-spa/e2e/fixtures/responsive-checks.ts`,
-`responsive-walk.ts` and `responsive-data.ts`), so both apps are measured with the
-same checks. Application code never imports from that folder.
+The browser tests import two responsive test fixtures of the submodule
+(`upstream/openpath/react-spa/e2e/fixtures/responsive-data.ts` and
+`responsive-walk.ts`, which measures each screen with `responsive-checks.ts`), so
+both apps are measured with the same checks. For the labels they look for they
+import `translateProductText` from the public i18n entrypoint
+(`upstream/openpath/react-spa/src/public/i18n.ts`). Application code never imports
+from the fixtures folder.
 
 ## Decision Rule: Wrapper Work vs. Upstream Proposal
 
