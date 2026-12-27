@@ -113,8 +113,8 @@ async function expectReadableAddresses(
   }
 }
 
-/** No row of the users table stacks its actions more than two high. */
-async function expectCompactActions(table: Locator, where: string): Promise<void> {
+/** No row of the users table stacks its actions higher than the screen calls for. */
+async function expectCompactActions(table: Locator, where: string, lines: number): Promise<void> {
   const linesPerRow = await table
     .locator('tbody tr')
     .evaluateAll((rows) =>
@@ -129,7 +129,7 @@ async function expectCompactActions(table: Locator, where: string): Promise<void
     );
   expect
     .soft(Math.max(...linesPerRow), `${where} lines of actions per row: ${linesPerRow.join(', ')}`)
-    .toBeLessThanOrEqual(2);
+    .toBeLessThanOrEqual(lines);
 }
 
 /** Opened without pointer checks: a covered control must not hide the screen behind it. */
@@ -579,8 +579,13 @@ for (const { screen, language } of WALKS) {
   });
 }
 
-// The users are tables from tablets up.
-for (const { width, height, touch } of SCREENS.filter((screen) => screen.width >= 768)) {
+// The users are tables from tablets up; a wide monitor has room for one line of actions.
+const TABLE_SCREENS = [
+  ...SCREENS.filter((screen) => screen.width >= 768),
+  { width: 1536, height: 864, touch: false },
+];
+
+for (const { width, height, touch } of TABLE_SCREENS) {
   for (const language of ['en', 'es'] as const) {
     const size = `${String(width)}x${String(height)} ${touch ? 'touch' : 'mouse'} in ${language}`;
 
@@ -607,7 +612,9 @@ for (const { width, height, touch } of SCREENS.filter((screen) => screen.width >
             everyday: MEMBER_EMAIL,
             long: [LONG_EMAIL, INVITED_EMAIL],
           });
-          if (!touch) await expectCompactActions(table, `${size} [members]`);
+          if (!touch) {
+            await expectCompactActions(table, `${size} [members]`, width >= 1536 ? 1 : 2);
+          }
           return undefined;
         });
         await check('pending-users', async () => {

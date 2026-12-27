@@ -137,11 +137,11 @@ export function OrganizationUsersTable({
                   >
                     <div className="flex items-center gap-2">
                       <Mail size={14} className="shrink-0 text-slate-400 md:max-xl:hidden" />
-                      {/* Below 2xl the column holds at least an everyday domain on a line; from
-                          2xl an address only breaks when it is longer than the column allows. */}
+                      {/* Below 2xl the column holds at least an everyday domain on a line, and
+                          from 2xl a whole everyday address. */}
                       <EmailAddress
                         address={row.email}
-                        className="min-w-0 md:max-2xl:min-w-40 2xl:w-max 2xl:max-w-96"
+                        className="min-w-0 md:max-2xl:min-w-40 2xl:min-w-60 2xl:max-w-96"
                       />
                     </div>
                   </td>
@@ -168,8 +168,9 @@ export function OrganizationUsersTable({
                     </span>
                   </td>
                   <td role="cell" className="md:px-3 md:py-4 xl:px-4 2xl:px-6">
-                    {/* At xl the actions take two lines at most: the role change has its own. */}
-                    <div className="flex flex-wrap justify-end gap-2 xl:max-2xl:grid xl:max-2xl:grid-cols-[auto_auto] xl:max-2xl:[&>button]:whitespace-nowrap 2xl:min-w-36">
+                    {/* At xl the actions take two lines at most, the role change on its own; from 2xl
+                        they share one line. */}
+                    <div className="flex flex-wrap justify-end gap-2 xl:max-2xl:grid xl:max-2xl:grid-cols-[auto_auto] xl:max-2xl:[&>button]:whitespace-nowrap 2xl:flex-nowrap">
                       {row.kind === 'member' ? (
                         <>
                           {onRequestRoleChange && row.status === 'active' && row.role !== 'user' ? (
