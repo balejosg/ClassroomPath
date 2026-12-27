@@ -10,6 +10,7 @@ import { resolve } from 'node:path';
 import { isDirectExecution, writeOutputs } from './lib/github-actions.mjs';
 import {
   flattenVerifyDomainPolicies,
+  resolveRegressionPlan,
   resolveWindowsRunnerDiagnosticRequirement,
   summarizeVerificationDomains,
 } from './lib/verification-catalog.mjs';
@@ -27,11 +28,28 @@ function parseChangedFiles(argv = process.argv.slice(2)) {
     .filter(Boolean);
 }
 
+// The suites each regression lane executes. The release lane also runs the ops ones, so
+// those select the ops lane only when the release lane is not running anyway.
+const OPS_SUITES = new Set(
+  ['ci', 'workflow-config'].flatMap((plan) => resolveRegressionPlan(plan))
+);
+const RELEASE_SUITES = new Set(
+  resolveRegressionPlan('release-automation').filter((suite) => !OPS_SUITES.has(suite))
+);
+
 function summarizeValidationScopes(changedFiles) {
   const domains = flattenVerifyDomainPolicies();
   const matchedDomains = changedFiles.flatMap((filePath) =>
     domains.filter((domain) => domain.pattern.test(filePath))
   );
+
+  const releaseAutomation =
+    changedFiles.some((filePath) => RELEASE_SUITES.has(filePath)) ||
+    matchedDomains.some(
+      (domain) =>
+        domain.capabilities.verificationScope === 'release-automation' ||
+        domain.capabilities.verificationScope === 'full'
+    );
 
   return {
     productValidation:
@@ -40,16 +58,14 @@ function summarizeValidationScopes(changedFiles) {
         (domain) =>
           !domain.capabilities.verificationScope || domain.capabilities.verificationScope === 'full'
       ),
-    opsRegression: matchedDomains.some(
-      (domain) =>
-        domain.capabilities.verificationScope === 'ops-regression' ||
-        domain.capabilities.verificationScope === 'full'
-    ),
-    releaseAutomation: matchedDomains.some(
-      (domain) =>
-        domain.capabilities.verificationScope === 'release-automation' ||
-        domain.capabilities.verificationScope === 'full'
-    ),
+    opsRegression:
+      (!releaseAutomation && changedFiles.some((filePath) => OPS_SUITES.has(filePath))) ||
+      matchedDomains.some(
+        (domain) =>
+          domain.capabilities.verificationScope === 'ops-regression' ||
+          domain.capabilities.verificationScope === 'full'
+      ),
+    releaseAutomation,
   };
 }
 
@@ -59,7 +75,8 @@ export function detectCiRelevantChanges(changedFiles) {
   const windowsRunnerDiagnostic = resolveWindowsRunnerDiagnosticRequirement(changedFiles);
 
   return {
-    ci_relevant: summary.ciRelevant ? 'true' : 'false',
+    ci_relevant:
+      summary.ciRelevant || scopes.opsRegression || scopes.releaseAutomation ? 'true' : 'false',
     product_validation: scopes.productValidation ? 'true' : 'false',
     ops_regression: scopes.opsRegression ? 'true' : 'false',
     release_automation: scopes.releaseAutomation ? 'true' : 'false',

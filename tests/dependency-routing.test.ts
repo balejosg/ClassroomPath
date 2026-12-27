@@ -93,6 +93,21 @@ describe('dependency-aware CI routing', () => {
     });
   });
 
+  test('editing a regression suite runs a lane that executes it', () => {
+    const opsSuites = ['ci', 'workflow-config'].flatMap((plan) => resolveRegressionPlan(plan));
+    for (const suite of resolveRegressionPlan('release-automation')) {
+      const scopes = scopesFor([suite]);
+      assert.equal(scopes.ci_relevant, 'true', suite);
+      // The release lane executes every suite; the ops lane only its own.
+      assert.ok(
+        scopes.release_automation === 'true' ||
+          (opsSuites.includes(suite) && scopes.ops_regression === 'true'),
+        suite
+      );
+    }
+    assert.equal(scopesFor(['tests/windows-integrity-refresh.test.ts']).ops_regression, 'true');
+  });
+
   test('root dependency routing is represented by one canonical domain', () => {
     assert.deepEqual(summarizeVerificationDomains(['package-lock.json']).matchedDomains, [
       'root-dependency-contract',
