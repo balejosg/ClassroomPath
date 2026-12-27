@@ -1,6 +1,8 @@
+import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const requestsMocks = vi.hoisted(() => ({
   list: vi.fn(),
@@ -58,6 +60,22 @@ const localStorageMock: Storage = {
   },
 };
 
+/** Stands for any query that lists requests: the list, the bell and the menu count. */
+const REQUESTS_QUERY_KEY = ['domain-requests', 'requests', 'pending'];
+
+let queryClient: QueryClient;
+
+const withQueryClient = ({ children }: { children: React.ReactNode }) => (
+  <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+);
+
+const approve = () => fireEvent.click(screen.getByRole('button', { name: 'Approve domain' }));
+
+const reject = () => {
+  fireEvent.click(screen.getByRole('button', { name: 'Reject request' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm rejection' }));
+};
+
 function renderApprovalPage(path = '/domain-requests/approve/req_123') {
   render(
     <MemoryRouter initialEntries={[path]}>
@@ -65,7 +83,8 @@ function renderApprovalPage(path = '/domain-requests/approve/req_123') {
         <Route path="/domain-requests/approve/:requestId" element={<DomainRequestApprovalPage />} />
         <Route path="/domain-requests" element={<div>Requests</div>} />
       </Routes>
-    </MemoryRouter>
+    </MemoryRouter>,
+    { wrapper: withQueryClient }
   );
 }
 
@@ -76,6 +95,8 @@ describe('DomainRequestApprovalPage', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    queryClient = new QueryClient();
+    queryClient.setQueryData(REQUESTS_QUERY_KEY, []);
     Object.defineProperty(window, 'localStorage', {
       value: localStorageMock,
       configurable: true,
@@ -201,6 +222,31 @@ describe('DomainRequestApprovalPage', () => {
     expect(
       screen.getByText('The unblock request for science.example has been rejected.')
     ).toBeInTheDocument();
+  });
+
+  it.each([
+    ['approving', approve, 'Domain approved'],
+    ['rejecting', reject, 'Request rejected'],
+  ])('refreshes the request queries after %s', async (_, review, outcome) => {
+    renderApprovalPage();
+
+    review();
+
+    expect(await screen.findByText(outcome)).toBeInTheDocument();
+    expect(queryClient.getQueryState(REQUESTS_QUERY_KEY)?.isInvalidated).toBe(true);
+  });
+
+  it.each([
+    ['approval', approve, requestsMocks.approve, 'Could not approve the request. Try again.'],
+    ['rejection', reject, requestsMocks.reject, 'Could not reject the request. Try again.'],
+  ])('refreshes nothing after a failed %s', async (_, review, mutation, alert) => {
+    mutation.mockRejectedValueOnce(new Error('network error'));
+    renderApprovalPage();
+
+    review();
+
+    expect(await screen.findByText(alert)).toBeInTheDocument();
+    expect(queryClient.getQueryState(REQUESTS_QUERY_KEY)?.isInvalidated).toBe(false);
   });
 
   it('shows inline error alerts when approve or reject fails', async () => {
@@ -496,7 +542,8 @@ describe('DomainRequestApprovalPage', () => {
             element={<DomainRequestApprovalPage />}
           />
         </Routes>
-      </MemoryRouter>
+      </MemoryRouter>,
+      { wrapper: withQueryClient }
     );
 
     fireEvent.click(screen.getByRole('checkbox', { name: /Remove the blocking rule/ }));

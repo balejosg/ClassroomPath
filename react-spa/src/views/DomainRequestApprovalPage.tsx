@@ -1,7 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
 
+import { DOMAIN_REQUESTS_QUERY_KEY } from '../lib/domain-requests-query-key';
 import { cpTrpcReact } from '../lib/dual-trpc-provider';
 import { formatMachineName } from '../lib/machine-name';
 import { useClassroomPathT } from '../i18n/classroompath-i18n';
@@ -75,6 +77,9 @@ function DomainRequestApproval({ requestId }: { requestId: string }) {
   const groupsQuery = cpTrpcReact.requests.listGroups.useQuery();
   const approveMutation = cpTrpcReact.requests.approve.useMutation();
   const rejectMutation = cpTrpcReact.requests.reject.useMutation();
+  const queryClient = useQueryClient();
+  const refreshRequests = () =>
+    void queryClient.invalidateQueries({ queryKey: DOMAIN_REQUESTS_QUERY_KEY });
 
   const request = useMemo(
     () => requestsQuery.data?.find((candidate) => candidate.id === requestId),
@@ -114,6 +119,7 @@ function DomainRequestApproval({ requestId }: { requestId: string }) {
     setActionError(null);
     try {
       await approveMutation.mutateAsync({ id: request.id, duration, scope, unblock });
+      refreshRequests();
       setSelectedDuration(duration);
       setApproved({ domain: request.domain });
     } catch {
@@ -130,6 +136,7 @@ function DomainRequestApproval({ requestId }: { requestId: string }) {
       await rejectMutation.mutateAsync(
         trimmedReason.length > 0 ? { id: request.id, reason: trimmedReason } : { id: request.id }
       );
+      refreshRequests();
       setRejected({ domain: request.domain });
     } catch {
       setActionError(t('domainApproval.reject.failed'));
