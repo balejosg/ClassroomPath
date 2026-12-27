@@ -27,6 +27,9 @@ export const INVITED_EMAIL =
   'alejandro.maximiliano.fernandez.de.cordoba@vocational-training.example.org';
 export const PENDING_USER_EMAIL =
   'guillermina.esperanza.rodriguez.santamaria@adult-education.example.org';
+/** Addresses of everyday length, one in each table of users. */
+export const MEMBER_EMAIL = 'carlos.martin@school.example.org';
+export const EVERYDAY_PENDING_EMAIL = 'luis.gil@school.example.org';
 export const PENDING_REQUEST_ID = 'rr-request-1';
 export const TEMPLATE_NAME = 'Science and Mathematics Learning Resources for Secondary Education';
 export const PIN = '48213977';
@@ -94,7 +97,7 @@ const members = [
   { name: 'Ana Ruiz', email: 'ana.ruiz@school.example.org', roles: ['teacher'], isActive: true },
   {
     name: 'Carlos Martin',
-    email: 'carlos.martin@school.example.org',
+    email: MEMBER_EMAIL,
     roles: ['teacher'],
     isActive: false,
   },
@@ -124,7 +127,7 @@ const pendingUsers = [
   {
     userId: 'rr-pending-user-0002',
     name: 'Luis Gil',
-    email: 'luis.gil@school.example.org',
+    email: EVERYDAY_PENDING_EMAIL,
     createdAt: inDays(-3),
   },
 ];

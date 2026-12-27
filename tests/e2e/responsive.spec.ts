@@ -24,10 +24,12 @@ import {
 import { startWalk } from '../../upstream/openpath/react-spa/e2e/fixtures/responsive-walk';
 import { ADMIN_ACCOUNT } from './fixtures/accounts';
 import {
+  EVERYDAY_PENDING_EMAIL,
   INVITED_EMAIL,
   LONG_EMAIL,
   LONG_PERSON_NAME,
   LONG_SCHOOL_NAME,
+  MEMBER_EMAIL,
   mockWrapperData,
   PENDING_REQUEST_ID,
   PENDING_USER_EMAIL,
@@ -65,6 +67,69 @@ async function revealSections(page: Page): Promise<void> {
   }
   await expect(page.locator('section.opacity-0')).toHaveCount(0);
   await page.evaluate(() => window.scrollTo(0, 0));
+}
+
+/** The text of an element as it is drawn, one string per line. */
+function drawnLines(element: Locator): Promise<string[]> {
+  return element.evaluate((root) => {
+    const lines: string[] = [];
+    let lineTop = -Infinity;
+    const range = document.createRange();
+    const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+      const text = node.textContent ?? '';
+      for (let index = 0; index < text.length; index += 1) {
+        range.setStart(node, index);
+        range.setEnd(node, index + 1);
+        const { top, height } = range.getBoundingClientRect();
+        if (top > lineTop + height / 2) lines.push('');
+        lineTop = top;
+        lines[lines.length - 1] += text.charAt(index);
+      }
+    }
+    return lines;
+  });
+}
+
+/** An everyday address is cut only after the `@`, and a long one takes few lines. */
+async function expectReadableAddresses(
+  scope: Locator,
+  where: string,
+  { everyday, long }: { everyday: string; long: string[] }
+): Promise<void> {
+  const lines = await drawnLines(scope.getByText(everyday, { exact: true }));
+  const [local = '', domain = ''] = everyday.split('@');
+  expect
+    .soft(
+      [[everyday], [`${local}@`, domain]].map((allowed) => allowed.join('|')),
+      `${where} ${everyday} is cut inside a word`
+    )
+    .toContain(lines.join('|'));
+  for (const address of long) {
+    const shown = await drawnLines(scope.getByText(address, { exact: true }));
+    expect
+      .soft(shown.length, `${where} lines of ${address}:\n  ${shown.join('\n  ')}`)
+      .toBeLessThanOrEqual(4);
+  }
+}
+
+/** No row of the users table stacks its actions more than two high. */
+async function expectCompactActions(table: Locator, where: string): Promise<void> {
+  const linesPerRow = await table
+    .locator('tbody tr')
+    .evaluateAll((rows) =>
+      rows.map(
+        (row) =>
+          new Set(
+            [...row.querySelectorAll('button')].map((button) =>
+              Math.round(button.getBoundingClientRect().top)
+            )
+          ).size
+      )
+    );
+  expect
+    .soft(Math.max(...linesPerRow), `${where} lines of actions per row: ${linesPerRow.join(', ')}`)
+    .toBeLessThanOrEqual(2);
 }
 
 /** Opened without pointer checks: a covered control must not hide the screen behind it. */
@@ -512,6 +577,55 @@ for (const { screen, language } of WALKS) {
       );
     });
   });
+}
+
+// The users are tables from tablets up.
+for (const { width, height, touch } of SCREENS.filter((screen) => screen.width >= 768)) {
+  for (const language of ['en', 'es'] as const) {
+    const size = `${String(width)}x${String(height)} ${touch ? 'touch' : 'mouse'} in ${language}`;
+
+    test.describe(`Responsive wrapper tables ${size}`, () => {
+      test.use({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
+
+      test(`shows readable e-mail addresses at ${size} @responsive`, async ({ page }) => {
+        await mockWrapperData(page);
+        const { check } = await startWalk(page, {
+          label: size,
+          shotPrefix: `tables-${String(width)}-${language}`,
+          width,
+          touch,
+          language,
+        });
+        page.setDefaultNavigationTimeout(20_000);
+        await signIn(page);
+
+        await check('members', async () => {
+          await page.goto('/users');
+          const table = page.getByTestId('users-table');
+          await loaded(table.getByText(LONG_EMAIL));
+          await expectReadableAddresses(table, `${size} [members]`, {
+            everyday: MEMBER_EMAIL,
+            long: [LONG_EMAIL, INVITED_EMAIL],
+          });
+          if (!touch) await expectCompactActions(table, `${size} [members]`);
+          return undefined;
+        });
+        await check('pending-users', async () => {
+          await page.goto('/');
+          await loaded(page.getByTestId('admin-pending-users-banner'));
+          const review = translateClassroomPathText(language, 'admin.review');
+          await press(page.getByRole('button', { name: review, exact: true }));
+          const panel = page.getByRole('dialog');
+          await loaded(panel.getByText(PENDING_USER_EMAIL));
+          await expectReadableAddresses(panel, `${size} [pending-users]`, {
+            everyday: EVERYDAY_PENDING_EMAIL,
+            long: [PENDING_USER_EMAIL],
+          });
+          return panel;
+        });
+      });
+    });
+  }
 }
 
 test.describe('Responsive wrapper layout smoke', () => {

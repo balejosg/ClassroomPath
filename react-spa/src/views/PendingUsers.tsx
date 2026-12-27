@@ -7,6 +7,7 @@ import {
 } from './pending-users-state';
 import { DangerConfirmDialog } from '../openpath/public-ui';
 import type { ClassroomPathT } from '../i18n/classroompath-i18n';
+import { EmailAddress } from './EmailAddress';
 
 const RoleSelector: React.FC<{
   value: RoleOption;
@@ -79,19 +80,19 @@ export function PendingUsers() {
                   role="row"
                   className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500 font-bold tracking-wider"
                 >
-                  <th role="columnheader" className="px-3 py-4 xl:px-6">
+                  <th role="columnheader" className="px-2 py-4 xl:px-6">
                     {t('pendingUsers.user')}
                   </th>
-                  <th role="columnheader" className="px-3 py-4 xl:px-6">
+                  <th role="columnheader" className="px-2 py-4 xl:px-6">
                     {t('app.common.email')}
                   </th>
-                  <th role="columnheader" className="px-3 py-4 xl:px-6">
+                  <th role="columnheader" className="px-2 py-4 xl:px-6">
                     {t('pendingUsers.requested')}
                   </th>
-                  <th role="columnheader" className="px-3 py-4 xl:px-6">
+                  <th role="columnheader" className="px-2 py-4 xl:px-6">
                     {t('pendingUsers.roleToAssign')}
                   </th>
-                  <th role="columnheader" className="px-3 py-4 text-right xl:px-6">
+                  <th role="columnheader" className="px-2 py-4 text-right xl:px-6">
                     {t('pendingUsers.actions')}
                   </th>
                 </tr>
@@ -102,10 +103,10 @@ export function PendingUsers() {
                     <td
                       role="cell"
                       data-label={t('pendingUsers.user')}
-                      className="md:px-3 md:py-4 xl:px-6"
+                      className="md:px-2 md:py-4 xl:px-6"
                     >
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 shrink-0 rounded-full bg-amber-100 flex items-center justify-center text-amber-600">
+                        <div className="w-10 h-10 shrink-0 rounded-full bg-amber-100 flex items-center justify-center text-amber-600 md:max-xl:hidden">
                           <Clock size={20} />
                         </div>
                         <div className="min-w-0 [overflow-wrap:anywhere] md:min-w-24">
@@ -119,22 +120,26 @@ export function PendingUsers() {
                     <td
                       role="cell"
                       data-label={t('app.common.email')}
-                      className="text-sm text-slate-600 [overflow-wrap:anywhere] md:px-3 md:py-4 xl:px-6"
+                      className="text-sm text-slate-600 [overflow-wrap:anywhere] md:px-2 md:py-4 xl:px-6"
                     >
-                      {/* From xl an address only breaks when it is longer than the column allows. */}
-                      <span className="block xl:w-max xl:max-w-64 2xl:max-w-96">{user.email}</span>
+                      {/* A tablet column holds an everyday domain on a line; from xl an address
+                          only breaks when it is longer than the column allows. */}
+                      <EmailAddress
+                        address={user.email}
+                        className="block md:max-xl:min-w-40 xl:w-max xl:max-w-64 2xl:max-w-96"
+                      />
                     </td>
                     <td
                       role="cell"
                       data-label={t('pendingUsers.requested')}
-                      className="text-sm text-slate-500 md:px-3 md:py-4 xl:px-6"
+                      className="text-sm text-slate-500 md:px-2 md:py-4 xl:px-6"
                     >
                       {formatPendingUserDate(user.createdAt, t, state.locale)}
                     </td>
                     <td
                       role="cell"
                       data-label={t('pendingUsers.roleToAssign')}
-                      className="md:px-3 md:py-4 xl:px-6"
+                      className="md:px-2 md:py-4 xl:px-6"
                     >
                       <RoleSelector
                         value={state.selectedRoles[user.userId] || 'teacher'}
@@ -144,7 +149,7 @@ export function PendingUsers() {
                         t={t}
                       />
                     </td>
-                    <td role="cell" className="text-right md:px-3 md:py-4 xl:px-6">
+                    <td role="cell" className="text-right md:px-2 md:py-4 xl:px-6">
                       <div className="flex flex-wrap items-center justify-end gap-2">
                         <button
                           onClick={() => void state.handleApprove(user.userId)}

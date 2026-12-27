@@ -10,6 +10,7 @@ import {
   getStatusClasses,
 } from '../organization-users-helpers';
 import { translateClassroomPathText, type ClassroomPathT } from '../../i18n/classroompath-i18n';
+import { EmailAddress } from '../EmailAddress';
 
 const defaultT: ClassroomPathT = (key, values) => translateClassroomPathText('en', key, values);
 
@@ -115,7 +116,7 @@ export function OrganizationUsersTable({
                     className="md:px-3 md:py-4 xl:px-4 2xl:px-6"
                   >
                     <div className="flex items-center gap-3">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-slate-100 text-sm font-semibold text-slate-700">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-slate-100 text-sm font-semibold text-slate-700 md:max-2xl:hidden">
                         {getRowInitials(row.name)}
                       </div>
                       <div className="min-w-0 [overflow-wrap:anywhere] md:min-w-24">
@@ -135,11 +136,13 @@ export function OrganizationUsersTable({
                     className="text-sm text-slate-600 md:px-3 md:py-4 xl:px-4 2xl:px-6"
                   >
                     <div className="flex items-center gap-2">
-                      <Mail size={14} className="shrink-0 text-slate-400" />
-                      {/* From xl an address only breaks when it is longer than the column allows. */}
-                      <span className="min-w-0 [overflow-wrap:anywhere] xl:w-max xl:max-w-64 2xl:max-w-96">
-                        {row.email}
-                      </span>
+                      <Mail size={14} className="shrink-0 text-slate-400 md:max-xl:hidden" />
+                      {/* Below 2xl the column holds at least an everyday domain on a line; from
+                          2xl an address only breaks when it is longer than the column allows. */}
+                      <EmailAddress
+                        address={row.email}
+                        className="min-w-0 md:max-2xl:min-w-40 2xl:w-max 2xl:max-w-96"
+                      />
                     </div>
                   </td>
                   <td
@@ -165,7 +168,8 @@ export function OrganizationUsersTable({
                     </span>
                   </td>
                   <td role="cell" className="md:px-3 md:py-4 xl:px-4 2xl:px-6">
-                    <div className="flex flex-wrap justify-end gap-2 xl:min-w-36">
+                    {/* At xl the actions take two lines at most: the role change has its own. */}
+                    <div className="flex flex-wrap justify-end gap-2 xl:max-2xl:grid xl:max-2xl:grid-cols-[auto_auto] xl:max-2xl:[&>button]:whitespace-nowrap 2xl:min-w-36">
                       {row.kind === 'member' ? (
                         <>
                           {onRequestRoleChange && row.status === 'active' && row.role !== 'user' ? (
@@ -173,7 +177,7 @@ export function OrganizationUsersTable({
                               type="button"
                               variant="outline"
                               size="sm"
-                              className="gap-2"
+                              className="gap-2 xl:max-2xl:col-span-2 xl:max-2xl:justify-self-end"
                               disabled={row.id === currentUserId}
                               title={
                                 row.id === currentUserId
