@@ -1,3 +1,4 @@
+import { annotateRequestLog } from '../openpath/request-log.js';
 import { TRPCError } from '@trpc/server';
 import { and, eq, inArray } from 'drizzle-orm';
 
@@ -6,6 +7,7 @@ import * as schema from '../db/schema.js';
 import { openpathDb, openpathSchema } from '../db/openpath.js';
 import { filterClassroomIdsByExclusiveAccess } from '../db/openpath-repos/classroom-exclusive-access.repo.js';
 import { getRolesByUserId } from '../db/openpath-repos/roles.repo.js';
+import { refusal } from './trpc-errors.js';
 
 export function isOrgAdmin(ctx: { userRole?: string }): boolean {
   return ctx.userRole === 'admin';
@@ -13,7 +15,7 @@ export function isOrgAdmin(ctx: { userRole?: string }): boolean {
 
 export function requireTeacherOrAdmin(ctx: { userRole?: string }): void {
   if (ctx.userRole !== 'admin' && ctx.userRole !== 'teacher') {
-    throw new TRPCError({ code: 'FORBIDDEN', message: 'Teacher access required' });
+    throw refusal('FORBIDDEN', 'Teacher access required', 'role_not_allowed');
   }
 }
 
@@ -51,12 +53,7 @@ export async function getOrgGroupLinkOrThrow(
     .limit(1);
 
   const row = orgGroup[0];
-  if (!row) {
-    throw new TRPCError({
-      code: 'NOT_FOUND',
-      message: 'Group not found or access denied',
-    });
-  }
+  if (!row) throw refusal('NOT_FOUND', 'Group not found or access denied', 'group_not_found');
 
   return row;
 }
@@ -65,8 +62,9 @@ export async function assertOrgGroupAccess(organizationId: string, groupId: stri
   await getOrgGroupLinkOrThrow(organizationId, groupId);
 }
 
-function classroomAccessDenied(): TRPCError {
-  return new TRPCError({ code: 'NOT_FOUND', message: 'Classroom not found or access denied' });
+// The caller cannot tell the two causes apart; the log line can.
+function classroomAccessDenied(reason: 'classroom_not_found' | 'classroom_exclusive'): TRPCError {
+  return refusal('NOT_FOUND', 'Classroom not found or access denied', reason);
 }
 
 /**
@@ -86,7 +84,8 @@ export async function assertClassroomAccess(
     userId: ctx.user.sub,
     admin: isOrgAdmin(ctx),
   });
-  if (visible.length === 0) throw classroomAccessDenied();
+  if (visible.length === 0) throw classroomAccessDenied('classroom_exclusive');
+  annotateRequestLog({ 'openpath.classroom.id': classroomId });
 }
 
 /**
@@ -98,6 +97,7 @@ export async function assertOrgClassroomAccess(
   classroomId: string
 ): Promise<void> {
   await getOrgClassroomLinkOrThrow(organizationId, classroomId);
+  annotateRequestLog({ 'openpath.classroom.id': classroomId });
 }
 
 /**
@@ -114,7 +114,7 @@ export async function assertRuleClassroomsInOrganization(
   }
   for (const classroomId of new Set(rules.map((rule) => rule.boundClassroomId))) {
     if (classroomId !== null) {
-      await assertOrgClassroomAccess(organizationId, classroomId);
+      await getOrgClassroomLinkOrThrow(organizationId, classroomId);
     }
   }
 }
@@ -136,7 +136,7 @@ export async function getOrgClassroomLinkOrThrow(
 
   const row = orgClassroom[0];
 
-  if (!row) throw classroomAccessDenied();
+  if (!row) throw classroomAccessDenied('classroom_not_found');
 
   return row;
 }
@@ -181,10 +181,7 @@ export async function assertCanUseGroup(
   const enabledValue = row[0]?.enabled;
   const enabled = isOpenPathGroupEnabled(enabledValue);
   if (!enabled) {
-    throw new TRPCError({
-      code: 'BAD_REQUEST',
-      message: 'No puedes usar un grupo inactivo',
-    });
+    throw refusal('BAD_REQUEST', 'No puedes usar un grupo inactivo', 'group_inactive');
   }
 }
 
@@ -210,24 +207,28 @@ export async function assertCanAccessGroup(
 
   const orgGroup = await getOrgGroupLinkOrThrow(organizationId, groupId);
 
-  if (isOrgAdmin(ctx)) return;
+  const granted = (): void => annotateRequestLog({ 'openpath.group.id': groupId });
+  if (isOrgAdmin(ctx)) return granted();
 
   if (ctx.userRole !== 'teacher') {
-    throw new TRPCError({
-      code: 'FORBIDDEN',
-      message: opts?.notTeacherMessage ?? 'Teacher access required',
-    });
+    throw refusal(
+      'FORBIDDEN',
+      opts?.notTeacherMessage ?? 'Teacher access required',
+      'role_not_allowed'
+    );
   }
 
-  if (access === 'view' && orgGroup.visibility === 'instance_public') return;
+  if (access === 'view' && orgGroup.visibility === 'instance_public') return granted();
 
   const ok = await teacherCanUseGroup({ userId: ctx.user.sub, groupId });
   if (!ok) {
-    throw new TRPCError({
-      code: 'FORBIDDEN',
-      message: opts?.notAllowedMessage ?? 'You can only use your assigned groups',
-    });
+    throw refusal(
+      'FORBIDDEN',
+      opts?.notAllowedMessage ?? 'You can only use your assigned groups',
+      'group_permission_denied'
+    );
   }
+  granted();
 }
 
 export async function getAccessibleTenantGroupIds(params: {

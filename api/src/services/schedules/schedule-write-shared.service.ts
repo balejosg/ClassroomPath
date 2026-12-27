@@ -12,6 +12,7 @@ import {
 } from '../../db/openpath-repos/schedules.repo.js';
 import { getScheduleTimeZone, normalizeTimeHHMM, parseTimeToMinutes } from './schedule-time.js';
 import { isOrgAdmin } from '../../lib/tenant-access.js';
+import { refusal } from '../../lib/trpc-errors.js';
 
 export type DbSchedule = ScheduleRow;
 
@@ -35,34 +36,36 @@ export const SCHEDULE_TIME_STEP_MINUTES = 5;
 export function assertQuarterHour(t: string, field: string): void {
   const minutes = parseTimeToMinutes(t);
   if (!Number.isFinite(minutes)) {
-    throw new TRPCError({ code: 'BAD_REQUEST', message: `${field} must be a valid time` });
+    throw refusal('BAD_REQUEST', `${field} must be a valid time`, 'invalid_schedule_time');
   }
   const minuteOfHour = minutes % 60;
   if (minuteOfHour % SCHEDULE_TIME_STEP_MINUTES !== 0) {
-    throw new TRPCError({
-      code: 'BAD_REQUEST',
-      message: `${field} must be in ${String(SCHEDULE_TIME_STEP_MINUTES)}-minute increments`,
-    });
+    throw refusal(
+      'BAD_REQUEST',
+      `${field} must be in ${String(SCHEDULE_TIME_STEP_MINUTES)}-minute increments`,
+      'invalid_schedule_time'
+    );
   }
 }
 
 export function parseIsoDate(value: string, field: string): Date {
   const parsed = new Date(value);
   if (!Number.isFinite(parsed.getTime())) {
-    throw new TRPCError({ code: 'BAD_REQUEST', message: `${field} must be a valid date` });
+    throw refusal('BAD_REQUEST', `${field} must be a valid date`, 'invalid_schedule_time');
   }
   return parsed;
 }
 
 export function assertQuarterHourInstant(date: Date, field: string): void {
   if (date.getUTCSeconds() !== 0 || date.getUTCMilliseconds() !== 0) {
-    throw new TRPCError({ code: 'BAD_REQUEST', message: `${field} must not include seconds` });
+    throw refusal('BAD_REQUEST', `${field} must not include seconds`, 'invalid_schedule_time');
   }
   if (date.getUTCMinutes() % SCHEDULE_TIME_STEP_MINUTES !== 0) {
-    throw new TRPCError({
-      code: 'BAD_REQUEST',
-      message: `${field} must be in ${String(SCHEDULE_TIME_STEP_MINUTES)}-minute increments`,
-    });
+    throw refusal(
+      'BAD_REQUEST',
+      `${field} must be in ${String(SCHEDULE_TIME_STEP_MINUTES)}-minute increments`,
+      'invalid_schedule_time'
+    );
   }
 }
 
@@ -122,10 +125,7 @@ export async function assertNoOneOffConflict(params: {
       : await findWeeklyScheduleOverlappingInterval(params));
 
   if (conflictId) {
-    throw new TRPCError({
-      code: 'CONFLICT',
-      message: 'Ese tramo horario ya está reservado',
-    });
+    throw refusal('CONFLICT', 'Ese tramo horario ya está reservado', 'schedule_conflict');
   }
 }
 
@@ -144,10 +144,7 @@ export async function assertNoConflict(params: {
       : await findOneOffScheduleOverlappingWeeklySlot(params));
 
   if (conflictId) {
-    throw new TRPCError({
-      code: 'CONFLICT',
-      message: 'Ese tramo horario ya está reservado',
-    });
+    throw refusal('CONFLICT', 'Ese tramo horario ya está reservado', 'schedule_conflict');
   }
 }
 
@@ -155,7 +152,7 @@ export function assertCanManageSchedule(ctx: ScheduleWriteContext, schedule: DbS
   const admin = isOrgAdmin(ctx);
   const isOwner = schedule.teacherId === ctx.user.sub;
   if (!admin && !isOwner) {
-    throw new TRPCError({ code: 'FORBIDDEN', message: 'You can only manage your own schedules' });
+    throw refusal('FORBIDDEN', 'You can only manage your own schedules', 'schedule_not_owned');
   }
 }
 
@@ -195,14 +192,14 @@ export function mapToOneOffScheduleBase(schedule: DbSchedule) {
 export async function loadScheduleOrThrow(id: string): Promise<DbSchedule> {
   const schedule = await getScheduleById(id);
   if (!schedule) {
-    throw new TRPCError({ code: 'NOT_FOUND', message: 'Schedule not found' });
+    throw refusal('NOT_FOUND', 'Schedule not found', 'schedule_not_found');
   }
   return schedule;
 }
 
 export function getWeeklyScheduleBase(schedule: DbSchedule) {
   if (schedule.recurrence === 'one_off') {
-    throw new TRPCError({ code: 'BAD_REQUEST', message: 'Schedule is not weekly' });
+    throw refusal('BAD_REQUEST', 'Schedule is not weekly', 'schedule_type_mismatch');
   }
 
   if (schedule.dayOfWeek === null || schedule.startTime === null || schedule.endTime === null) {
@@ -218,7 +215,7 @@ export function getWeeklyScheduleBase(schedule: DbSchedule) {
 
 export function getOneOffScheduleBase(schedule: DbSchedule) {
   if (schedule.recurrence !== 'one_off') {
-    throw new TRPCError({ code: 'BAD_REQUEST', message: 'Schedule is not one-off' });
+    throw refusal('BAD_REQUEST', 'Schedule is not one-off', 'schedule_type_mismatch');
   }
 
   if (!schedule.startAt || !schedule.endAt) {

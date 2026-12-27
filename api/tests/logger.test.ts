@@ -1,33 +1,39 @@
+import { once } from 'node:events';
 import { describe, test } from 'node:test';
 import assert from 'node:assert';
+import type { AddressInfo } from 'node:net';
+import express from 'express';
 
-import { logger, redactSensitiveUrlText } from '../src/lib/logger.js';
+import { logger } from '../src/lib/logger.js';
+import { captureLogLines, linesOf, requestLines, type LogLine } from './helpers/log-capture.js';
 
-function captureStdout<T>(run: () => T): { result: T; output: string } {
-  const originalWrite = process.stdout.write.bind(process.stdout);
-  let output = '';
+/** The `text` field as the emitted line carries it. */
+async function emitted(value: string): Promise<string> {
+  const output = await captureLogLines(() => {
+    logger.info('sample', { text: value });
+  });
+  return String((linesOf(output, 'sample')[0] as LogLine).text);
+}
 
-  process.stdout.write = ((chunk, encoding, callback) => {
-    const text =
-      typeof chunk === 'string'
-        ? chunk
-        : chunk.toString(typeof encoding === 'string' ? encoding : 'utf8');
-    output += text;
-
-    if (typeof encoding === 'function') {
-      encoding();
-    } else if (typeof callback === 'function') {
-      callback();
-    }
-
-    return true;
-  }) as typeof process.stdout.write;
+async function lineFor(path: string, headers: Record<string, string> = {}): Promise<LogLine> {
+  const app = express();
+  app.use(logger.requestMiddleware);
+  app.use((_req, res) => {
+    res.send('ok');
+  });
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address() as AddressInfo;
 
   try {
-    const result = run();
-    return { result, output };
+    const lines = await requestLines(async () => {
+      await (await fetch(`http://127.0.0.1:${String(port)}${path}`, { headers })).text();
+    });
+    assert.strictEqual(lines.length, 1);
+    return lines[0] as LogLine;
   } finally {
-    process.stdout.write = originalWrite;
+    server.closeAllConnections();
+    server.close();
   }
 }
 
@@ -53,117 +59,62 @@ await describe('logger', async () => {
     child.info('child info', { extra: true });
   });
 
-  await test('redacts installer refs and other credential-like query values', () => {
-    const value = redactSensitiveUrlText(
-      '/api/windows-offline-installer/download?ref=opaque-ref&keep=visible&token=jwt-value'
-    );
-
+  await test('redacts installer refs and other credential-like query values', async () => {
     assert.equal(
-      value,
-      '/api/windows-offline-installer/download?ref=REDACTED&keep=visible&token=REDACTED'
+      await emitted(
+        '/api/windows-offline-installer/download?ref=opaque-ref&keep=visible&token=jwt-value'
+      ),
+      '/api/windows-offline-installer/download?ref=[REDACTED]&keep=visible&token=[REDACTED]'
     );
-    assert.doesNotMatch(value, /opaque-ref|jwt-value/u);
   });
 
-  await test('redacts the machine token of a whitelist path, however it is written', () => {
+  await test('redacts the machine token of a whitelist path, however it is written', async () => {
     assert.equal(
-      redactSensitiveUrlText('/w/machine-token-value/whitelist.txt?v=1'),
-      '/w/REDACTED/whitelist.txt?v=1'
+      await emitted('/w/machine-token-value/whitelist.txt?v=1'),
+      '/w/[REDACTED]/whitelist.txt?v=1'
     );
     // Express matches routes without regard to case, so /W/ also delivers.
     assert.equal(
-      redactSensitiveUrlText('/W/machine-token-value/whitelist.txt'),
-      '/W/REDACTED/whitelist.txt'
+      await emitted('/W/machine-token-value/whitelist.txt'),
+      '/W/[REDACTED]/whitelist.txt'
     );
     assert.equal(
-      redactSensitiveUrlText('proxy to "http://api:3000/w/machine-token-value" failed'),
-      'proxy to "http://api:3000/w/REDACTED" failed'
+      await emitted('proxy to "http://api:3000/w/machine-token-value" failed'),
+      'proxy to "http://api:3000/w/[REDACTED]" failed'
     );
-    assert.equal(redactSensitiveUrlText('/cp/health'), '/cp/health');
+    assert.equal(await emitted('/cp/health'), '/cp/health');
   });
 
-  await test('redacts the whole input of a tRPC query', () => {
+  await test('redacts the whole input of a tRPC query', async () => {
     const input = encodeURIComponent(JSON.stringify({ 0: { token: 'invite-token-value' } }));
     assert.equal(
-      redactSensitiveUrlText(`/trpc/some.query?batch=1&input=${input}&keep=visible`),
-      '/trpc/some.query?batch=1&input=REDACTED&keep=visible'
+      await emitted(`/trpc/some.query?batch=1&input=${input}&keep=visible`),
+      '/trpc/some.query?batch=1&input=[REDACTED]&keep=visible'
     );
     // A client that does not encode the JSON leaves its quotes in the URL.
     assert.equal(
-      redactSensitiveUrlText('/trpc/some.query?input={"token":"invite-token-value"}'),
-      '/trpc/some.query?input=REDACTED'
+      await emitted('/trpc/some.query?input={"token":"invite-token-value"}'),
+      '/trpc/some.query?input=[REDACTED]'
     );
   });
 
-  await test('redacts an email address carried in a query string', () => {
-    assert.equal(
-      redactSensitiveUrlText('/reset-password?email=teacher%40example.com&token=abc'),
-      '/reset-password?email=REDACTED&token=REDACTED'
-    );
+  await test('redacts an email address carried in a query string', async () => {
+    const value = await emitted('/reset-password?email=teacher%40example.com&token=abc');
+    assert.doesNotMatch(value, /teacher|abc/u);
   });
 
-  await test('requestMiddleware keeps the machine token of a whitelist download out of the log', () => {
-    const { output } = captureStdout(() => {
-      logger.requestMiddleware(
-        {
-          method: 'GET',
-          originalUrl: '/w/machine-token-value/whitelist.txt',
-          url: '/w/machine-token-value/whitelist.txt',
-          ip: '203.0.113.8',
-          headers: {},
-          get: () => 'node-test',
-        } as never,
-        {
-          statusCode: 200,
-          on: (_event: string, listener: () => void) => {
-            listener();
-          },
-        } as never,
-        () => undefined
-      );
-    });
+  await test('requestMiddleware keeps the machine token of a whitelist download out of the log', async () => {
+    const line = await lineFor('/w/machine-token-value/whitelist.txt');
 
-    assert.match(output, /\/w\/REDACTED\/whitelist\.txt/);
-    assert.doesNotMatch(output, /machine-token-value/);
+    assert.equal(line.path, '/w/[REDACTED]/whitelist.txt');
+    assert.doesNotMatch(JSON.stringify(line), /machine-token-value/u);
   });
 
-  await test('requestMiddleware prefers x-forwarded-for over req.ip when logging', () => {
-    const finishListeners: Array<() => void> = [];
-    let nextCalls = 0;
-
-    const { output } = captureStdout(() => {
-      logger.requestMiddleware(
-        {
-          requestId: 'req-logger-123',
-          method: 'GET',
-          originalUrl: '/cp/health',
-          url: '/cp/health',
-          ip: '203.0.113.8',
-          headers: {
-            'x-forwarded-for': '198.51.100.21, 203.0.113.8',
-          },
-          get: () => 'node-test',
-        } as never,
-        {
-          statusCode: 200,
-          on: (event: string, listener: () => void) => {
-            if (event === 'finish') {
-              finishListeners.push(listener);
-            }
-          },
-        } as never,
-        () => {
-          nextCalls += 1;
-        }
-      );
-
-      for (const listener of finishListeners) {
-        listener();
-      }
+  await test('requestMiddleware prefers x-forwarded-for over req.ip when logging', async () => {
+    const line = await lineFor('/cp/anything', {
+      'x-forwarded-for': '198.51.100.21, 203.0.113.8',
     });
 
-    assert.strictEqual(nextCalls, 1);
-    assert.match(output, /198\.51\.100\.21/);
-    assert.doesNotMatch(output, /"ip":"10\.0\.0\.8"/);
+    assert.equal(line.ip, '198.51.100.21');
   });
 });

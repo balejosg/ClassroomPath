@@ -1,3 +1,4 @@
+import { annotateRequestLog } from '../../openpath/request-log.js';
 import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
 import {
@@ -45,6 +46,8 @@ import {
   setExclusiveTeacherForTenant,
 } from '../../services/classrooms/classroom-exclusive-access.service.js';
 import { assertClassroomAccess } from '../../lib/tenant-access.js';
+import type { Reason } from '../../lib/reasons.js';
+import { refusal } from '../../lib/trpc-errors.js';
 import {
   ClassroomAppError,
   approveAppRequestAndNotify,
@@ -135,15 +138,20 @@ const SetExclusiveTeacherSchema = z.object({
   confirmedReservationIds: z.array(z.string().min(1)).max(1000).default([]),
 });
 
+const APP_ERROR_REASONS = {
+  NOT_FOUND: 'app_request_not_found',
+  BAD_REQUEST: 'invalid_app_request',
+  NEVER_APPROVABLE: 'app_never_approvable',
+  CONFLICT: 'app_request_conflict',
+} as const satisfies Record<ClassroomAppError['code'], Reason>;
+
 function throwClassroomAppError(error: unknown): never {
   if (error instanceof TRPCError) {
     throw error;
   }
   if (error instanceof ClassroomAppError) {
-    if (error.code === 'NEVER_APPROVABLE') {
-      throw new TRPCError({ code: 'BAD_REQUEST', message: error.message });
-    }
-    throw new TRPCError({ code: error.code, message: error.message });
+    const code = error.code === 'NEVER_APPROVABLE' ? 'BAD_REQUEST' : error.code;
+    throw refusal(code, error.message, APP_ERROR_REASONS[error.code]);
   }
   throw new TRPCError({
     code: 'INTERNAL_SERVER_ERROR',
@@ -369,9 +377,10 @@ export const classroomsRouter = router({
     .mutation(async ({ ctx, input }) => {
       const classroomId = await getAppRequestClassroomId(input.requestId);
       if (classroomId === null) {
-        throw new TRPCError({ code: 'NOT_FOUND', message: 'Application request not found' });
+        throw refusal('NOT_FOUND', 'Application request not found', 'app_request_not_found');
       }
       await assertClassroomAccess(ctx, classroomId);
+      annotateRequestLog({ 'openpath.request.id': input.requestId });
       try {
         const approved = await approveAppRequestAndNotify(
           input.requestId,
@@ -396,9 +405,10 @@ export const classroomsRouter = router({
     .mutation(async ({ ctx, input }) => {
       const classroomId = await getAppRequestClassroomId(input.requestId);
       if (classroomId === null) {
-        throw new TRPCError({ code: 'NOT_FOUND', message: 'Application request not found' });
+        throw refusal('NOT_FOUND', 'Application request not found', 'app_request_not_found');
       }
       await assertClassroomAccess(ctx, classroomId);
+      annotateRequestLog({ 'openpath.request.id': input.requestId });
       try {
         await rejectAppRequest(input.requestId, resolveApprovedBy(ctx.user), input.note);
         return { ok: true as const };
@@ -412,7 +422,7 @@ export const classroomsRouter = router({
     .mutation(async ({ ctx, input }) => {
       const classroomId = await getApprovedAppClassroomId(input.approvedAppId);
       if (classroomId === null) {
-        throw new TRPCError({ code: 'NOT_FOUND', message: 'Approved application not found' });
+        throw refusal('NOT_FOUND', 'Approved application not found', 'app_request_not_found');
       }
       await assertClassroomAccess(ctx, classroomId);
       try {

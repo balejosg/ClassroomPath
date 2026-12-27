@@ -12,7 +12,7 @@ import {
   isPayloadTooLargeError,
 } from '../gateway-hardening.js';
 import { getClientIp } from '../http-request-meta.js';
-import { logger, redactSensitiveUrlText } from '../logger.js';
+import { logger } from '../logger.js';
 import { getRequestId } from '../request-id.js';
 
 export interface GatewayApplicationRoutesOptions {
@@ -106,7 +106,7 @@ export function registerGatewayApplicationRoutes(
 
     logger.request(requestId).warn('Rejected oversized request body', {
       method: req.method,
-      path: redactSensitiveUrlText(req.originalUrl || req.url),
+      path: req.originalUrl || req.url,
       ip: getClientIp(req),
       limit: options.jsonBodyLimit,
     });

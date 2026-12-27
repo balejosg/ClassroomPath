@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { TRPCError } from '@trpc/server';
 import {
   ApprovalDuration,
   ApprovalScope,
@@ -23,6 +22,7 @@ import {
   revokeTenantRequestAccess,
   setTenantRequestDuration,
 } from '../../services/requests.service.js';
+import { refusal } from '../../lib/trpc-errors.js';
 
 export const requestsRouter = router({
   create: tenantMemberProcedure
@@ -42,10 +42,11 @@ export const requestsRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       if (!input.groupId) {
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message: 'groupId is required for tenant requests',
-        });
+        throw refusal(
+          'BAD_REQUEST',
+          'groupId is required for tenant requests',
+          'missing_request_fields'
+        );
       }
 
       return createTenantRequest({

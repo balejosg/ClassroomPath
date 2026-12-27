@@ -5,6 +5,7 @@ import { callOpenPathTrpc } from './openpath/trpc-client.js';
 import { fetchOpenPathMeProfile } from './openpath/auth-client.js';
 import type { OpenPathForwardRequest } from './openpath/headers.js';
 import { apiCopy } from './api-content.js';
+import { keepReason } from './trpc-errors.js';
 import { logger } from './logger.js';
 import {
   clearSessionCookies,
@@ -81,10 +82,13 @@ export async function logoutOpenPathSession(params: {
       error: error instanceof Error ? error.message : String(error),
     });
 
-    throw new TRPCError({
-      code: 'SERVICE_UNAVAILABLE',
-      message: apiCopy.en.errors.logoutRevocationFailed,
-    });
+    throw keepReason(
+      error,
+      new TRPCError({
+        code: 'SERVICE_UNAVAILABLE',
+        message: apiCopy.en.errors.logoutRevocationFailed,
+      })
+    );
   } finally {
     clearSessionCookies(params.res);
   }

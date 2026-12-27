@@ -1,5 +1,3 @@
-import { TRPCError } from '@trpc/server';
-
 import {
   getMachinesByClassroomId,
   getMachinesByClassroomIds,
@@ -8,6 +6,7 @@ import {
 import { getAccessibleClassroomIds } from '../org-classroom-membership.service.js';
 import type { MachineDecommissionStatus } from '../../openpath/shared.js';
 import { toMachineDecommissionStatus } from './classroom-machine-presenter.js';
+import { refusal } from '../../lib/trpc-errors.js';
 
 type OpenPathMachineRow = MachineRow;
 
@@ -50,10 +49,7 @@ export async function listTenantClassroomMachines(params: {
 
   if (params.classroomId) {
     if (!classroomIds.includes(params.classroomId)) {
-      throw new TRPCError({
-        code: 'NOT_FOUND',
-        message: 'Classroom not found or access denied',
-      });
+      throw refusal('NOT_FOUND', 'Classroom not found or access denied', 'classroom_not_found');
     }
 
     const rows = await getMachinesByClassroomId(params.classroomId);

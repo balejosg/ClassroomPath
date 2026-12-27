@@ -1,3 +1,4 @@
+import { annotateRequestLog } from '../../openpath/request-log.js';
 import express, { type Express } from 'express';
 import fs from 'fs';
 import path from 'path';
@@ -52,7 +53,13 @@ export function registerGatewaySpaRoutes(app: Express, options: GatewaySpaRoutes
     res.sendFile(spaShellPath);
   });
 
-  app.use(express.static(options.reactSpaPath, { index: false }));
+  app.use(
+    express.static(options.reactSpaPath, {
+      index: false,
+      // No route matches a file, so the log line has to be told.
+      setHeaders: () => annotateRequestLog({ 'http.route': 'static' }),
+    })
+  );
 
   app.get(/.*/, (req, res) => {
     if (
@@ -64,6 +71,7 @@ export function registerGatewaySpaRoutes(app: Express, options: GatewaySpaRoutes
       return;
     }
 
+    annotateRequestLog({ 'http.route': 'unmatched' });
     res.status(404).json({ error: 'Not found' });
   });
 }

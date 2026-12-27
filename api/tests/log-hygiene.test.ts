@@ -5,6 +5,7 @@ import { TRPCError } from '@trpc/server';
 import { logger } from '../src/lib/logger.js';
 import { logTrpcError } from '../src/trpc/trpc.js';
 import { deliverEmailVerification } from '../src/trpc/routers/auth-email-delivery.js';
+import { captureLogLines, linesOf } from './helpers/log-capture.js';
 
 type Meta = Record<string, unknown>;
 
@@ -31,9 +32,14 @@ describe('log hygiene', () => {
   it('logs an expected tRPC error as a warning without stack', () => {
     const calls = captureLogs();
 
+    // A session that ran out is routine: the request line is enough.
     logTrpcError({
       path: 'cp.thing',
       error: new TRPCError({ code: 'UNAUTHORIZED', message: 'Not authenticated' }),
+    });
+    logTrpcError({
+      path: 'cp.thing',
+      error: new TRPCError({ code: 'FORBIDDEN', message: 'Admin access required' }),
     });
 
     assert.deepEqual(calls, [
@@ -43,8 +49,8 @@ describe('log hygiene', () => {
         meta: {
           requestId: undefined,
           path: 'cp.thing',
-          code: 'UNAUTHORIZED',
-          error: 'Not authenticated',
+          code: 'FORBIDDEN',
+          error: 'Admin access required',
         },
       },
     ]);
@@ -69,19 +75,19 @@ describe('log hygiene', () => {
     assert.match(String(calls[1]?.meta.stack), /Error: boom/);
   });
 
-  it('redacts machine tokens and email addresses from error text and stack', () => {
-    const calls = captureLogs();
-
-    logTrpcError({
-      error: new Error(
-        'GET http://api:3000/w/machine-token-value/whitelist.txt params: teacher@example.com,x'
-      ),
+  it('redacts machine tokens and email addresses from error text and stack', async () => {
+    const output = await captureLogLines(() => {
+      logTrpcError({
+        error: new Error(
+          'GET http://api:3000/w/machine-token-value/whitelist.txt params: teacher@example.com,x'
+        ),
+      });
     });
 
-    const logged = JSON.stringify(calls);
-    assert.match(String(calls[0]?.meta.error), /\/w\/REDACTED\//);
-    assert.match(String(calls[0]?.meta.stack), /\/w\/REDACTED\//);
-    assert.doesNotMatch(logged, /machine-token-value|teacher@example\.com/);
+    const [line] = linesOf(output, 'tRPC request failed');
+    assert.match(String(line?.error), /\/w\/\[REDACTED\]\//);
+    assert.match(String(line?.stack), /\/w\/\[REDACTED\]\//);
+    assert.doesNotMatch(output, /machine-token-value|teacher@example\.com/);
   });
 
   it('keeps the address out of the log when a verification email fails', async () => {
@@ -91,18 +97,20 @@ describe('log hygiene', () => {
     globalThis.fetch = (async () => {
       throw new Error('cannot reach provider for teacher@example.com');
     }) as typeof fetch;
-    const calls = captureLogs();
+    let result: Awaited<ReturnType<typeof deliverEmailVerification>> | undefined;
 
-    const result = await deliverEmailVerification({
-      email: 'teacher@example.com',
-      name: 'Jane Example',
-      verificationToken: 'abc',
-      verificationExpiresAt: '2030-01-01T00:00:00.000Z',
+    const output = await captureLogLines(async () => {
+      result = await deliverEmailVerification({
+        email: 'teacher@example.com',
+        name: 'Jane Example',
+        verificationToken: 'abc',
+        verificationExpiresAt: '2030-01-01T00:00:00.000Z',
+      });
     });
 
-    assert.equal(result.email, 'teacher@example.com');
-    assert.equal(result.emailSent, false);
-    assert.equal(calls.length, 1);
-    assert.doesNotMatch(JSON.stringify(calls), /teacher@example\.com/);
+    assert.equal(result?.email, 'teacher@example.com');
+    assert.equal(result?.emailSent, false);
+    assert.match(output, /\[REDACTED\]/);
+    assert.doesNotMatch(output, /teacher@example\.com/);
   });
 });

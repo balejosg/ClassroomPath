@@ -57,7 +57,7 @@ describe('clientTelemetryRouter', () => {
       requestId: 'req-client-telemetry',
       userId: null,
       app: 'classroompath-spa',
-      message: 'Failed to login',
+      clientMessage: 'Failed to login',
       route: '/login',
       action: 'login',
       userRole: 'anonymous',
@@ -112,7 +112,7 @@ describe('clientTelemetryRouter', () => {
       requestId: 'req-client-telemetry',
       userId: 'teacher-123',
       app: 'classroompath-spa',
-      message: 'Error approving user',
+      clientMessage: 'Error approving user',
       route: '/organization/users',
       action: 'pending-user-approve',
       userRole: 'teacher',
@@ -124,5 +124,24 @@ describe('clientTelemetryRouter', () => {
       },
       timestamp: '2026-03-11T10:05:00.000Z',
     });
+  });
+
+  it('cuts an oversized meta object instead of logging it whole', async () => {
+    const calls: Array<Record<string, unknown> | undefined> = [];
+    logger.warn = (_message, meta) => {
+      calls.push(meta);
+    };
+
+    await clientTelemetryRouter.createCaller(createContext()).report({
+      app: 'classroompath-spa',
+      message: 'Failed to load',
+      route: null,
+      meta: { dump: 'x'.repeat(10_000) },
+      error: { message: 'boom' },
+      timestamp: '2026-03-11T10:10:00.000Z',
+    });
+
+    assert.strictEqual(typeof calls[0]?.meta, 'string');
+    assert.strictEqual(String(calls[0]?.meta).length, 4_000);
   });
 });

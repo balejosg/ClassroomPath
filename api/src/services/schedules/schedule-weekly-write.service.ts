@@ -20,6 +20,7 @@ import {
   type ScheduleWriteContext,
 } from './schedule-write-shared.service.js';
 import { normalizeTimeHHMM, parseTimeToMinutes } from './schedule-time.js';
+import { refusal } from '../../lib/trpc-errors.js';
 
 export interface WeeklyScheduleUpdateInput {
   id: string;
@@ -53,7 +54,7 @@ export async function createWeeklyScheduleForTenant(params: {
   const start = parseTimeToMinutes(params.input.startTime);
   const end = parseTimeToMinutes(params.input.endTime);
   if (!(start < end)) {
-    throw new TRPCError({ code: 'BAD_REQUEST', message: 'startTime must be before endTime' });
+    throw refusal('BAD_REQUEST', 'startTime must be before endTime', 'invalid_schedule_time');
   }
 
   await assertNoConflict({
@@ -110,7 +111,7 @@ export async function updateWeeklyScheduleForTenant(params: {
   const start = parseTimeToMinutes(nextStart);
   const end = parseTimeToMinutes(nextEnd);
   if (!(start < end)) {
-    throw new TRPCError({ code: 'BAD_REQUEST', message: 'startTime must be before endTime' });
+    throw refusal('BAD_REQUEST', 'startTime must be before endTime', 'invalid_schedule_time');
   }
 
   await assertNoConflict({

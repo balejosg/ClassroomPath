@@ -1,8 +1,8 @@
-import { TRPCError } from '@trpc/server';
 import { and, eq, isNull, or, sql } from 'drizzle-orm';
 
 import { openpathDb, schedules } from '../../db/openpath.js';
 import { getScheduleClock, normalizeTimeHHMM, parseTimeToMinutes } from './schedule-time.js';
+import { refusal } from '../../lib/trpc-errors.js';
 
 function weeklyRecurrenceWhereClause() {
   return or(eq(schedules.recurrence, 'weekly'), isNull(schedules.recurrence));
@@ -17,7 +17,7 @@ export function calculateWeeklyScheduleExpiresAt(params: {
   const nowMin = parseTimeToMinutes(params.nowTimeHHMM);
   const endMin = parseTimeToMinutes(endHHMM);
   if (!Number.isFinite(nowMin) || !Number.isFinite(endMin) || endMin <= nowMin) {
-    throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid schedule end time' });
+    throw refusal('BAD_REQUEST', 'Invalid schedule end time', 'invalid_schedule_time');
   }
 
   const msIntoMinute = params.now.getSeconds() * 1000 + params.now.getMilliseconds();
@@ -47,20 +47,14 @@ export async function resolveActiveScheduleExpiresAt(params: {
   const activeOneOff = activeOneOffRows[0];
   if (activeOneOff) {
     if (!activeOneOff.endAt) {
-      throw new TRPCError({
-        code: 'BAD_REQUEST',
-        message: 'Invalid one-off schedule end time',
-      });
+      throw refusal('BAD_REQUEST', 'Invalid one-off schedule end time', 'invalid_schedule_time');
     }
     return activeOneOff.endAt;
   }
 
   const { dayOfWeek, timeHHMM } = getScheduleClock(now);
   if (dayOfWeek === 0 || dayOfWeek === 6) {
-    throw new TRPCError({
-      code: 'BAD_REQUEST',
-      message: 'Schedules are inactive on weekends',
-    });
+    throw refusal('BAD_REQUEST', 'Schedules are inactive on weekends', 'schedule_not_active');
   }
 
   const scheduleRows = await openpathDb
@@ -80,7 +74,7 @@ export async function resolveActiveScheduleExpiresAt(params: {
 
   const schedule = scheduleRows[0];
   if (!schedule) {
-    throw new TRPCError({ code: 'BAD_REQUEST', message: 'Schedule is not active' });
+    throw refusal('BAD_REQUEST', 'Schedule is not active', 'schedule_not_active');
   }
 
   return calculateWeeklyScheduleExpiresAt({

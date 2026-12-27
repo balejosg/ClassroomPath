@@ -36,7 +36,7 @@ export function createGatewayApp(options: GatewayAppOptions = {}) {
     router: appRouter,
     createContext,
     onError({ path, ctx, error }) {
-      logTrpcError({ path, ctx, error });
+      logTrpcError({ path, ctx, error, procedures: appRouter._def.procedures });
     },
   });
 
@@ -65,6 +65,7 @@ const app = createGatewayApp();
 
 function startGateway() {
   return app.listen(config.port, () => {
+    logger.info('Service started', { 'process.runtime.version': process.version });
     logger.info('ClassroomPath Gateway listening', { port: config.port });
     logger.info('Proxying OpenPath API routes', { target: config.openpathUrl });
   });

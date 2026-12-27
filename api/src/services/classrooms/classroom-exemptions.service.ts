@@ -1,3 +1,4 @@
+import { annotateRequestLog } from '../../openpath/request-log.js';
 import { TRPCError } from '@trpc/server';
 import { nanoid } from 'nanoid';
 
@@ -23,6 +24,7 @@ import {
   DeleteClassroomMachineInput,
   presentClassroomExemption,
 } from './classroom-write-shared.js';
+import { refusal } from '../../lib/trpc-errors.js';
 
 export async function deleteClassroomMachineForTenant(params: {
   ctx: ClassroomWriteContext;
@@ -41,8 +43,10 @@ export async function createClassroomExemptionForTenant(params: {
 
   const machine = await getMachineClassroomLink(params.input.machineId);
   if (!machine || machine.classroomId !== params.input.classroomId) {
-    throw new TRPCError({ code: 'NOT_FOUND', message: 'Machine not found' });
+    throw refusal('NOT_FOUND', 'Machine not found', 'machine_not_found');
   }
+
+  annotateRequestLog({ 'openpath.machine.id': machine.id });
 
   const expiresAt = await resolveActiveScheduleExpiresAt({
     classroomId: params.input.classroomId,
@@ -64,7 +68,7 @@ export async function createClassroomExemptionForTenant(params: {
   });
 
   if (!row) {
-    throw new TRPCError({ code: 'CONFLICT', message: 'Could not create exemption' });
+    throw refusal('CONFLICT', 'Could not create exemption', 'exemption_conflict');
   }
 
   return presentClassroomExemption(row);
@@ -81,10 +85,11 @@ export async function createOperationalClassroomExemptionForTenant(params: {
       params.input.durationMinutes < 5 ||
       params.input.durationMinutes > 24 * 60
     ) {
-      throw new TRPCError({
-        code: 'BAD_REQUEST',
-        message: 'Duration must be between 5 and 1440 minutes',
-      });
+      throw refusal(
+        'BAD_REQUEST',
+        'Duration must be between 5 and 1440 minutes',
+        'invalid_exemption'
+      );
     }
     durationMs = params.input.durationMinutes * 60 * 1000;
   } else if (
@@ -95,26 +100,26 @@ export async function createOperationalClassroomExemptionForTenant(params: {
   ) {
     durationMs = params.input.durationHours * 60 * 60 * 1000;
   } else {
-    throw new TRPCError({
-      code: 'BAD_REQUEST',
-      message: 'Duration must be between 1 and 24 hours',
-    });
+    throw refusal('BAD_REQUEST', 'Duration must be between 1 and 24 hours', 'invalid_exemption');
   }
 
   const reason = params.input.reason.trim();
   if (reason.length < 3 || reason.length > 500) {
-    throw new TRPCError({
-      code: 'BAD_REQUEST',
-      message: 'Reason must be between 3 and 500 characters',
-    });
+    throw refusal(
+      'BAD_REQUEST',
+      'Reason must be between 3 and 500 characters',
+      'invalid_exemption'
+    );
   }
 
   await assertClassroomAccess(params.ctx, params.input.classroomId);
 
   const machine = await getMachineClassroomLink(params.input.machineId);
   if (!machine || machine.classroomId !== params.input.classroomId) {
-    throw new TRPCError({ code: 'NOT_FOUND', message: 'Machine not found' });
+    throw refusal('NOT_FOUND', 'Machine not found', 'machine_not_found');
   }
+
+  annotateRequestLog({ 'openpath.machine.id': machine.id });
 
   await assertUsableGroupIfProvided(params.ctx, params.input.groupId);
 
@@ -133,7 +138,7 @@ export async function createOperationalClassroomExemptionForTenant(params: {
   });
 
   if (!row) {
-    throw new TRPCError({ code: 'CONFLICT', message: 'Could not create exemption' });
+    throw refusal('CONFLICT', 'Could not create exemption', 'exemption_conflict');
   }
 
   return presentClassroomExemption(row);
@@ -145,7 +150,7 @@ export async function deleteClassroomExemptionForTenant(params: {
 }): Promise<void> {
   const row = await getExemptionById(params.id);
   if (!row) {
-    throw new TRPCError({ code: 'NOT_FOUND', message: 'Exemption not found' });
+    throw refusal('NOT_FOUND', 'Exemption not found', 'exemption_not_found');
   }
 
   await assertClassroomAccess(params.ctx, row.classroomId);
@@ -154,10 +159,11 @@ export async function deleteClassroomExemptionForTenant(params: {
     params.ctx.userRole !== 'admin' &&
     (await wasCreatedByAdmin(row.createdBy, params.ctx.organizationId!))
   ) {
-    throw new TRPCError({
-      code: 'FORBIDDEN',
-      message: 'Only administrators can revoke exemptions created by an administrator',
-    });
+    throw refusal(
+      'FORBIDDEN',
+      'Only administrators can revoke exemptions created by an administrator',
+      'exemption_admin_owned'
+    );
   }
 
   await deleteExemptionAndNotify(params.id, row.classroomId);

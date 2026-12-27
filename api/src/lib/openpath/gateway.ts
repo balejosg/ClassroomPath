@@ -15,6 +15,7 @@
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
+import { keepReason, refusal } from '../trpc-errors.js';
 import type { OpenPathForwardRequest } from './headers.js';
 import { resolveGatewayConfig } from '../gateway-config.js';
 import { resolveBareHttpOrigin } from '../public-origin.js';
@@ -234,10 +235,7 @@ function requireApiTokenList(payload: unknown): OpenPathApiTokenListItem[] {
     return payload as OpenPathApiTokenListItem[];
   }
 
-  throw new TRPCError({
-    code: 'SERVICE_UNAVAILABLE',
-    message: 'API tokens service unavailable',
-  });
+  throw refusal('SERVICE_UNAVAILABLE', 'API tokens service unavailable', 'upstream_unavailable');
 }
 
 function throwSafeWindowsOfflineInstallerError(error: unknown): never {
@@ -248,28 +246,43 @@ function throwSafeWindowsOfflineInstallerError(error: unknown): never {
 
     switch (error.code) {
       case 'UNAUTHORIZED':
-        throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Authentication required' });
+        throw keepReason(
+          error,
+          new TRPCError({ code: 'UNAUTHORIZED', message: 'Authentication required' })
+        );
       case 'FORBIDDEN':
-        throw new TRPCError({ code: 'FORBIDDEN', message: 'Classroom access denied' });
+        throw keepReason(
+          error,
+          new TRPCError({ code: 'FORBIDDEN', message: 'Classroom access denied' })
+        );
       case 'NOT_FOUND':
-        throw new TRPCError({ code: 'NOT_FOUND', message: 'Classroom not found' });
+        throw keepReason(
+          error,
+          new TRPCError({ code: 'NOT_FOUND', message: 'Classroom not found' })
+        );
       case 'SERVICE_UNAVAILABLE':
       case 'BAD_GATEWAY':
       case 'GATEWAY_TIMEOUT':
       case 'TIMEOUT':
-        throw new TRPCError({
-          code: 'SERVICE_UNAVAILABLE',
-          message: 'OpenPath offline installer capability unavailable',
-        });
+        throw keepReason(
+          error,
+          new TRPCError({
+            code: 'SERVICE_UNAVAILABLE',
+            message: 'OpenPath offline installer capability unavailable',
+          })
+        );
       default:
         break;
     }
   }
 
-  throw new TRPCError({
-    code: 'INTERNAL_SERVER_ERROR',
-    message: 'Failed to generate offline installer',
-  });
+  throw keepReason(
+    error,
+    new TRPCError({
+      code: 'INTERNAL_SERVER_ERROR',
+      message: 'Failed to generate offline installer',
+    })
+  );
 }
 
 function throwSafeEnrollmentPinError(error: unknown): never {
@@ -280,28 +293,43 @@ function throwSafeEnrollmentPinError(error: unknown): never {
 
     switch (error.code) {
       case 'UNAUTHORIZED':
-        throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Authentication required' });
+        throw keepReason(
+          error,
+          new TRPCError({ code: 'UNAUTHORIZED', message: 'Authentication required' })
+        );
       case 'FORBIDDEN':
-        throw new TRPCError({ code: 'FORBIDDEN', message: 'Admin access required' });
+        throw keepReason(
+          error,
+          new TRPCError({ code: 'FORBIDDEN', message: 'Admin access required' })
+        );
       case 'NOT_FOUND':
-        throw new TRPCError({ code: 'NOT_FOUND', message: 'Classroom not found' });
+        throw keepReason(
+          error,
+          new TRPCError({ code: 'NOT_FOUND', message: 'Classroom not found' })
+        );
       case 'SERVICE_UNAVAILABLE':
       case 'BAD_GATEWAY':
       case 'GATEWAY_TIMEOUT':
       case 'TIMEOUT':
-        throw new TRPCError({
-          code: 'SERVICE_UNAVAILABLE',
-          message: 'Enrollment PIN capability unavailable',
-        });
+        throw keepReason(
+          error,
+          new TRPCError({
+            code: 'SERVICE_UNAVAILABLE',
+            message: 'Enrollment PIN capability unavailable',
+          })
+        );
       default:
         break;
     }
   }
 
-  throw new TRPCError({
-    code: 'INTERNAL_SERVER_ERROR',
-    message: 'Failed to manage enrollment PIN',
-  });
+  throw keepReason(
+    error,
+    new TRPCError({
+      code: 'INTERNAL_SERVER_ERROR',
+      message: 'Failed to manage enrollment PIN',
+    })
+  );
 }
 
 function resolvePublicOrigin(configuredOrigin: string): string {
@@ -502,10 +530,11 @@ export function createOpenPathGateway(options: OpenPathGatewayOptions = {}): Ope
       );
 
       if (!isSystemInfo(payload)) {
-        throw new TRPCError({
-          code: 'INTERNAL_SERVER_ERROR',
-          message: 'Healthcheck service unavailable',
-        });
+        throw refusal(
+          'INTERNAL_SERVER_ERROR',
+          'Healthcheck service unavailable',
+          'upstream_unavailable'
+        );
       }
 
       return payload;
@@ -596,11 +625,14 @@ export async function forwardOpenPathHealthcheck(
     return procedure === 'healthcheck.live'
       ? await gateway.healthLive(req)
       : await gateway.healthReady(req);
-  } catch {
-    throw new TRPCError({
-      code: 'INTERNAL_SERVER_ERROR',
-      message: 'Healthcheck service unavailable',
-    });
+  } catch (error) {
+    throw keepReason(
+      error,
+      new TRPCError({
+        code: 'INTERNAL_SERVER_ERROR',
+        message: 'Healthcheck service unavailable',
+      })
+    );
   }
 }
 

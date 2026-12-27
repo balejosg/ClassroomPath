@@ -22,12 +22,24 @@ const ClientTelemetryEventSchema = z.object({
   timestamp: z.string().datetime({ offset: true }),
 });
 
+const MAX_META_LENGTH = 4_000;
+
+// The only field whose size the schema does not bound.
+function limitMeta(meta: Record<string, unknown>): Record<string, unknown> | string {
+  const json = JSON.stringify(meta);
+  return json.length > MAX_META_LENGTH ? json.slice(0, MAX_META_LENGTH) : meta;
+}
+
 export const clientTelemetryRouter = router({
   report: publicProcedure.input(ClientTelemetryEventSchema).mutation(async ({ ctx, input }) => {
+    // `message` would be appended to the line's own message, which leaves the server.
+    const { message: clientMessage, meta, ...event } = input;
     logger.warn('Frontend telemetry event', {
       requestId: getRequestId(ctx.req, ctx.res),
       userId: ctx.user?.sub ?? null,
-      ...input,
+      ...event,
+      clientMessage,
+      meta: limitMeta(meta),
     });
 
     return { success: true };

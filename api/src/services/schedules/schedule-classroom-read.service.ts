@@ -1,5 +1,3 @@
-import { TRPCError } from '@trpc/server';
-
 import { getClassroomById } from '../../db/openpath-repos/classrooms.repo.js';
 import {
   getOneOffSchedulesForClassroom,
@@ -13,11 +11,12 @@ import {
 } from './schedule-permission-presenter.js';
 import type { ScheduleReadContext } from './schedule-read.types.js';
 import type { DbSchedule } from './schedule-write-shared.service.js';
+import { refusal } from '../../lib/trpc-errors.js';
 
 async function loadClassroomOrThrow(classroomId: string) {
   const row = await getClassroomById(classroomId);
   if (!row) {
-    throw new TRPCError({ code: 'NOT_FOUND', message: 'Classroom not found' });
+    throw refusal('NOT_FOUND', 'Classroom not found', 'classroom_not_found');
   }
 
   return row;

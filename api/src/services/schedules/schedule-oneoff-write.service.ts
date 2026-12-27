@@ -20,6 +20,7 @@ import {
   type DbSchedule,
   type ScheduleWriteContext,
 } from './schedule-write-shared.service.js';
+import { refusal } from '../../lib/trpc-errors.js';
 
 export interface OneOffScheduleUpdateInput {
   id: string;
@@ -52,7 +53,7 @@ export async function createOneOffScheduleForTenant(params: {
   assertQuarterHourInstant(startAt, 'startAt');
   assertQuarterHourInstant(endAt, 'endAt');
   if (!(startAt.getTime() < endAt.getTime())) {
-    throw new TRPCError({ code: 'BAD_REQUEST', message: 'endAt must be after startAt' });
+    throw refusal('BAD_REQUEST', 'endAt must be after startAt', 'invalid_schedule_time');
   }
 
   await assertNoOneOffConflict({
@@ -112,7 +113,7 @@ export async function updateOneOffScheduleForTenant(params: {
   assertQuarterHourInstant(nextStartAt, 'startAt');
   assertQuarterHourInstant(nextEndAt, 'endAt');
   if (!(nextStartAt.getTime() < nextEndAt.getTime())) {
-    throw new TRPCError({ code: 'BAD_REQUEST', message: 'endAt must be after startAt' });
+    throw refusal('BAD_REQUEST', 'endAt must be after startAt', 'invalid_schedule_time');
   }
 
   await assertNoOneOffConflict({

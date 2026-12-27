@@ -1,6 +1,7 @@
 import { resolveRequest } from '../db/openpath-repos/requests.repo.js';
 import type { TenantProcedureContext } from '../trpc/tenant-procedure-helpers.js';
 import {
+  annotateRequest,
   assertCanManageGroup,
   assertCanReachRequestClassroom,
   assertPendingRequest,
@@ -24,6 +25,7 @@ export async function rejectTenantRequest(
     request,
     'You do not have permission to manage this request'
   );
+  annotateRequest(request);
 
   await resolveRequest(requestId, {
     status: 'rejected',

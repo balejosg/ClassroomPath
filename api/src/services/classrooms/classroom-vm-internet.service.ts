@@ -18,6 +18,7 @@ import {
 import type { ClassroomVmInternetStatus } from '../../openpath/shared.js';
 import { resolveClassroomClassContext } from '../request-approval-class-context.service.js';
 import { getScheduleTimeZone } from '../schedules/schedule-time.js';
+import { refusal } from '../../lib/trpc-errors.js';
 
 // Same rules and response as OpenPath's classroom-vm-internet.service.ts, so the
 // shared SPA works unchanged. Every entry point checks first that the classroom
@@ -57,7 +58,7 @@ function resolveAllowance(
 }
 
 function classroomNotFound(): TRPCError {
-  return new TRPCError({ code: 'NOT_FOUND', message: 'Classroom not found' });
+  return refusal('NOT_FOUND', 'Classroom not found', 'classroom_not_found');
 }
 
 async function buildStatus(classroomId: string): Promise<ClassroomVmInternetStatus> {
@@ -107,7 +108,7 @@ export async function allowVmInternetForTenant(
     duration === 'class' ? await resolveClassroomClassContext(classroomId, now) : null;
   const result = resolveAllowance(duration, now, classContext);
   if (!result.ok) {
-    throw new TRPCError({ code: 'BAD_REQUEST', message: result.code });
+    throw refusal('BAD_REQUEST', result.code, 'class_duration_unavailable');
   }
   return finishWrite(classroomId, await allowVmInternetAndNotify(classroomId, result.allowance));
 }

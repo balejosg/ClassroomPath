@@ -1,6 +1,7 @@
 import { deleteRequestById } from '../db/openpath-repos/requests.repo.js';
 import type { TenantProcedureContext } from '../trpc/tenant-procedure-helpers.js';
 import {
+  annotateRequest,
   assertRequestBelongsToTenant,
   assertRequestHasGroupId,
   getRequestById,
@@ -14,6 +15,7 @@ export async function deleteTenantRequest(
   const requestGroupId = assertRequestHasGroupId(request);
   await assertRequestBelongsToTenant(ctx, requestGroupId);
 
+  annotateRequest(request);
   await deleteRequestById(requestId);
 
   return { success: true };

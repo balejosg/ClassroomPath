@@ -29,6 +29,7 @@ import {
   type ApproveTenantRequestOptions,
 } from './request-approve.service.js';
 import {
+  annotateRequest,
   assertCanManageGroup,
   assertCanReachRequestClassroom,
   assertRequestBelongsToTenant,
@@ -38,6 +39,7 @@ import {
   getRequestById,
   presentTenantRequest,
 } from './request-shared.service.js';
+import { keepReason, refusal } from '../lib/trpc-errors.js';
 
 async function getManageableRequest(
   ctx: TenantProcedureContext,
@@ -52,6 +54,7 @@ async function getManageableRequest(
     request,
     'You do not have permission to manage this request'
   );
+  annotateRequest(request);
   return { request, groupId };
 }
 
@@ -72,7 +75,7 @@ function ruleChange(
 
 function rethrowRuleError(error: unknown): never {
   if (error instanceof WhitelistRuleError) {
-    throw new TRPCError({ code: error.code, message: error.message });
+    throw keepReason(error, new TRPCError({ code: error.code, message: error.message }));
   }
   throw error;
 }
@@ -84,7 +87,7 @@ export async function allowTenantRequest(
 ) {
   const { request, groupId } = await getManageableRequest(ctx, requestId);
   if ((request.status ?? 'pending') === 'pending') {
-    throw new TRPCError({ code: 'BAD_REQUEST', message: 'Request is still pending' });
+    throw refusal('BAD_REQUEST', 'Request is still pending', 'request_still_pending');
   }
 
   await applyTenantRequestApproval(ctx, request, groupId, options);
@@ -157,10 +160,11 @@ export async function clearTenantRequestHistory(
     reachable.length < origins.length ||
     !origins.every((origin) => accessible.has(origin.groupId))
   ) {
-    throw new TRPCError({
-      code: 'FORBIDDEN',
-      message: 'Insufficient permissions for these requests',
-    });
+    throw refusal(
+      'FORBIDDEN',
+      'Insufficient permissions for these requests',
+      'group_permission_denied'
+    );
   }
 
   return { deleted: await deleteReviewedRequestsByIds(ids) };

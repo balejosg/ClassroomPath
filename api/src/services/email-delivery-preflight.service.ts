@@ -1,3 +1,5 @@
+import { scrubLogText } from '../openpath/request-log.js';
+
 import {
   EmailDeliveryProviderError,
   getProviderErrorName,
@@ -5,7 +7,6 @@ import {
   type SendEmailResult,
   sendTransactionalEmail,
 } from './email.service.js';
-import { redactEmailAddresses } from '../lib/logger.js';
 
 type EmailDeliveryPreflightCode =
   | 'success'
@@ -162,9 +163,7 @@ export async function checkTransactionalEmailDelivery(
         ok: false,
         code: 'delivery_failed',
         message:
-          error instanceof Error
-            ? redactEmailAddresses(error.message)
-            : 'Unknown email delivery failure',
+          error instanceof Error ? scrubLogText(error.message) : 'Unknown email delivery failure',
       };
     }
   }

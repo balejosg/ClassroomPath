@@ -1,4 +1,5 @@
 import type { CreateExpressContextOptions } from '@trpc/server/adapters/express';
+import { annotateStaffUser } from '../lib/logger.js';
 import { ACCESS_COOKIE_NAME, parseCookieValue } from '../lib/session-cookies.js';
 import { validateOpenPathAccessToken } from '../lib/openpath/auth-client.js';
 
@@ -48,6 +49,11 @@ export async function createContext({ req, res }: CreateExpressContextOptions): 
       },
     };
   }
+
+  annotateStaffUser(
+    auth.user.sub,
+    auth.user.roles.map((entry) => entry.role)
+  );
 
   return {
     user: auth.user,

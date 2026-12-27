@@ -1,5 +1,4 @@
-import { TRPCError } from '@trpc/server';
-
+import { annotateRequestLog } from '../openpath/request-log.js';
 import {
   getRequestById as getRequestRowById,
   type RequestRow,
@@ -12,8 +11,17 @@ import {
 } from '../lib/tenant-access.js';
 import type { TenantProcedureContext } from '../trpc/tenant-procedure-helpers.js';
 import { orgHasGroup } from './org-group-membership.service.js';
+import { refusal } from '../lib/trpc-errors.js';
 
 export type TenantRequestRow = RequestRow;
+
+/** Names on the request line a request the caller has been allowed to act on. */
+export function annotateRequest(request: { id: string; groupId: string | null }): void {
+  annotateRequestLog({
+    'openpath.request.id': request.id,
+    'openpath.group.id': request.groupId ?? undefined,
+  });
+}
 
 export async function assertGroupBelongsToTenant(
   ctx: TenantProcedureContext,
@@ -21,10 +29,7 @@ export async function assertGroupBelongsToTenant(
 ): Promise<void> {
   const inTenant = await orgHasGroup({ organizationId: ctx.organizationId, groupId });
   if (!inTenant) {
-    throw new TRPCError({
-      code: 'FORBIDDEN',
-      message: 'Group does not belong to tenant',
-    });
+    throw refusal('FORBIDDEN', 'Group does not belong to tenant', 'group_not_found');
   }
 }
 
@@ -47,7 +52,7 @@ export async function assertRequestBelongsToTenant(
     groupId: requestGroupId,
   });
   if (!inTenant) {
-    throw new TRPCError({ code: 'FORBIDDEN', message: 'Request does not belong to tenant' });
+    throw refusal('FORBIDDEN', 'Request does not belong to tenant', 'request_not_found');
   }
 }
 
@@ -68,7 +73,7 @@ export async function assertCanReachRequestClassroom(
   message: string
 ): Promise<void> {
   if ((await filterRequestsForViewer(ctx, [request])).length === 0) {
-    throw new TRPCError({ code: 'FORBIDDEN', message });
+    throw refusal('FORBIDDEN', message, 'classroom_exclusive');
   }
 }
 
@@ -76,7 +81,7 @@ export async function getRequestById(requestId: string): Promise<TenantRequestRo
   const request = await getRequestRowById(requestId);
 
   if (!request) {
-    throw new TRPCError({ code: 'NOT_FOUND', message: 'Request not found' });
+    throw refusal('NOT_FOUND', 'Request not found', 'request_not_found');
   }
 
   return request;
@@ -92,14 +97,14 @@ export async function getAccessibleRequestGroupIds(ctx: TenantProcedureContext):
 
 export function assertRequestHasGroupId(request: { groupId: string | null }): string {
   if (!request.groupId) {
-    throw new TRPCError({ code: 'BAD_REQUEST', message: 'Request has no group assigned' });
+    throw refusal('BAD_REQUEST', 'Request has no group assigned', 'missing_request_fields');
   }
   return request.groupId;
 }
 
 export function assertPendingRequest(request: { status: string | null }): void {
   if (request.status !== 'pending') {
-    throw new TRPCError({ code: 'BAD_REQUEST', message: 'Request is not pending' });
+    throw refusal('BAD_REQUEST', 'Request is not pending', 'request_not_pending');
   }
 }
 

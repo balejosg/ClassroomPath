@@ -1,7 +1,7 @@
-import { TRPCError } from '@trpc/server';
 import { and, eq } from 'drizzle-orm';
 
 import { db, schema } from '../db/index.js';
+import { refusal } from './trpc-errors.js';
 
 export const SINGLE_ORG_MEMBERSHIP_MESSAGE =
   'Users must belong to a single organization before creating or accepting another membership';
@@ -13,10 +13,7 @@ export function getMembershipConflictMessage(membershipCount: number): string {
 }
 
 export function throwMembershipConflict(membershipCount: number): never {
-  throw new TRPCError({
-    code: 'CONFLICT',
-    message: getMembershipConflictMessage(membershipCount),
-  });
+  throw refusal('CONFLICT', getMembershipConflictMessage(membershipCount), 'membership_conflict');
 }
 
 export async function listMembershipsForUser(

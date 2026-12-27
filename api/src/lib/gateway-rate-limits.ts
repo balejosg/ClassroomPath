@@ -4,12 +4,13 @@
 // Must NOT own: CSP or security-header logic (gateway-headers.ts),
 //       error-body shape or error middleware (gateway-errors.ts).
 
+import { annotateRequestLog } from '../openpath/request-log.js';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 
-import { logger, redactSensitiveUrlText } from './logger.js';
 import { getRequestId } from './request-id.js';
 import { getClientIp } from './http-request-meta.js';
 import { createGatewayErrorBody } from './gateway-errors.js';
+import type { Reason } from './reasons.js';
 
 export interface GatewayRateLimitOptions {
   agentDeliveryRateLimitMax: number;
@@ -118,12 +119,12 @@ export function createRateLimitMiddleware(rules: GatewayRateLimitRule[]): Reques
       const retryAfterSeconds = Math.max(1, Math.ceil(retryAfterMs / 1000));
       const requestId = getRequestId(req);
 
-      logger.request(requestId).warn('Rate limit exceeded', {
-        bucket: rule.bucket,
-        ip: clientIp,
-        method: req.method,
-        path: redactSensitiveUrlText(path),
-        retryAfterMs,
+      annotateRequestLog({
+        'openpath.result.reason': 'rate_limited' satisfies Reason,
+        'openpath.rate_limit.bucket':
+          rule.bucket === 'agentDelivery' ? 'agent_delivery' : rule.bucket,
+        'openpath.rate_limit.limit': rule.limit,
+        'openpath.rate_limit.key_type': 'ip',
       });
 
       res.setHeader('Retry-After', String(retryAfterSeconds));

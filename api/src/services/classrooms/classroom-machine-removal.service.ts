@@ -1,5 +1,4 @@
-import { TRPCError } from '@trpc/server';
-
+import { annotateRequestLog } from '../../openpath/request-log.js';
 import {
   cancelMachineDecommission,
   deleteMachineFromClassroom,
@@ -12,6 +11,7 @@ import { runUpstreamOnlyMutationWorkflow } from '../../lib/cross-system-workflow
 import { getOrCreateOrganizationMutationOperation } from '../../lib/organization-mutation-workflow/operations.js';
 import { assertOrgClassroomAccess } from '../../lib/tenant-access.js';
 import type { ClassroomWriteContext } from './classroom-write-shared.js';
+import { refusal } from '../../lib/trpc-errors.js';
 
 // Admin-only machine removal (decommission vs forget). Semantics and error
 // codes mirror OpenPath's classroom-machine-command.service.ts; the repository
@@ -25,7 +25,7 @@ export interface MachineRemovalInput {
   classroomId: string;
 }
 
-const machineNotFound = () => new TRPCError({ code: 'NOT_FOUND', message: 'Machine not found' });
+const machineNotFound = () => refusal('NOT_FOUND', 'Machine not found', 'machine_not_found');
 
 export async function requestMachineDecommissionForTenant(params: {
   ctx: ClassroomWriteContext;
@@ -40,11 +40,13 @@ export async function requestMachineDecommissionForTenant(params: {
   );
   if (result === 'not_found') throw machineNotFound();
   if (result === 'already_failed') {
-    throw new TRPCError({
-      code: 'CONFLICT',
-      message: 'Decommission already failed; forget the machine instead',
-    });
+    throw refusal(
+      'CONFLICT',
+      'Decommission already failed; forget the machine instead',
+      'decommission_already_failed'
+    );
   }
+  annotateRequestLog({ 'openpath.machine.id': params.input.machineId });
   return { commandId: result.commandId };
 }
 
@@ -57,11 +59,13 @@ export async function cancelMachineDecommissionForTenant(params: {
   const result = await cancelMachineDecommission(params.input.machineId, params.input.classroomId);
   if (result === 'not_found') throw machineNotFound();
   if (result === 'not_pending') {
-    throw new TRPCError({
-      code: 'CONFLICT',
-      message: 'Decommission is not pending and cannot be cancelled',
-    });
+    throw refusal(
+      'CONFLICT',
+      'Decommission is not pending and cannot be cancelled',
+      'decommission_not_pending'
+    );
   }
+  annotateRequestLog({ 'openpath.machine.id': params.input.machineId });
 }
 
 /**
@@ -147,5 +151,6 @@ export async function forgetMachineForTenant(params: {
   const machine = await getMachineClassroomLink(params.input.machineId);
   if (machine?.classroomId !== params.input.classroomId) throw machineNotFound();
 
+  annotateRequestLog({ 'openpath.machine.id': machine.id });
   await deleteMachineFromClassroom(params.input.machineId, params.input.classroomId);
 }

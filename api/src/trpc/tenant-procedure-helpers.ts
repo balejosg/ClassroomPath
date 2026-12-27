@@ -1,7 +1,6 @@
-import { TRPCError } from '@trpc/server';
-
 import type { Context } from './context.js';
 import { requireTeacherOrAdmin } from '../lib/tenant-access.js';
+import { refusal } from '../lib/trpc-errors.js';
 
 type AuthenticatedProcedureContext = Context & {
   user: NonNullable<Context['user']>;
@@ -22,11 +21,11 @@ export type AdminTenantProcedureContext = TenantProcedureContext & {
 
 export function assertTenantProcedureContext(ctx: Context): asserts ctx is TenantProcedureContext {
   if (!ctx.user) {
-    throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Not authenticated' });
+    throw refusal('UNAUTHORIZED', 'Not authenticated', 'not_signed_in');
   }
 
   if (!ctx.organizationId || !ctx.userRole) {
-    throw new TRPCError({ code: 'FORBIDDEN', message: 'Missing tenant context' });
+    throw refusal('FORBIDDEN', 'Missing tenant context', 'no_organization_membership');
   }
 }
 
@@ -56,7 +55,7 @@ export function assertOrgAdminTenantProcedureContext(
   assertTenantProcedureContext(ctx);
 
   if (ctx.userRole !== 'admin') {
-    throw new TRPCError({ code: 'FORBIDDEN', message });
+    throw refusal('FORBIDDEN', message, 'role_not_allowed');
   }
 }
 

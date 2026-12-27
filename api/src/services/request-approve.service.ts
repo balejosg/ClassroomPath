@@ -1,4 +1,3 @@
-import { TRPCError } from '@trpc/server';
 import { nanoid } from 'nanoid';
 
 import {
@@ -22,6 +21,7 @@ import type { TenantProcedureContext } from '../trpc/tenant-procedure-helpers.js
 import { resolveRequestClassContext } from './request-approval-class-context.service.js';
 import { getScheduleClock, getScheduleTimeZone } from './schedules/schedule-time.js';
 import {
+  annotateRequest,
   assertCanManageGroup,
   assertCanReachRequestClassroom,
   assertPendingRequest,
@@ -29,6 +29,7 @@ import {
   assertRequestHasGroupId,
   getRequestById,
 } from './request-shared.service.js';
+import { refusal } from '../lib/trpc-errors.js';
 
 export interface ApproveTenantRequestOptions {
   scope?: ApprovalScope;
@@ -77,6 +78,7 @@ export async function approveTenantRequest(
     request,
     'You do not have permission to approve for this group'
   );
+  annotateRequest(request);
 
   await applyTenantRequestApproval(ctx, request, requestGroupId, options);
   return { success: true };
@@ -104,10 +106,11 @@ export async function resolveTenantApprovalDuration(
     timeZone: getScheduleTimeZone(),
   });
   if (!boundsResult.ok) {
-    throw new TRPCError({
-      code: 'BAD_REQUEST',
-      message: 'Class duration is not available for this request',
-    });
+    throw refusal(
+      'BAD_REQUEST',
+      'Class duration is not available for this request',
+      'class_duration_unavailable'
+    );
   }
   const bounds: TemporaryApprovalBounds | null = boundsResult.bounds;
   const temporaryNote =
@@ -132,10 +135,11 @@ export async function applyTenantRequestApproval(
 ): Promise<void> {
   const duration = options.duration ?? DEFAULT_APPROVAL_DURATION;
   if (options.unblock && duration !== 'permanent') {
-    throw new TRPCError({
-      code: 'BAD_REQUEST',
-      message: 'Temporary approval is not available when unblocking blocked rules',
-    });
+    throw refusal(
+      'BAD_REQUEST',
+      'Temporary approval is not available when unblocking blocked rules',
+      'temporary_with_unblock'
+    );
   }
 
   const { bounds, temporaryNote } = await resolveTenantApprovalDuration(
@@ -158,10 +162,11 @@ export async function applyTenantRequestApproval(
   const matchedBlockedRule = matchedBlockedRules.length > 0 ? matchedBlockedRules.join(', ') : null;
 
   if (matchedBlockedRule && !options.unblock) {
-    throw new TRPCError({
-      code: 'BAD_REQUEST',
-      message: `Blocked by rule ${matchedBlockedRule}; approve with unblock to remove it`,
-    });
+    throw refusal(
+      'BAD_REQUEST',
+      `Blocked by rule ${matchedBlockedRule}; approve with unblock to remove it`,
+      'blocked_by_rule'
+    );
   }
 
   const ruleValue = ruleValueForApprovalScope(host, options.scope ?? DEFAULT_APPROVAL_SCOPE);

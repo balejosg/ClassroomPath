@@ -1,5 +1,6 @@
-import { TRPCError } from '@trpc/server';
 import type { ZodType } from 'zod';
+
+import { refusal } from '../trpc-errors.js';
 
 export function extractTrpcData<T>(data: unknown): T | null {
   if (typeof data !== 'object' || data === null) return null;
@@ -15,10 +16,7 @@ export function parseOpenPathPayload<T>(
 ): T {
   const parsed = schema.safeParse(payload);
   if (!parsed.success) {
-    throw new TRPCError({
-      code: 'INTERNAL_SERVER_ERROR',
-      message: invalidMessage,
-    });
+    throw refusal('INTERNAL_SERVER_ERROR', invalidMessage, 'upstream_unavailable');
   }
 
   return parsed.data;

@@ -10,6 +10,7 @@ import {
   type DisplacedReservation,
 } from '../../db/openpath-repos/classroom-exclusive-access.repo.js';
 import { assertOrgClassroomAccess } from '../../lib/tenant-access.js';
+import { refusal } from '../../lib/trpc-errors.js';
 
 // Same rules, response and error texts as OpenPath's
 // classroom-exclusive-access.service.ts, so the shared SPA works unchanged.
@@ -27,7 +28,7 @@ export interface SetExclusiveTeacherResult {
 }
 
 function classroomNotFound(): TRPCError {
-  return new TRPCError({ code: 'NOT_FOUND', message: 'Classroom not found' });
+  return refusal('NOT_FOUND', 'Classroom not found', 'classroom_not_found');
 }
 
 async function assertTenantTeacher(organizationId: string, userId: string): Promise<void> {
@@ -44,7 +45,7 @@ async function assertTenantTeacher(organizationId: string, userId: string): Prom
     .limit(1);
 
   if (!membership) {
-    throw new TRPCError({ code: 'BAD_REQUEST', message: 'EXCLUSIVE_ACCESS_NOT_A_TEACHER' });
+    throw refusal('BAD_REQUEST', 'EXCLUSIVE_ACCESS_NOT_A_TEACHER', 'not_a_teacher');
   }
 }
 
@@ -92,10 +93,11 @@ export async function setExclusiveTeacherForTenant(params: {
 
   if (result.status === 'not_found') throw classroomNotFound();
   if (result.status === 'unconfirmed_reservations') {
-    throw new TRPCError({
-      code: 'CONFLICT',
-      message: 'EXCLUSIVE_ACCESS_UNCONFIRMED_RESERVATIONS',
-    });
+    throw refusal(
+      'CONFLICT',
+      'EXCLUSIVE_ACCESS_UNCONFIRMED_RESERVATIONS',
+      'unconfirmed_reservations'
+    );
   }
   return {
     exclusiveAccess: true,

@@ -2,6 +2,7 @@ import { TRPCError } from '@trpc/server';
 import type { TRPC_ERROR_CODE_KEY } from '@trpc/server/rpc';
 
 import { config } from '../../config.js';
+import { refusal } from '../trpc-errors.js';
 import { buildOpenPathHeaders, type OpenPathForwardRequest } from './headers.js';
 import { mapUpstreamStatusToTrpcCode, readUpstreamErrorMessage } from './errors.js';
 import { extractTrpcData } from './response.js';
@@ -64,7 +65,11 @@ export async function callOpenPathTrpc(options: OpenPathTrpcCallOptions): Promis
         response.status,
         options.defaultErrorCode
       );
-      throw new TRPCError({ code, message });
+      throw refusal(
+        code,
+        message,
+        response.status < 500 ? 'upstream_refused' : 'upstream_unavailable'
+      );
     }
 
     const body: unknown = await response.json();
@@ -74,9 +79,10 @@ export async function callOpenPathTrpc(options: OpenPathTrpcCallOptions): Promis
       throw error;
     }
 
-    throw new TRPCError({
-      code: options.unavailableCode ?? 'INTERNAL_SERVER_ERROR',
-      message: options.unavailableMessage,
-    });
+    throw refusal(
+      options.unavailableCode ?? 'INTERNAL_SERVER_ERROR',
+      options.unavailableMessage,
+      'upstream_unavailable'
+    );
   }
 }

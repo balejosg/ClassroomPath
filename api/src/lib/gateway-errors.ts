@@ -4,9 +4,10 @@
 // Must NOT own: CSP/header logic (gateway-headers.ts), rate-limit rules or
 //       middleware (gateway-rate-limits.ts).
 
+import { annotateRequestLog } from '../openpath/request-log.js';
 import type { ErrorRequestHandler, NextFunction, Request, Response } from 'express';
 
-import { logger, redactEmailAddresses, redactSensitiveUrlText } from './logger.js';
+import { errorOrigin, logger } from './logger.js';
 import { getRequestId } from './request-id.js';
 import { getClientIp } from './http-request-meta.js';
 
@@ -69,13 +70,15 @@ export function createGatewayErrorMiddleware(): ErrorRequestHandler {
 
     const requestId = getRequestId(req);
 
+    const origin = errorOrigin(error);
+    annotateRequestLog(origin);
     logger.request(requestId).error('Unhandled gateway error', {
       method: req.method,
-      path: redactSensitiveUrlText(req.originalUrl || req.url),
+      path: req.originalUrl || req.url,
       ip: getClientIp(req),
-      error: redactEmailAddresses(
-        redactSensitiveUrlText(error instanceof Error ? error.message : String(error))
-      ),
+      ...origin,
+      error: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined,
     });
 
     res.status(500).json(

@@ -7,11 +7,13 @@ import { logger } from '../lib/logger.js';
 import { normalizeRequestHost } from '../openpath/domain.js';
 import type { TenantProcedureContext } from '../trpc/tenant-procedure-helpers.js';
 import {
+  annotateRequest,
   assertCanManageGroup,
   assertGroupBelongsToTenant,
   presentTenantRequest,
 } from './request-shared.service.js';
 import { notifyTenantTeachersOfNewRequest } from './push.service.js';
+import { refusal } from '../lib/trpc-errors.js';
 
 export async function createTenantRequest(params: {
   ctx: TenantProcedureContext;
@@ -33,10 +35,7 @@ export async function createTenantRequest(params: {
   const normalizedDomain = normalizeRequestHost(params.input.domain);
 
   if (!normalizedDomain) {
-    throw new TRPCError({
-      code: 'BAD_REQUEST',
-      message: 'Invalid domain',
-    });
+    throw refusal('BAD_REQUEST', 'Invalid domain', 'invalid_domain');
   }
 
   const pending = await listPendingRequestsByDomain(normalizedDomain, params.input.groupId);
@@ -44,10 +43,7 @@ export async function createTenantRequest(params: {
   // A request from an exclusive classroom must not swallow the same one from a
   // shared classroom: other teachers would never see it.
   if (await hasPendingRequestWithSameAudience(pending, params.input.machineHostname)) {
-    throw new TRPCError({
-      code: 'CONFLICT',
-      message: 'Pending request exists for this domain',
-    });
+    throw refusal('CONFLICT', 'Pending request exists for this domain', 'request_already_pending');
   }
 
   const created = await insertRequest({
@@ -72,6 +68,8 @@ export async function createTenantRequest(params: {
       message: 'Failed to create request',
     });
   }
+
+  annotateRequest(created);
 
   void notifyTenantTeachersOfNewRequest(created).catch((error) => {
     // Push delivery is best-effort and must not block request creation.
