@@ -103,6 +103,42 @@ void describe('Docker Compose Configuration', () => {
     );
   });
 
+  void test('each API reports the commit it was deployed from as its version', () => {
+    const compose = parseYaml(readFileSync(composePath, 'utf-8')) as DockerCompose;
+
+    assert.ok(
+      compose.services['gateway']?.environment?.includes('SERVICE_VERSION=${APP_SHA:-unknown}')
+    );
+    assert.ok(
+      compose.services['api']?.environment?.includes('SERVICE_VERSION=${OPENPATH_SHA:-unknown}')
+    );
+  });
+
+  void test('each API keeps its log files in its own named volume', () => {
+    const compose = parseYaml(readFileSync(composePath, 'utf-8')) as DockerCompose & {
+      volumes: Record<string, unknown>;
+    };
+
+    assert.ok(compose.services['gateway']?.volumes?.includes('gateway-logs:/app/api/logs'));
+    assert.ok(compose.services['api']?.volumes?.includes('api-logs:/app/api/logs'));
+    assert.ok('gateway-logs' in compose.volumes);
+    assert.ok('api-logs' in compose.volumes);
+  });
+
+  void test('Docker logs of every service are size limited', () => {
+    const compose = parseYaml(readFileSync(composePath, 'utf-8'), { merge: true }) as {
+      services: Record<string, { logging?: unknown }>;
+    };
+
+    for (const [name, service] of Object.entries(compose.services)) {
+      assert.deepStrictEqual(
+        service.logging,
+        { driver: 'json-file', options: { 'max-size': '10m', 'max-file': '3' } },
+        name
+      );
+    }
+  });
+
   void test('gateway resolves host.docker.internal for host-backed infrastructure', () => {
     const content = readFileSync(composePath, 'utf-8');
     const compose = parseYaml(content) as DockerCompose;

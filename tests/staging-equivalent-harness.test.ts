@@ -425,6 +425,37 @@ test('K0 rejects code, digest, volume, mount, and readiness drift', () => {
   }
 });
 
+test('K0 accepts the gateway log volume and no other extra gateway mount', () => {
+  const root = mkdtempSync(join(tmpdir(), 'classroompath-k0-logs-'));
+  try {
+    const fixture = writeConfig(root, {}, { includeAttestation: true });
+    const downloads = '/srv/classroompath/downloads|/app/react-spa/dist/downloads|ro';
+    const logs = 'classroompath-production_gateway-logs|/app/api/logs|rw';
+    const validate = (mounts: string) =>
+      runHarness([
+        'validate-attestation',
+        '--config',
+        fixture.configPath,
+        '--snapshot',
+        writeSnapshot(root, { LIVE_GATEWAY_MOUNTS: mounts }),
+      ]);
+
+    // Releases that predate the log volume still have to pass as a baseline.
+    for (const mounts of [downloads, `${downloads},${logs}`, `${logs},${downloads}`]) {
+      assert.match(validate(mounts), /attestation passed/u, mounts);
+    }
+    for (const mounts of [
+      logs,
+      `${downloads},other-volume|/app/api/logs|rw`,
+      `${downloads},${logs},/etc|/host-etc|rw`,
+    ]) {
+      expectFailure(() => validate(mounts), `${mounts} must fail K0`);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('K0 rejects a rollback that changes the baseline persistent volume topology', () => {
   const root = mkdtempSync(join(tmpdir(), 'classroompath-k0-baseline-'));
   try {
@@ -2431,6 +2462,8 @@ test('provisioning cleanup is ownership-bound and retryable after a partial comp
         `      ${apiDataVolume}) printf "${apiDataVolume}|classroompath-production|api-data\\n" ;;`,
         `      ${templatesVolume}) printf "${templatesVolume}|classroompath-production|windows_offline_installer_templates\\n" ;;`,
         `      ${artifactsVolume}) printf "${artifactsVolume}|classroompath-production|windows_offline_installer_artifacts\\n" ;;`,
+        '      classroompath-production_gateway-logs) printf "classroompath-production_gateway-logs|classroompath-production|gateway-logs\\n" ;;',
+        '      classroompath-production_api-logs) printf "classroompath-production_api-logs|classroompath-production|api-logs\\n" ;;',
         '      *) exit 1 ;;',
         '    esac',
         '    ;;',
@@ -2485,7 +2518,10 @@ test('provisioning cleanup is ownership-bound and retryable after a partial comp
       { DOCKER_LOG: dockerLog }
     );
     assert.match(output, /first=0 second=0 status=CLEANED/u);
-    assert.equal(readFileSync(dockerLog, 'utf8').trim().split('\n').length, 8);
+    const removals = readFileSync(dockerLog, 'utf8').trim().split('\n');
+    assert.equal(removals.length, 10);
+    assert.ok(removals.includes('volume:classroompath-production_gateway-logs'));
+    assert.ok(removals.includes('volume:classroompath-production_api-logs'));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

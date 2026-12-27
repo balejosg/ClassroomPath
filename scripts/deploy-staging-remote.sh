@@ -405,7 +405,15 @@ deploy_from_source() {
     docker compose build || return 1
   fi
 
-  docker compose up -d --force-recreate || return 1
+  local built_app_sha=""
+  local built_openpath_sha=""
+  built_app_sha="$(git -C "$APP_DIR" rev-parse HEAD)" || return 1
+  built_openpath_sha="$(git -C "$APP_DIR" rev-parse HEAD:upstream/openpath)" || return 1
+  upsert_env_file_var "$APP_DIR/config/.env" APP_SHA "$built_app_sha" || return 1
+  upsert_env_file_var "$APP_DIR/config/.env" OPENPATH_SHA "$built_openpath_sha" || return 1
+
+  APP_SHA="$built_app_sha" OPENPATH_SHA="$built_openpath_sha" \
+    docker compose up -d --force-recreate || return 1
   IMAGE_SOURCE="source-build"
   RESOLVED_GATEWAY_IMAGE="classroompath-gateway:local"
   RESOLVED_MIGRATIONS_IMAGE="classroompath-migrations:local"

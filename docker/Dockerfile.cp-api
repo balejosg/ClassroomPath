@@ -119,7 +119,7 @@ COPY config/runtime-environment-policy.catalog.json ./config/runtime-environment
 COPY api/drizzle.config.ts ./api/
 COPY api/src/db ./api/src/db
 
-RUN mkdir -p /app/data /app/react-spa/dist/downloads && chown -R node:node /app
+RUN mkdir -p /app/data /app/api/logs /app/react-spa/dist/downloads && chown -R node:node /app
 
 WORKDIR /app/api
 USER node

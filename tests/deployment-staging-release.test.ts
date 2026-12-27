@@ -275,7 +275,10 @@ printf 'state=%s\n' "$ROLLBACK_STATE"
         'RELEASE_ID=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
         'RC_RUN_ID=123',
         'APP_SHA=previous-sha',
-        'OPENPATH_SHA=cccccccccccccccccccccccccccccccccccccccc',
+        // Older snapshots do not record the OpenPath commit.
+        ...(mode.endsWith('legacy')
+          ? []
+          : ['OPENPATH_SHA=cccccccccccccccccccccccccccccccccccccccc']),
         'OPENPATH_CONTRACT_SHA256=dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd',
         `IMAGE_SOURCE=${imageSource}`,
         'OPENPATH_FIREFOX_ASSETS_IMAGE=firefox-assets:previous',
@@ -318,18 +321,26 @@ STAGING_ROLLBACK_READINESS_ATTEMPTS=1
 STAGING_ROLLBACK_READINESS_DELAY_SECONDS=0
 write_deploy_context() { :; }
 require_windows_offline_installer_runtime_pin() { return 0; }
-upsert_env_file_var() { return 0; }
+upsert_env_file_var() { printf 'env-file %s=%s\n' "$2" "$3" >&2; }
 remove_env_file_var() { return 0; }
+export APP_SHA=candidate-sha OPENPATH_SHA=candidate-openpath-sha
 compose_up_force_recreate_no_build() { docker compose up -d --force-recreate --no-build; }
 git() {
   printf 'git %s\n' "$*" >>"$CALLS_FILE"
   if [ "$ROLLBACK_MODE" = git ] && [ "$1" = checkout ]; then
     return 1
   fi
+  if [ "$1" = rev-parse ]; then
+    printf '%s\n' checked-out-openpath-sha
+  fi
   return 0
 }
 docker() {
   printf 'docker %s\n' "$*" >>"$CALLS_FILE"
+  if [ "$1" = compose ] && [ "$2" = up ]; then
+    # A child process only sees exported variables, as docker compose does.
+    bash -c 'printf "compose-up APP_SHA=%s OPENPATH_SHA=%s\n" "$APP_SHA" "$OPENPATH_SHA"' >&2
+  fi
   if [ "$1" = compose ]; then
     case "$2" in
       pull) [ "$ROLLBACK_MODE" = release-pull ] && return 1 ;;
@@ -701,6 +712,20 @@ bash "$2"
 
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /status=0 result=success current=present\n/u);
+  });
+
+  test('rollback starts the containers with the versions of the restored release', () => {
+    for (const mode of ['success', 'release-success', 'release-success-legacy']) {
+      const result = runRollbackHarness(mode);
+
+      assert.match(
+        result.stderr,
+        /compose-up APP_SHA=previous-sha OPENPATH_SHA=checked-out-openpath-sha\n/u,
+        mode
+      );
+      assert.match(result.stderr, /env-file APP_SHA=previous-sha\n/u, mode);
+      assert.match(result.stderr, /env-file OPENPATH_SHA=checked-out-openpath-sha\n/u, mode);
+    }
   });
 
   test('shared rollback readiness gate activates only after valid health and ready:true JSON', () => {

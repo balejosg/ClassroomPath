@@ -121,6 +121,7 @@ COPY VERSION ./VERSION
 
 RUN mkdir -p \
       /app/data \
+      /app/api/logs \
       /app/var/windows-offline-installer/templates \
       /app/var/windows-offline-installer/artifacts && \
     chown -R node:node /app && \

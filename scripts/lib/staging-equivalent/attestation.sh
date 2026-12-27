@@ -78,6 +78,7 @@ k_validate_attestation() {
   local expected_service=""
   local expected_name_var=""
   local volume_prefix=""
+  local gateway_mounts=""
   local durable_state_required="${K_ATTESTATION_DURABLE_STATE_REQUIRED:-1}"
 
   [ -f "$snapshot_file" ] || { k_error "K0 snapshot is missing: $snapshot_file"; return 1; }
@@ -119,7 +120,13 @@ k_validate_attestation() {
     LIVE_VOLUME_ARTIFACTS_NAME LIVE_VOLUME_ARTIFACTS_MOUNTPOINT; do
     k_require_snapshot_field "$snapshot_file" "$field" || return 1
   done
-  k_compare_snapshot_value K_EXPECTED_GATEWAY_DOWNLOAD_MOUNT "$snapshot_file" LIVE_GATEWAY_MOUNTS || return 1
+  # The gateway's log volume is optional: releases that predate it must still attest.
+  gateway_mounts=",$(k_read_required_file_value "$snapshot_file" LIVE_GATEWAY_MOUNTS),"
+  gateway_mounts="${gateway_mounts/",${K_COMPOSE_PROJECT}_gateway-logs|/app/api/logs|rw,"/,}"
+  [ "$gateway_mounts" = ",$K_EXPECTED_GATEWAY_DOWNLOAD_MOUNT," ] || {
+    k_error 'K0 gateway mounts differ from the expected topology'
+    return 1
+  }
   k_compare_snapshot_value K_EXPECTED_API_MOUNT "$snapshot_file" LIVE_API_DATA_MOUNT || return 1
   k_compare_snapshot_value K_EXPECTED_PROVISION_TEMPLATES_MOUNT "$snapshot_file" LIVE_PROVISION_TEMPLATES_MOUNT || return 1
   k_compare_snapshot_value K_EXPECTED_API_TEMPLATES_MOUNT "$snapshot_file" LIVE_API_TEMPLATES_MOUNT || return 1
@@ -366,6 +373,8 @@ k_snapshot_mounts() {
   local result=""
 
   raw="$(docker inspect -f '{{range .Mounts}}{{printf "%s|%s|%s|%t\n" .Name .Source .Destination .RW}}{{end}}' "$container_id")" || return 1
+  # Docker does not promise a mount order, and whole lists are compared as text.
+  raw="$(printf '%s\n' "$raw" | LC_ALL=C sort)" || return 1
   while IFS='|' read -r name source destination writable; do
     [ -n "$destination" ] || continue
     identity="${name:-$source}"

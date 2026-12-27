@@ -2,7 +2,7 @@
 
 > Status: maintained
 > Applies to: local and server Docker Compose deployment shape
-> Last verified: 2026-04-13
+> Last verified: 2026-12-27
 > Source of truth: `docs/DOCKER.md`
 
 Source files:
@@ -43,6 +43,19 @@ cp config/.env.example config/.env
 docker compose -f docker/docker-compose.yml up -d --build
 docker compose -f docker/docker-compose.yml ps
 ```
+
+## Logs
+
+- Each API writes `combined.log` and `error.log` under `/app/api/logs`, kept in the
+  named volumes `gateway-logs` and `api-logs`, so they survive a redeploy. Read them with
+  `docker exec classroompath-gateway tail -n 100 logs/combined.log` (same for
+  `classroompath-api`).
+- Docker's own container logs (`docker logs <container>`) are limited to three files of
+  10 MB per service and are lost when the container is recreated.
+- `SERVICE_VERSION` in the API containers comes from `APP_SHA` (gateway) and
+  `OPENPATH_SHA` (API). Compose does not take these from the `env_file` of the services:
+  on a manual recreate pass `--env-file config/.env`, which holds the values last persisted
+  by a deploy or rollback. Without them in the shell or that file, both show `unknown`.
 
 ## Nginx Proxy Manager Setup
 

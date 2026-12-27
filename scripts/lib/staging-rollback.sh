@@ -166,9 +166,9 @@ restore_previous_release_state() {
   if ! git submodule update --init --recursive --force; then
     staging_rollback_mark_failed || return 1
   fi
+  local checked_out_openpath_sha=""
+  checked_out_openpath_sha="$(git rev-parse --verify -q HEAD:upstream/openpath)" || checked_out_openpath_sha=""
   if [ "$v2_previous_release" -eq 1 ]; then
-    local checked_out_openpath_sha=""
-    checked_out_openpath_sha="$(git rev-parse HEAD:upstream/openpath)"
     if [ "$checked_out_openpath_sha" != "$OPENPATH_SHA" ]; then
       log_error "Checked-out OpenPath gitlink $checked_out_openpath_sha does not match Release Bundle OpenPath SHA $OPENPATH_SHA"
       staging_rollback_mark_failed || return 1
@@ -179,6 +179,17 @@ restore_previous_release_state() {
     staging_rollback_mark_failed || return 1
   fi
   export COMPOSE_PROJECT_NAME=classroompath-staging
+
+  # Compose reports these as the service versions. Older snapshots do not record
+  # the OpenPath commit, so take it from the restored checkout.
+  OPENPATH_SHA="$checked_out_openpath_sha"
+  export APP_SHA OPENPATH_SHA
+  if ! upsert_env_file_var "$app_dir/config/.env" APP_SHA "$APP_SHA"; then
+    staging_rollback_mark_failed || return 1
+  fi
+  if ! upsert_env_file_var "$app_dir/config/.env" OPENPATH_SHA "$OPENPATH_SHA"; then
+    staging_rollback_mark_failed || return 1
+  fi
 
   if ! upsert_env_file_var "$app_dir/config/.env" OPENPATH_WINDOWS_OFFLINE_TEMPLATE_VERSION "${OPENPATH_WINDOWS_OFFLINE_TEMPLATE_VERSION:-}"; then
     staging_rollback_mark_failed || return 1

@@ -627,6 +627,57 @@ test('source-build keeps its legacy build path outside the RC projection adapter
   assert.equal((source.match(/apply_release_runtime_projection_to_env_file/g) ?? []).length, 1);
 });
 
+test('source-build starts the containers with the versions of the checkout it builds', () => {
+  const tempDir = mkdtempSync(join(tmpdir(), 'classroompath-staging-source-build-'));
+  const functionPath = join(tempDir, 'fn.sh');
+  writeFileSync(
+    functionPath,
+    extractShellFunction(readFileSync(stagingRemoteScript, 'utf8'), 'deploy_from_source'),
+    'utf8'
+  );
+  try {
+    const result = spawnSync(
+      'bash',
+      [
+        '-c',
+        String.raw`set -u
+source "$1"
+APP_DIR="$2"
+export APP_SHA=stale-sha OPENPATH_SHA=stale-openpath-sha
+log_info() { :; }
+log_warn() { :; }
+write_release_state() { :; }
+remove_env_file_var() { :; }
+upsert_env_file_var() { printf 'env-file %s=%s\n' "$2" "$3"; }
+git() {
+  case "$*" in
+    *HEAD:upstream/openpath) printf '%s\n' built-openpath-sha ;;
+    *) printf '%s\n' built-sha ;;
+  esac
+}
+docker() {
+  if [ "$1 $2" = 'compose up' ]; then
+    bash -c 'printf "compose-up APP_SHA=%s OPENPATH_SHA=%s\n" "$APP_SHA" "$OPENPATH_SHA"'
+  fi
+}
+deploy_from_source
+`,
+        'staging-source-build',
+        functionPath,
+        tempDir,
+      ],
+      { cwd: projectRoot, encoding: 'utf8' }
+    );
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /compose-up APP_SHA=built-sha OPENPATH_SHA=built-openpath-sha\n/u);
+    assert.match(result.stdout, /env-file APP_SHA=built-sha\n/u);
+    assert.match(result.stdout, /env-file OPENPATH_SHA=built-openpath-sha\n/u);
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
 test('release-candidate staging prepares projection before the boundary and activates it only at switch', () => {
   const source = readFileSync(stagingRemoteScript, 'utf8');
   const prepare = extractShellFunction(source, 'staging_runtime_adapter_prepare');

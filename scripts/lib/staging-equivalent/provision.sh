@@ -28,7 +28,9 @@ k_require_fresh_runtime_resources() {
   for volume_name in \
     "$K_EXPECTED_API_DATA_VOLUME" \
     "$K_EXPECTED_TEMPLATES_VOLUME" \
-    "$K_EXPECTED_ARTIFACTS_VOLUME"; do
+    "$K_EXPECTED_ARTIFACTS_VOLUME" \
+    "${K_COMPOSE_PROJECT}_gateway-logs" \
+    "${K_COMPOSE_PROJECT}_api-logs"; do
     if PATH="$K_EFFECTIVE_HOST_PATH" docker volume inspect "$volume_name" >/dev/null 2>&1; then
       k_error "Provisioning refuses an existing persistent volume without a durable P: $volume_name"
       return 1
@@ -361,7 +363,9 @@ k_provision_cleanup_attempt() {
   for volume in \
     "${K_EXPECTED_API_DATA_VOLUME:-}|api-data" \
     "${K_EXPECTED_TEMPLATES_VOLUME:-}|windows_offline_installer_templates" \
-    "${K_EXPECTED_ARTIFACTS_VOLUME:-}|windows_offline_installer_artifacts"; do
+    "${K_EXPECTED_ARTIFACTS_VOLUME:-}|windows_offline_installer_artifacts" \
+    "${K_COMPOSE_PROJECT}_gateway-logs|gateway-logs" \
+    "${K_COMPOSE_PROJECT}_api-logs|api-logs"; do
     IFS='|' read -r volume_name expected_key <<< "$volume"
     [ -n "$volume_name" ] || { cleanup_failed=1; continue; }
     if PATH="$K_EFFECTIVE_HOST_PATH" docker volume inspect "$volume_name" >/dev/null 2>&1; then

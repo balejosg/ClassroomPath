@@ -7,11 +7,18 @@ networks:
   openpath_default:
     driver: bridge
 
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '3'
+
 services:
   # ClassroomPath Gateway API (handles multi-tenancy)
   # The gateway is the public-facing entry point. The upstream SSL proxy
   # forwards to host port 3000, so the gateway MUST be mapped there.
   gateway:
+    logging: *default-logging
     image: ${CLASSROOMPATH_GATEWAY_IMAGE:-classroompath-gateway:local}
     platform: ${CLASSROOMPATH_CONTAINER_PLATFORM:-linux/amd64}
     build:
@@ -27,10 +34,12 @@ services:
     environment:
       - CP_PORT=3001
       - OPENPATH_API_URL=http://api:3000
+      - SERVICE_VERSION=${APP_SHA:-unknown}
     extra_hosts:
       - 'host.docker.internal:host-gateway'
     volumes:
       - /srv/classroompath/downloads:/app/react-spa/dist/downloads:ro
+      - gateway-logs:/app/api/logs
     depends_on:
       - api
     healthcheck:
@@ -47,6 +56,7 @@ services:
   # OpenPath owns template provisioning. The gateway never sees the template
   # or personalized artifact volume.
   windows-offline-installer-provision:
+    logging: *default-logging
     image: ${OPENPATH_API_IMAGE:-classroompath-api:local}
     platform: ${CLASSROOMPATH_CONTAINER_PLATFORM:-linux/amd64}
     build:
@@ -82,6 +92,7 @@ services:
   # OpenPath API (core functionality)
   # Internal only - accessed by gateway via Docker network (http://api:3000)
   api:
+    logging: *default-logging
     image: ${OPENPATH_API_IMAGE:-classroompath-api:local}
     platform: ${CLASSROOMPATH_CONTAINER_PLATFORM:-linux/amd64}
     build:
@@ -96,6 +107,7 @@ services:
     environment:
       # OpenPath runs behind the ClassroomPath gateway; trust one proxy hop.
       - TRUST_PROXY=1
+      - SERVICE_VERSION=${OPENPATH_SHA:-unknown}
       - JWT_ACCESS_EXPIRY=${JWT_ACCESS_EXPIRY:-24h}
       - JWT_REFRESH_EXPIRY=${JWT_REFRESH_EXPIRY:-30d}
       # Name and logo for the web panel and the browser blocked page.
@@ -118,6 +130,7 @@ services:
       - 'host.docker.internal:host-gateway'
     volumes:
       - api-data:/app/data
+      - api-logs:/app/api/logs
       # Deploys persist OPENPATH_FIREFOX_RELEASE_DIR in config/.env. The fallback is
       # relative to this file (<deploy_root>/app/docker), so a manual recreate
       # without the variable still mounts <deploy_root>/openpath-firefox-release/current
@@ -141,6 +154,7 @@ services:
 
   # SPA static server (nginx)
   spa:
+    logging: *default-logging
     image: ${CLASSROOMPATH_SPA_IMAGE:-classroompath-spa:local}
     platform: ${CLASSROOMPATH_CONTAINER_PLATFORM:-linux/amd64}
     build:
@@ -162,5 +176,7 @@ services:
 
 volumes:
   api-data:
+  gateway-logs:
+  api-logs:
   windows_offline_installer_templates:
   windows_offline_installer_artifacts:

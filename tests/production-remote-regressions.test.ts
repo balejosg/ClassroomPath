@@ -130,6 +130,9 @@ case "\${1:-}" in
     exit 0
     ;;
   compose)
+    if [ "\${2:-}" = up ]; then
+      printf 'compose-env APP_SHA=%s OPENPATH_SHA=%s\n' "\${APP_SHA:-}" "\${OPENPATH_SHA:-}" >> "\$CALLS_FILE"
+    fi
     case "\${2:-}" in
       version|pull|up|down|ps)
         [ "\${2:-}" = ps ] && printf 'classroompath-gateway healthy\\n'
@@ -963,6 +966,10 @@ exit 97
         `missing restored runtime field: ${line}`
       );
     }
+    assert.match(
+      readFileSync(callsFile, 'utf8'),
+      new RegExp(`compose-env APP_SHA=${'2'.repeat(40)} OPENPATH_SHA=${'3'.repeat(40)}\\n`, 'u')
+    );
   } finally {
     rmSync(tempDir, { recursive: true, force: true });
   }
