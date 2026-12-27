@@ -809,3 +809,73 @@ test.describe('Responsive wrapper layout smoke', () => {
     );
   });
 });
+
+for (const width of [390, 1280]) {
+  test.describe(`Register divider at ${String(width)}`, () => {
+    test.use({ viewport: { width, height: 844 }, hasTouch: false, isMobile: false });
+
+    test('keeps its line apart from the button and the form @responsive', async ({ page }) => {
+      await mockWrapperData(page);
+      await page.goto('/register');
+      await loaded(page.getByTestId('register-email'));
+      // Without a Google client the button above ends in a retry, which makes it taller.
+      await loaded(
+        page.getByRole('button', {
+          name: translateClassroomPathText('en', 'google.retry'),
+          exact: true,
+        })
+      );
+
+      const gaps = await page.locator('form').evaluate((form) => {
+        const line = form.previousElementSibling as Element;
+        const google = line.previousElementSibling?.querySelector(
+          '[data-testid="google-login-container"]'
+        ) as Element;
+        const label = form.querySelector('label') as Element;
+        const drawn = line.getBoundingClientRect();
+        return {
+          above: Math.round(drawn.top - google.getBoundingClientRect().bottom),
+          below: Math.round(label.getBoundingClientRect().top - drawn.bottom),
+        };
+      });
+
+      expect(gaps).toEqual({ above: 24, below: 24 });
+    });
+  });
+}
+
+for (const language of ['en', 'es'] as const) {
+  test.describe(`Groups header beside the sidebar in ${language}`, () => {
+    // The narrowest width with the desktop layout, with the wrapper's button in the header.
+    test.use({ viewport: { width: 1280, height: 800 }, hasTouch: false, isMobile: false });
+
+    test('keeps each button label on one line @responsive', async ({ page }) => {
+      await mockWrapperData(page);
+      await page.addInitScript(
+        (locale) => localStorage.setItem('openpath.locale', locale),
+        language
+      );
+      await signIn(page);
+      await page.goto('/policies');
+
+      const tabs = ['tabMy', 'tabAll', 'tabLibrary'].map((key) =>
+        page.getByRole('button', {
+          name: new RegExp(`^${translateProductText(language, `groups.header.${key}`)}`),
+        })
+      );
+      const actions = [
+        translateProductText(language, 'groups.header.newGroup'),
+        translateClassroomPathText(language, 'groupLibrary.openAriaLabel'),
+      ].map((name) => page.getByRole('button', { name, exact: true }));
+      for (const button of [...tabs, ...actions]) {
+        await loaded(button);
+        const lines = await drawnLines(button);
+        expect.soft(lines.length, lines.join(' / ')).toBe(1);
+      }
+      expect(
+        await page.locator('main').evaluate((element) => element.scrollWidth - element.clientWidth),
+        'main, px wider than its space'
+      ).toBe(0);
+    });
+  });
+}
