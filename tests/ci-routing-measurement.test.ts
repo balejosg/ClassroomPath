@@ -35,7 +35,7 @@ test('buildCiRoutingMeasurement records representative ClassroomPath CI routing 
     [
       {
         name: 'openpath-gitlink-only',
-        lanes: ['product-validation'],
+        lanes: ['product-validation', 'release-automation'],
         owner: 'release-engineering',
       },
       {

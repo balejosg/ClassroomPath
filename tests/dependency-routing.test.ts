@@ -108,6 +108,16 @@ describe('dependency-aware CI routing', () => {
     assert.equal(scopesFor(['tests/windows-integrity-refresh.test.ts']).ops_regression, 'true');
   });
 
+  test('moving the OpenPath pointer also runs the regression suites', () => {
+    // Some of them read files inside the submodule, so the pointer can break them.
+    assert.deepEqual(scopesFor(['upstream/openpath']), {
+      ci_relevant: 'true',
+      product_validation: 'true',
+      ops_regression: 'false',
+      release_automation: 'true',
+    });
+  });
+
   test('root dependency routing is represented by one canonical domain', () => {
     assert.deepEqual(summarizeVerificationDomains(['package-lock.json']).matchedDomains, [
       'root-dependency-contract',

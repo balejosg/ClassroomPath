@@ -37,14 +37,20 @@ const RELEASE_SUITES = new Set(
   resolveRegressionPlan('release-automation').filter((suite) => !OPS_SUITES.has(suite))
 );
 
+const OPENPATH_POINTER = 'upstream/openpath';
+
 function summarizeValidationScopes(changedFiles) {
   const domains = flattenVerifyDomainPolicies();
   const matchedDomains = changedFiles.flatMap((filePath) =>
     domains.filter((domain) => domain.pattern.test(filePath))
   );
 
+  // Regression suites also read files of the submodule: a pointer-only change can break
+  // them, and without this lane the failure would surface on a later, unrelated commit.
   const releaseAutomation =
-    changedFiles.some((filePath) => RELEASE_SUITES.has(filePath)) ||
+    changedFiles.some(
+      (filePath) => filePath === OPENPATH_POINTER || RELEASE_SUITES.has(filePath)
+    ) ||
     matchedDomains.some(
       (domain) =>
         domain.capabilities.verificationScope === 'release-automation' ||
