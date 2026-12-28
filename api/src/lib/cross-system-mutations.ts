@@ -141,16 +141,21 @@ export async function setMutationOperationProgress(
 
 /**
  * Restart an operation from the beginning so a new intent is not mistaken for
- * an earlier one. New metadata and userId replace the stored ones, clearing
- * actors and ownership from the previous run.
+ * an earlier one. Optional metadata, userId and organizationId replace the
+ * stored ones, clearing actors, ownership and the previous tenant link.
  */
 export async function restartMutationOperation(
   operation: MutationOperationRecord,
-  metadata?: Record<string, unknown>,
-  userId?: string | null
+  overrides: {
+    metadata?: Record<string, unknown>;
+    userId?: string | null;
+    organizationId?: string | null;
+  } = {}
 ): Promise<MutationOperationRecord> {
-  const nextMetadata = metadata ?? operation.metadata;
-  const nextUserId = userId === undefined ? operation.userId : userId;
+  const nextMetadata = overrides.metadata ?? operation.metadata;
+  const nextUserId = overrides.userId === undefined ? operation.userId : overrides.userId;
+  const nextOrganizationId =
+    overrides.organizationId === undefined ? operation.organizationId : overrides.organizationId;
 
   await setMutationOperationProgress(operation.id, {
     step: 'pending',
@@ -158,7 +163,8 @@ export async function restartMutationOperation(
     result: {},
     lastError: null,
     metadata: nextMetadata,
-    userId,
+    userId: overrides.userId,
+    organizationId: overrides.organizationId,
   });
 
   return {
@@ -169,6 +175,7 @@ export async function restartMutationOperation(
     lastError: null,
     metadata: nextMetadata,
     userId: nextUserId,
+    organizationId: nextOrganizationId,
   };
 }
 

@@ -58,6 +58,26 @@ export async function getSingleMembershipOrThrow(
   return memberships[0] ?? null;
 }
 
+export async function membershipExists(params: {
+  membershipId: string;
+  userId: string;
+  organizationId: string;
+}): Promise<boolean> {
+  const [membership] = await db
+    .select({ id: schema.cpMemberships.id })
+    .from(schema.cpMemberships)
+    .where(
+      and(
+        eq(schema.cpMemberships.id, params.membershipId),
+        eq(schema.cpMemberships.userId, params.userId),
+        eq(schema.cpMemberships.organizationId, params.organizationId)
+      )
+    )
+    .limit(1);
+
+  return Boolean(membership);
+}
+
 export async function assertNoExistingMembershipOrThrow(userId: string): Promise<void> {
   const memberships = await listMembershipsForUser(userId);
   if (memberships.length > 0) {

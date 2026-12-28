@@ -5,6 +5,7 @@ import assert from 'node:assert';
 import { eq } from 'drizzle-orm';
 
 import { db, schema } from '../../src/db/index.js';
+import { openpathDb, openpathSchema } from '../../src/db/openpath.js';
 import {
   bearerAuth,
   parseTRPC,
@@ -312,5 +313,115 @@ describe('ClassroomPath onboarding policy integration', { concurrency: 1 }, asyn
       bearerAuth(token)
     );
     assert.strictEqual(createResponse.status, 200);
+  });
+
+  test('creates a second organization after another admin removes the creator from the first', async () => {
+    setProductionPolicyEnv();
+    process.env.CP_ALLOW_SELF_SERVICE_ORGS = 'true';
+    process.env.CP_ALLOW_ORG_DIRECTORY = 'true';
+
+    const creatorId = uniqueOrgId('policy-recreate-creator');
+    const creatorEmail = uniqueEmail('policy-recreate-creator');
+    const creatorToken = await issueToken(creatorId, creatorEmail, 'Creator A');
+
+    const createFirst = await trpcMutate(
+      integration.baseUrl,
+      'onboarding.createOrganization',
+      { name: 'Centro A' },
+      bearerAuth(creatorToken)
+    );
+    assert.strictEqual(createFirst.status, 200);
+    const firstParsed = (await parseTRPC(createFirst)) as {
+      data?: { organizationId?: string };
+    };
+    const firstOrganizationId = firstParsed.data?.organizationId;
+    assert.ok(firstOrganizationId);
+
+    const otherAdminId = uniqueOrgId('policy-recreate-admin');
+    const otherAdminEmail = uniqueEmail('policy-recreate-admin');
+    await ensureOpenPathUser({
+      userId: otherAdminId,
+      email: otherAdminEmail,
+      name: 'Other Admin',
+    });
+    const otherAdminToken = signToken({
+      jwtSecret: TEST_JWT_SECRET,
+      userId: otherAdminId,
+      email: otherAdminEmail,
+      name: 'Other Admin',
+      roles: [{ role: 'admin', groupIds: [] }],
+    });
+    await db.insert(schema.cpMemberships).values({
+      id: uniqueOrgId('mem-policy-recreate-admin'),
+      userId: otherAdminId,
+      organizationId: firstOrganizationId,
+      role: 'admin',
+      invitedBy: null,
+    });
+    await openpathDb.insert(openpathSchema.roles).values({
+      id: uniqueOrgId('role-policy-recreate-admin'),
+      userId: otherAdminId,
+      role: 'admin',
+      groupIds: [],
+      createdBy: otherAdminId,
+    });
+    await db.insert(schema.cpOrganizationEntitlements).values({
+      organizationId: firstOrganizationId,
+      source: 'manual_admin',
+      status: 'active',
+      productKind: 'annual',
+      classroomLimit: 100,
+      grantedBy: otherAdminId,
+    });
+
+    const removeCreator = await trpcMutate(
+      integration.baseUrl,
+      'users.delete',
+      { id: creatorId },
+      bearerAuth(otherAdminToken)
+    );
+    assert.strictEqual(removeCreator.status, 200);
+
+    const createSecond = await trpcMutate(
+      integration.baseUrl,
+      'onboarding.createOrganization',
+      { name: 'Centro B' },
+      bearerAuth(creatorToken)
+    );
+    assert.strictEqual(createSecond.status, 200);
+    const secondParsed = (await parseTRPC(createSecond)) as {
+      data?: { organizationId?: string };
+    };
+    const secondOrganizationId = secondParsed.data?.organizationId;
+    assert.ok(secondOrganizationId);
+    assert.notStrictEqual(secondOrganizationId, firstOrganizationId);
+
+    const creatorMemberships = await db
+      .select()
+      .from(schema.cpMemberships)
+      .where(eq(schema.cpMemberships.userId, creatorId));
+    assert.strictEqual(creatorMemberships.length, 1);
+    assert.strictEqual(creatorMemberships[0]?.organizationId, secondOrganizationId);
+    assert.strictEqual(creatorMemberships[0]?.role, 'admin');
+
+    const creatorRoles = await openpathDb
+      .select()
+      .from(openpathSchema.roles)
+      .where(eq(openpathSchema.roles.userId, creatorId));
+    assert.strictEqual(creatorRoles.length, 1);
+    assert.strictEqual(String(creatorRoles[0]?.role), 'admin');
+
+    const [oldOrganization] = await db
+      .select()
+      .from(schema.cpOrganizations)
+      .where(eq(schema.cpOrganizations.id, firstOrganizationId));
+    assert.strictEqual(oldOrganization?.name, 'Centro A');
+    const oldOrganizationMemberships = await db
+      .select()
+      .from(schema.cpMemberships)
+      .where(eq(schema.cpMemberships.organizationId, firstOrganizationId));
+    assert.strictEqual(oldOrganizationMemberships.length, 1);
+    assert.strictEqual(oldOrganizationMemberships[0]?.userId, otherAdminId);
+    assert.strictEqual(oldOrganizationMemberships[0]?.role, 'admin');
   });
 });

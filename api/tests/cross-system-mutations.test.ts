@@ -88,11 +88,17 @@ describe('cross-system-mutations', () => {
     });
   });
 
-  test('restartMutationOperation clears progress and stores the new metadata and userId', async () => {
+  test('restartMutationOperation clears progress and stores the new metadata, userId and organizationId', async () => {
     await withTestDbLock(async () => {
+      await db.insert(schema.cpOrganizations).values({
+        id: 'org_restart',
+        name: 'Restart Org',
+        createdBy: 'user-3',
+      });
       const operation = await getOrCreateMutationOperation({
         operationType: 'test.restart',
         idempotencyKey: 'user-3',
+        organizationId: 'org_restart',
         userId: 'user-3',
         metadata: { actedBy: 'old-actor' },
       });
@@ -106,15 +112,16 @@ describe('cross-system-mutations', () => {
       const completed = await getMutationOperationById(operation.id);
       assert.ok(completed);
 
-      const restarted = await restartMutationOperation(
-        completed,
-        { actedBy: 'new-actor', role: 'admin' },
-        'user-4'
-      );
+      const restarted = await restartMutationOperation(completed, {
+        metadata: { actedBy: 'new-actor', role: 'admin' },
+        userId: 'user-4',
+        organizationId: null,
+      });
 
       assert.strictEqual(restarted.status, 'in_progress');
       assert.strictEqual(restarted.currentStep, 'pending');
       assert.strictEqual(restarted.userId, 'user-4');
+      assert.strictEqual(restarted.organizationId, null);
       assert.deepStrictEqual(restarted.result, {});
       assert.strictEqual(restarted.lastError, null);
       assert.deepStrictEqual(restarted.metadata, { actedBy: 'new-actor', role: 'admin' });
@@ -124,6 +131,7 @@ describe('cross-system-mutations', () => {
       assert.strictEqual(stored.status, 'in_progress');
       assert.strictEqual(stored.currentStep, 'pending');
       assert.strictEqual(stored.userId, 'user-4');
+      assert.strictEqual(stored.organizationId, null);
       assert.deepStrictEqual(stored.result, {});
       assert.strictEqual(stored.lastError, null);
       assert.deepStrictEqual(stored.metadata, { actedBy: 'new-actor', role: 'admin' });

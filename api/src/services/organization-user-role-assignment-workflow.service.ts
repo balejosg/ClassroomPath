@@ -44,9 +44,11 @@ export async function assignOrganizationUserRoleWorkflow(
   const operation =
     storedOperation.status === 'completed'
       ? await restartMutationOperation(storedOperation, {
-          actedBy: params.actedBy,
-          role: params.role,
-          groupIds: [...params.groupIds],
+          metadata: {
+            actedBy: params.actedBy,
+            role: params.role,
+            groupIds: [...params.groupIds],
+          },
         })
       : storedOperation;
   const storedResult = getMutationResult<AssignedRoleResult>(operation);

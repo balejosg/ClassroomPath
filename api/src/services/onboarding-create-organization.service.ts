@@ -3,26 +3,49 @@ import { db, schema } from '../db/index.js';
 import { generateId } from '../lib/id.js';
 import { getOrCreateOrganizationMutationOperation } from '../lib/organization-mutation-workflow/operations.js';
 import { runLocalFirstMutationWorkflow } from '../lib/cross-system-workflow-engine.js';
-import { getMutationResult } from '../lib/cross-system-mutations.js';
+import { getMutationResult, restartMutationOperation } from '../lib/cross-system-mutations.js';
 import { synchronizeOpenPathRole } from '../lib/openpath-roles.js';
 import { throwConflictOnUniqueViolation } from '../lib/pg-errors.js';
-import { SINGLE_ORG_MEMBERSHIP_MESSAGE } from '../lib/tenant-memberships.js';
+import { SINGLE_ORG_MEMBERSHIP_MESSAGE, membershipExists } from '../lib/tenant-memberships.js';
 import { assertCanStartOnboarding } from './onboarding-status.service.js';
 
 export async function createOrganization(
   name: string,
   userId: string
 ): Promise<{ organizationId: string; membershipId: string }> {
-  const operation = await getOrCreateOrganizationMutationOperation({
+  const storedOperation = await getOrCreateOrganizationMutationOperation({
     kind: 'onboardingCreateOrganization',
     userId,
     name,
   });
 
   const storedResult = getMutationResult<{ organizationId: string; membershipId: string }>(
-    operation
+    storedOperation
   );
-  let localResult = storedResult;
+  const storedMembershipId = storedResult?.membershipId;
+  const storedOrganizationId = storedResult?.organizationId;
+  const storedMembershipStillExists =
+    typeof storedMembershipId === 'string' &&
+    storedMembershipId.length > 0 &&
+    typeof storedOrganizationId === 'string' &&
+    storedOrganizationId.length > 0 &&
+    (await membershipExists({
+      membershipId: storedMembershipId,
+      userId,
+      organizationId: storedOrganizationId,
+    }));
+
+  // The key only names the user, so a saved result is valid only while the
+  // membership it created still exists. Otherwise start over with the new name
+  // and detach the operation from the previous organization.
+  const operation = storedMembershipStillExists
+    ? storedOperation
+    : await restartMutationOperation(storedOperation, {
+        metadata: { name },
+        userId,
+        organizationId: null,
+      });
+  let localResult = storedMembershipStillExists ? storedResult : null;
 
   if (operation.status === 'completed' && localResult) {
     return localResult;

@@ -3,6 +3,11 @@ import assert from 'node:assert';
 import { eq, inArray } from 'drizzle-orm';
 import { db, schema } from '../src/db/index.js';
 import { openpathDb, openpathSchema } from '../src/db/openpath.js';
+import {
+  getMutationOperationById,
+  setMutationOperationProgress,
+} from '../src/lib/cross-system-mutations.js';
+import { getOrCreateOrganizationMutationOperation } from '../src/lib/organization-mutation-workflow/operations.js';
 import * as openpathRolesLib from '../src/lib/openpath-roles.js';
 import { createOrganization } from '../src/services/onboarding-create-organization.service.js';
 import { withTestDbLock } from './test-utils.js';
@@ -148,6 +153,120 @@ describe('onboarding-create-organization.service', () => {
       assert.strictEqual(memberships.length, 1);
       assert.strictEqual(operations.length, 1);
       assert.strictEqual(operations[0]?.status, 'completed');
+    });
+  });
+
+  it('completes a failed operation when the stored membership still exists', async () => {
+    const userId = nextUserId('failed-existing');
+    await withTestDbLock(async () => {
+      await seedOpenPathUser({
+        userId,
+        email: `${userId}@example.com`,
+        name: 'Failed Existing User',
+      });
+
+      const organizationId = `org_failed_existing_${RUN_ID}_${userCounter}`;
+      const membershipId = `mem_failed_existing_${RUN_ID}_${userCounter}`;
+      trackedOrganizationIds.add(organizationId);
+      await db.insert(schema.cpOrganizations).values({
+        id: organizationId,
+        name: 'Existing School',
+        createdBy: userId,
+      });
+      await db.insert(schema.cpMemberships).values({
+        id: membershipId,
+        userId,
+        organizationId,
+        role: 'admin',
+        invitedBy: null,
+      });
+      const operation = await getOrCreateOrganizationMutationOperation({
+        kind: 'onboardingCreateOrganization',
+        userId,
+        name: 'Existing School',
+      });
+      await setMutationOperationProgress(operation.id, {
+        step: 'failed',
+        status: 'failed',
+        organizationId,
+        result: { organizationId, membershipId },
+        lastError: { message: 'sync failed' },
+      });
+
+      const result = await createOrganization('Attempted Another School', userId);
+
+      assert.deepStrictEqual(result, { organizationId, membershipId });
+      const organizations = await db
+        .select()
+        .from(schema.cpOrganizations)
+        .where(eq(schema.cpOrganizations.createdBy, userId));
+      const memberships = await db
+        .select()
+        .from(schema.cpMemberships)
+        .where(eq(schema.cpMemberships.userId, userId));
+      const stored = await getMutationOperationById(operation.id);
+      assert.strictEqual(organizations.length, 1);
+      assert.strictEqual(organizations[0]?.id, organizationId);
+      assert.strictEqual(memberships.length, 1);
+      assert.strictEqual(memberships[0]?.id, membershipId);
+      assert.strictEqual(stored?.status, 'completed');
+      assert.deepStrictEqual(stored?.result, { organizationId, membershipId });
+    });
+  });
+
+  it('starts over a failed operation whose stored membership no longer exists', async () => {
+    const userId = nextUserId('failed-missing');
+    await withTestDbLock(async () => {
+      await seedOpenPathUser({
+        userId,
+        email: `${userId}@example.com`,
+        name: 'Failed Missing User',
+      });
+
+      const oldOrganizationId = `org_failed_missing_${RUN_ID}_${userCounter}`;
+      const oldMembershipId = `mem_failed_missing_${RUN_ID}_${userCounter}`;
+      trackedOrganizationIds.add(oldOrganizationId);
+      await db.insert(schema.cpOrganizations).values({
+        id: oldOrganizationId,
+        name: 'Old School',
+        createdBy: userId,
+      });
+      const operation = await getOrCreateOrganizationMutationOperation({
+        kind: 'onboardingCreateOrganization',
+        userId,
+        name: 'Old School',
+      });
+      await setMutationOperationProgress(operation.id, {
+        step: 'failed',
+        status: 'failed',
+        organizationId: oldOrganizationId,
+        result: { organizationId: oldOrganizationId, membershipId: oldMembershipId },
+        lastError: { message: 'sync failed' },
+      });
+
+      const result = await createOrganization('New School', userId);
+      trackedOrganizationIds.add(result.organizationId);
+
+      assert.notStrictEqual(result.organizationId, oldOrganizationId);
+      assert.notStrictEqual(result.membershipId, oldMembershipId);
+      const memberships = await db
+        .select()
+        .from(schema.cpMemberships)
+        .where(eq(schema.cpMemberships.userId, userId));
+      assert.strictEqual(memberships.length, 1);
+      assert.strictEqual(memberships[0]?.id, result.membershipId);
+      assert.strictEqual(memberships[0]?.organizationId, result.organizationId);
+      assert.strictEqual(memberships[0]?.role, 'admin');
+      const [oldOrganization] = await db
+        .select()
+        .from(schema.cpOrganizations)
+        .where(eq(schema.cpOrganizations.id, oldOrganizationId));
+      assert.strictEqual(oldOrganization?.name, 'Old School');
+      const stored = await getMutationOperationById(operation.id);
+      assert.strictEqual(stored?.status, 'completed');
+      assert.strictEqual(stored?.organizationId, result.organizationId);
+      assert.deepStrictEqual(stored?.metadata, { name: 'New School' });
+      assert.deepStrictEqual(stored?.result, result);
     });
   });
 

@@ -37,7 +37,7 @@ export async function deleteOrganizationUser(params: {
   // result belongs to an earlier membership. Always restart; the local delete
   // step is safe to repeat.
   const operation = await restartMutationOperation(storedOperation, {
-    actedBy: params.actedBy,
+    metadata: { actedBy: params.actedBy },
   });
 
   await runLocalFirstMutationWorkflow({

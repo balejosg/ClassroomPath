@@ -65,12 +65,18 @@ export async function createOrganizationGroupFromRules(
       });
     }
 
-    operation = await restartMutationOperation(storedOperation, facts.metadata, facts.userId);
+    operation = await restartMutationOperation(storedOperation, {
+      metadata: facts.metadata,
+      userId: facts.userId,
+    });
     storedResult = null;
   } else if (storedResult && !(await getGroupById(storedResult.groupId))) {
     // An unfinished operation whose upstream group vanished must start over.
     // Restarting also refreshes metadata and userId from the current request.
-    operation = await restartMutationOperation(storedOperation, facts.metadata, facts.userId);
+    operation = await restartMutationOperation(storedOperation, {
+      metadata: facts.metadata,
+      userId: facts.userId,
+    });
     storedResult = null;
   }
 

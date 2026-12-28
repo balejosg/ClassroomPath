@@ -35,7 +35,7 @@ export async function revokeOrganizationUserRole(params: {
   // result from an earlier role change is stale. Always restart; repeating the
   // local role update is safe.
   const operation = await restartMutationOperation(storedOperation, {
-    actedBy: params.actedBy,
+    metadata: { actedBy: params.actedBy },
   });
 
   await runLocalFirstMutationWorkflow({
