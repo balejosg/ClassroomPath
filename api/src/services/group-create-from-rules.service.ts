@@ -1,9 +1,13 @@
 import { TRPCError } from '@trpc/server';
+import { and, eq } from 'drizzle-orm';
 
-import type { WhitelistGroupRow } from '../db/openpath-repos/groups.repo.js';
+import { db } from '../db/index.js';
+import * as schema from '../db/schema.js';
+import { getGroupById, type WhitelistGroupRow } from '../db/openpath-repos/groups.repo.js';
 import { throwConflictOnUniqueViolation } from '../lib/pg-errors.js';
 import { getOrCreateOrganizationMutationOperation } from '../lib/organization-mutation-workflow/operations.js';
-import { getMutationResult } from '../lib/cross-system-mutations.js';
+import { buildOrganizationMutationOperation } from '../lib/organization-mutation-workflow/catalog.js';
+import { getMutationResult, restartMutationOperation } from '../lib/cross-system-mutations.js';
 import {
   normalizeOrganizationGroupFromRulesParams,
   type CreateOrganizationGroupFromRulesParams,
@@ -19,8 +23,8 @@ export async function createOrganizationGroupFromRules(
   visibility: string;
 }> {
   const normalized = normalizeOrganizationGroupFromRulesParams(params);
-  const operation = await getOrCreateOrganizationMutationOperation({
-    kind: 'groupCreate',
+  const mutation = {
+    kind: 'groupCreate' as const,
     organizationId: normalized.organizationId,
     actorUserId: normalized.actorUserId,
     actorRole: normalized.actorRole,
@@ -29,19 +33,45 @@ export async function createOrganizationGroupFromRules(
     publicName: normalized.publicName,
     rules: normalized.rules,
     visibility: normalized.visibility,
-  });
+  };
+  const storedOperation = await getOrCreateOrganizationMutationOperation(mutation);
+  const facts = buildOrganizationMutationOperation(mutation);
 
-  const storedResult = getMutationResult<{
+  let storedResult = getMutationResult<{
     groupId: string;
     publicName: string;
     visibility: string;
-  }>(operation);
+  }>(storedOperation);
+  let operation = storedOperation;
 
-  if (operation.status === 'completed' && storedResult) {
-    throw new TRPCError({
-      code: 'CONFLICT',
-      message: 'Ya existe un grupo con ese identificador (slug)',
-    });
+  if (operation.status === 'completed') {
+    const [link] = await db
+      .select({ id: schema.cpOrganizationGroups.id })
+      .from(schema.cpOrganizationGroups)
+      .where(
+        and(
+          eq(schema.cpOrganizationGroups.organizationId, normalized.organizationId),
+          eq(schema.cpOrganizationGroups.publicName, normalized.publicName)
+        )
+      )
+      .limit(1);
+
+    // A completed operation only blocks the name while the organization still
+    // links that publicName; a deleted group frees the name for a fresh start.
+    if (link) {
+      throw new TRPCError({
+        code: 'CONFLICT',
+        message: 'Ya existe un grupo con ese identificador (slug)',
+      });
+    }
+
+    operation = await restartMutationOperation(storedOperation, facts.metadata, facts.userId);
+    storedResult = null;
+  } else if (storedResult && !(await getGroupById(storedResult.groupId))) {
+    // An unfinished operation whose upstream group vanished must start over.
+    // Restarting also refreshes metadata and userId from the current request.
+    operation = await restartMutationOperation(storedOperation, facts.metadata, facts.userId);
+    storedResult = null;
   }
 
   try {

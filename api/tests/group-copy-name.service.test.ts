@@ -1,9 +1,19 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
+import { eq } from 'drizzle-orm';
 
 import { sanitizeSlug } from '@openpath/shared/slug';
 
-import { findAvailableName } from '../src/services/group-copy-name.service.js';
+import { db, schema } from '../src/db/index.js';
+import {
+  getOrCreateMutationOperation,
+  setMutationOperationProgress,
+} from '../src/lib/cross-system-mutations.js';
+import {
+  findAvailableGroupPublicName,
+  findAvailableName,
+} from '../src/services/group-copy-name.service.js';
+import { withTestDbLock } from './test-db.js';
 
 describe('group-copy-name.service', () => {
   describe('sanitizeSlug', () => {
@@ -67,6 +77,67 @@ describe('group-copy-name.service', () => {
 
       assert.ok(name.startsWith('template-'));
       assert.ok(name.length <= 50);
+    });
+  });
+
+  describe('findAvailableGroupPublicName', () => {
+    it('ignores completed creation operations and only checks current organization groups', async () => {
+      const organizationId = `org-copy-name-${Date.now()}`;
+      await withTestDbLock(async () => {
+        try {
+          await db.insert(schema.cpOrganizations).values({
+            id: organizationId,
+            name: 'Copy Name Org',
+            createdBy: 'admin-copy-name',
+          });
+
+          const operation = await getOrCreateMutationOperation({
+            operationType: 'groups.create_group',
+            idempotencyKey: `${organizationId}:copy-name`,
+            organizationId,
+            userId: 'admin-copy-name',
+            metadata: { publicName: 'copy-name' },
+          });
+          await setMutationOperationProgress(operation.id, {
+            step: 'completed',
+            status: 'completed',
+            result: {
+              groupId: 'grp_copied_once',
+              publicName: 'copy-name',
+              visibility: 'private',
+            },
+            completed: true,
+          });
+
+          assert.strictEqual(
+            await findAvailableGroupPublicName({ organizationId, baseName: 'copy-name' }),
+            'copy-name'
+          );
+
+          await db.insert(schema.cpOrganizationGroups).values({
+            id: `link-copy-name-${Date.now()}`,
+            organizationId,
+            groupId: 'grp_copied_once',
+            publicName: 'copy-name',
+            visibility: 'private',
+          });
+
+          assert.strictEqual(
+            await findAvailableGroupPublicName({ organizationId, baseName: 'copy-name' }),
+            'copy-name-2'
+          );
+        } finally {
+          await db
+            .delete(schema.cpOrganizationGroups)
+            .where(eq(schema.cpOrganizationGroups.organizationId, organizationId));
+          await db
+            .delete(schema.cpMutationOperations)
+            .where(eq(schema.cpMutationOperations.organizationId, organizationId));
+          await db
+            .delete(schema.cpOrganizations)
+            .where(eq(schema.cpOrganizations.id, organizationId));
+        }
+      });
     });
   });
 });

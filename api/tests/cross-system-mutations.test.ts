@@ -88,7 +88,7 @@ describe('cross-system-mutations', () => {
     });
   });
 
-  test('restartMutationOperation clears progress and stores the new metadata', async () => {
+  test('restartMutationOperation clears progress and stores the new metadata and userId', async () => {
     await withTestDbLock(async () => {
       const operation = await getOrCreateMutationOperation({
         operationType: 'test.restart',
@@ -106,13 +106,15 @@ describe('cross-system-mutations', () => {
       const completed = await getMutationOperationById(operation.id);
       assert.ok(completed);
 
-      const restarted = await restartMutationOperation(completed, {
-        actedBy: 'new-actor',
-        role: 'admin',
-      });
+      const restarted = await restartMutationOperation(
+        completed,
+        { actedBy: 'new-actor', role: 'admin' },
+        'user-4'
+      );
 
       assert.strictEqual(restarted.status, 'in_progress');
       assert.strictEqual(restarted.currentStep, 'pending');
+      assert.strictEqual(restarted.userId, 'user-4');
       assert.deepStrictEqual(restarted.result, {});
       assert.strictEqual(restarted.lastError, null);
       assert.deepStrictEqual(restarted.metadata, { actedBy: 'new-actor', role: 'admin' });
@@ -121,6 +123,7 @@ describe('cross-system-mutations', () => {
       assert.ok(stored);
       assert.strictEqual(stored.status, 'in_progress');
       assert.strictEqual(stored.currentStep, 'pending');
+      assert.strictEqual(stored.userId, 'user-4');
       assert.deepStrictEqual(stored.result, {});
       assert.strictEqual(stored.lastError, null);
       assert.deepStrictEqual(stored.metadata, { actedBy: 'new-actor', role: 'admin' });

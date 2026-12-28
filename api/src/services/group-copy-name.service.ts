@@ -80,9 +80,8 @@ export async function findAvailableTemplateName(baseName: string): Promise<strin
 }
 
 /**
- * An identifier is taken while a group of the organization uses it, and also once a finished
- * creation is recorded under it: the ledger keeps that record after the group is deleted and
- * rejects a second creation. An unfinished creation is left free so that a retry resumes it.
+ * An identifier is taken only while a group of the organization uses it.
+ * Deleted groups free their identifier, so past creation ledger rows are not checked.
  */
 export async function findAvailableGroupPublicName(params: {
   organizationId: string;
@@ -93,33 +92,17 @@ export async function findAvailableGroupPublicName(params: {
     maxLength: 100,
     fallbackPrefix: 'group',
     exists: async (candidate) => {
-      const [linked, created] = await Promise.all([
-        db
-          .select({ id: schema.cpOrganizationGroups.id })
-          .from(schema.cpOrganizationGroups)
-          .where(
-            and(
-              eq(schema.cpOrganizationGroups.organizationId, params.organizationId),
-              eq(schema.cpOrganizationGroups.publicName, candidate)
-            )
+      const linked = await db
+        .select({ id: schema.cpOrganizationGroups.id })
+        .from(schema.cpOrganizationGroups)
+        .where(
+          and(
+            eq(schema.cpOrganizationGroups.organizationId, params.organizationId),
+            eq(schema.cpOrganizationGroups.publicName, candidate)
           )
-          .limit(1),
-        db
-          .select({ id: schema.cpMutationOperations.id })
-          .from(schema.cpMutationOperations)
-          .where(
-            and(
-              eq(schema.cpMutationOperations.operationType, 'groups.create_group'),
-              eq(
-                schema.cpMutationOperations.idempotencyKey,
-                `${params.organizationId}:${candidate}`
-              ),
-              eq(schema.cpMutationOperations.status, 'completed')
-            )
-          )
-          .limit(1),
-      ]);
-      return linked.length > 0 || created.length > 0;
+        )
+        .limit(1);
+      return linked.length > 0;
     },
   });
 }

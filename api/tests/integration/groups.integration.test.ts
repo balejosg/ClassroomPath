@@ -21,7 +21,7 @@ import { createTenantScenario } from './scenario-builder.js';
 import { db } from '../../src/db/index.js';
 import * as cpSchema from '../../src/db/schema.js';
 import { openpathDb, openpathSchema } from '../../src/db/openpath.js';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 
 const integration = useIntegrationServer({ resetBeforeStart: true });
 
@@ -52,6 +52,236 @@ describe('ClassroomPath groups integration (/cp/trpc)', async () => {
     const { code, error } = await parseTRPC(dupResp);
     assert.strictEqual(code, 'CONFLICT');
     assert.ok((error ?? '').toLowerCase().includes('ya existe'));
+  });
+
+  test('groups.create recreates a deleted group with the same name and a fresh internal id', async () => {
+    await resetDb();
+
+    const scenario = buildScenario();
+    const { actor: admin, organization } = await scenario.createOrgAdmin({
+      userId: 'groups-recreate-admin',
+      organizationName: 'Groups Recreate Org',
+    });
+
+    const firstResp = await trpcMutate(
+      integration.baseUrl,
+      'groups.create',
+      { name: 'reusable-group', displayName: 'Reusable Group' },
+      bearerAuth(admin.token)
+    );
+    assertStatus(firstResp, 200);
+    const { data: firstGroup } = (await parseTRPC(firstResp)) as { data: any };
+
+    const addRuleResp = await trpcMutate(
+      integration.baseUrl,
+      'groups.createRule',
+      { groupId: firstGroup.id, type: 'whitelist', value: 'old-rule.example' },
+      bearerAuth(admin.token)
+    );
+    assertStatus(addRuleResp, 200);
+
+    const deleteResp = await trpcMutate(
+      integration.baseUrl,
+      'groups.delete',
+      { id: firstGroup.id },
+      bearerAuth(admin.token)
+    );
+    assertStatus(deleteResp, 200);
+
+    const secondResp = await trpcMutate(
+      integration.baseUrl,
+      'groups.create',
+      { name: 'reusable-group', displayName: 'Reusable Group' },
+      bearerAuth(admin.token)
+    );
+    assertStatus(secondResp, 200);
+    const { data: secondGroup } = (await parseTRPC(secondResp)) as { data: any };
+
+    assert.ok(secondGroup?.id);
+    assert.notStrictEqual(String(secondGroup.id), String(firstGroup.id));
+    assert.strictEqual(String(secondGroup.name), 'reusable-group');
+
+    const listResp = await trpcQuery(
+      integration.baseUrl,
+      'groups.list',
+      undefined,
+      bearerAuth(admin.token)
+    );
+    assertStatus(listResp, 200);
+    const { data: groups } = (await parseTRPC(listResp)) as { data: any[] };
+    const matching = groups.filter((group) => group.name === 'reusable-group');
+    assert.strictEqual(matching.length, 1);
+    assert.strictEqual(String(matching[0]?.id), String(secondGroup.id));
+
+    const rulesResp = await trpcQuery(
+      integration.baseUrl,
+      'groups.listRules',
+      { groupId: secondGroup.id },
+      bearerAuth(admin.token)
+    );
+    assertStatus(rulesResp, 200);
+    const { data: rules } = (await parseTRPC(rulesResp)) as { data: any[] };
+    assert.strictEqual(rules.length, 0);
+
+    const links = await db
+      .select()
+      .from(cpSchema.cpOrganizationGroups)
+      .where(
+        and(
+          eq(cpSchema.cpOrganizationGroups.organizationId, organization.organizationId),
+          eq(cpSchema.cpOrganizationGroups.publicName, 'reusable-group')
+        )
+      );
+    assert.strictEqual(links.length, 1);
+    assert.strictEqual(String(links[0]?.groupId), String(secondGroup.id));
+  });
+
+  test('groups.create CONFLICT on a duplicate leaves the existing group and operation row untouched', async () => {
+    await resetDb();
+
+    const scenario = buildScenario();
+    const { actor: admin, organization } = await scenario.createOrgAdmin({
+      userId: 'groups-duplicate-admin',
+      organizationName: 'Groups Duplicate Org',
+    });
+
+    const createResp = await trpcMutate(
+      integration.baseUrl,
+      'groups.create',
+      { name: 'untouched-group', displayName: 'Untouched Group' },
+      bearerAuth(admin.token)
+    );
+    assertStatus(createResp, 200);
+    const { data: created } = (await parseTRPC(createResp)) as { data: any };
+
+    const [groupBefore] = await openpathDb
+      .select()
+      .from(openpathSchema.whitelistGroups)
+      .where(eq(openpathSchema.whitelistGroups.id, String(created.id)));
+    const [linkBefore] = await db
+      .select()
+      .from(cpSchema.cpOrganizationGroups)
+      .where(eq(cpSchema.cpOrganizationGroups.groupId, String(created.id)));
+    const [operationBefore] = await db
+      .select()
+      .from(cpSchema.cpMutationOperations)
+      .where(
+        and(
+          eq(cpSchema.cpMutationOperations.operationType, 'groups.create_group'),
+          eq(
+            cpSchema.cpMutationOperations.idempotencyKey,
+            `${organization.organizationId}:untouched-group`
+          )
+        )
+      );
+
+    const duplicateResp = await trpcMutate(
+      integration.baseUrl,
+      'groups.create',
+      { name: 'untouched-group', displayName: 'Untouched Group Copy' },
+      bearerAuth(admin.token)
+    );
+    assertStatus(duplicateResp, 409);
+    assert.strictEqual((await parseTRPC(duplicateResp)).code, 'CONFLICT');
+
+    const [groupAfter] = await openpathDb
+      .select()
+      .from(openpathSchema.whitelistGroups)
+      .where(eq(openpathSchema.whitelistGroups.id, String(created.id)));
+    const [linkAfter] = await db
+      .select()
+      .from(cpSchema.cpOrganizationGroups)
+      .where(eq(cpSchema.cpOrganizationGroups.groupId, String(created.id)));
+    const [operationAfter] = await db
+      .select()
+      .from(cpSchema.cpMutationOperations)
+      .where(
+        and(
+          eq(cpSchema.cpMutationOperations.operationType, 'groups.create_group'),
+          eq(
+            cpSchema.cpMutationOperations.idempotencyKey,
+            `${organization.organizationId}:untouched-group`
+          )
+        )
+      );
+
+    assert.deepStrictEqual(groupAfter, groupBefore);
+    assert.deepStrictEqual(linkAfter, linkBefore);
+    assert.deepStrictEqual(operationAfter, operationBefore);
+  });
+
+  test('groups.create transfers deletion ownership when another teacher reuses a deleted name', async () => {
+    await resetDb();
+
+    const scenario = buildScenario();
+    const { actor: admin, organization } = await scenario.createOrgAdmin({
+      userId: 'groups-owner-admin',
+      organizationName: 'Groups Owner Org',
+    });
+    const firstTeacher = await scenario.addTeacher({
+      adminToken: admin.token,
+      organizationId: organization.organizationId,
+      userId: 'groups-owner-first-teacher',
+    });
+    const secondTeacher = await scenario.addTeacher({
+      adminToken: admin.token,
+      organizationId: organization.organizationId,
+      userId: 'groups-owner-second-teacher',
+    });
+
+    const createGroupAs = async (token: string): Promise<string> => {
+      const response = await trpcMutate(
+        integration.baseUrl,
+        'groups.create',
+        { name: 'owner-reuse-group', displayName: 'Owner Reuse Group' },
+        bearerAuth(token)
+      );
+      assertStatus(response, 200);
+      const { data } = (await parseTRPC(response)) as { data: any };
+      return String(data.id);
+    };
+
+    const firstGroupId = await createGroupAs(firstTeacher.token);
+    const deleteFirst = await trpcMutate(
+      integration.baseUrl,
+      'groups.delete',
+      { id: firstGroupId },
+      bearerAuth(firstTeacher.token)
+    );
+    assertStatus(deleteFirst, 200);
+
+    const secondGroupId = await createGroupAs(secondTeacher.token);
+    assert.notStrictEqual(secondGroupId, firstGroupId);
+
+    const firstTeacherDelete = await trpcMutate(
+      integration.baseUrl,
+      'groups.delete',
+      { id: secondGroupId },
+      bearerAuth(firstTeacher.token)
+    );
+    assertStatus(firstTeacherDelete, 403);
+
+    const [operation] = await db
+      .select()
+      .from(cpSchema.cpMutationOperations)
+      .where(
+        and(
+          eq(cpSchema.cpMutationOperations.operationType, 'groups.create_group'),
+          eq(
+            cpSchema.cpMutationOperations.idempotencyKey,
+            `${organization.organizationId}:owner-reuse-group`
+          )
+        )
+      );
+    assert.strictEqual(operation?.userId, secondTeacher.userId);
+
+    const secondTeacherDelete = await trpcMutate(
+      integration.baseUrl,
+      'groups.delete',
+      { id: secondGroupId },
+      bearerAuth(secondTeacher.token)
+    );
+    assertStatus(secondTeacherDelete, 200);
   });
 
   test('groups.create allows the same public slug in different organizations and keeps upstream names isolated', async () => {
@@ -498,7 +728,6 @@ describe('ClassroomPath groups integration (/cp/trpc)', async () => {
     const second = await clone();
     assert.strictEqual(second.name, 'own-group-copia-2');
 
-    // The creation ledger still remembers the identifier of a deleted group.
     const deleted = await trpcMutate(
       integration.baseUrl,
       'groups.delete',
@@ -507,7 +736,8 @@ describe('ClassroomPath groups integration (/cp/trpc)', async () => {
     );
     assertStatus(deleted, 200);
     const third = await clone();
-    assert.strictEqual(third.name, 'own-group-copia-3');
+    assert.strictEqual(third.name, first.name);
+    assert.notStrictEqual(third.id, first.id);
   });
 
   test('rule create, add, bulkCreate, and update normalize URLs and return exact HTTP status codes', async () => {

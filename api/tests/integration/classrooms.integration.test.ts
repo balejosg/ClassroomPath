@@ -6,7 +6,7 @@ import { TEST_JWT_SECRET } from '../helpers/test-env.js';
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 
 import {
   trpcQuery,
@@ -456,6 +456,142 @@ describe('ClassroomPath classrooms integration (/cp/trpc)', async () => {
     assert.ok(rowA);
     assert.ok(rowB);
     assert.notStrictEqual(rowA?.name, rowB?.name);
+  });
+
+  test('classrooms.create recreates a deleted classroom with the same name and a fresh internal id', async () => {
+    await resetDb();
+
+    const scenario = buildScenario();
+    const { actor: admin, organization } = await scenario.createOrgAdmin({
+      userId: 'classrooms-recreate-admin',
+      organizationName: 'Classrooms Recreate Org',
+    });
+
+    const firstResp = await trpcMutate(
+      integration.baseUrl,
+      'classrooms.create',
+      { name: 'repeat-classroom', displayName: 'Repeat Classroom' },
+      bearerAuth(admin.token)
+    );
+    assertStatus(firstResp, 200);
+    const { data: firstClassroom } = (await parseTRPC(firstResp)) as { data: any };
+
+    const deleteResp = await trpcMutate(
+      integration.baseUrl,
+      'classrooms.delete',
+      { id: firstClassroom.id },
+      bearerAuth(admin.token)
+    );
+    assertStatus(deleteResp, 200);
+
+    const secondResp = await trpcMutate(
+      integration.baseUrl,
+      'classrooms.create',
+      { name: 'repeat-classroom', displayName: 'Repeat Classroom' },
+      bearerAuth(admin.token)
+    );
+    assertStatus(secondResp, 200);
+    const { data: secondClassroom } = (await parseTRPC(secondResp)) as { data: any };
+
+    assert.ok(secondClassroom?.id);
+    assert.notStrictEqual(String(secondClassroom.id), String(firstClassroom.id));
+    assert.strictEqual(String(secondClassroom.name), 'Repeat Classroom');
+
+    const listResp = await trpcQuery(
+      integration.baseUrl,
+      'classrooms.list',
+      undefined,
+      bearerAuth(admin.token)
+    );
+    assertStatus(listResp, 200);
+    const { data: classrooms } = (await parseTRPC(listResp)) as { data: any[] };
+    assert.strictEqual(classrooms.length, 1);
+    assert.strictEqual(String(classrooms[0]?.id), String(secondClassroom.id));
+
+    const links = await db
+      .select()
+      .from(cpSchema.cpOrganizationClassrooms)
+      .where(
+        and(
+          eq(cpSchema.cpOrganizationClassrooms.organizationId, organization.organizationId),
+          eq(cpSchema.cpOrganizationClassrooms.classroomId, String(secondClassroom.id))
+        )
+      );
+    assert.strictEqual(links.length, 1);
+  });
+
+  test('classrooms.create CONFLICT on a duplicate leaves the original classroom and operation row untouched', async () => {
+    await resetDb();
+
+    const scenario = buildScenario();
+    const { actor: admin, organization } = await scenario.createOrgAdmin({
+      userId: 'classrooms-duplicate-admin',
+      organizationName: 'Classrooms Duplicate Org',
+    });
+
+    const createResp = await trpcMutate(
+      integration.baseUrl,
+      'classrooms.create',
+      { name: 'untouched-classroom', displayName: 'Untouched Classroom' },
+      bearerAuth(admin.token)
+    );
+    assertStatus(createResp, 200);
+    const { data: created } = (await parseTRPC(createResp)) as { data: any };
+
+    const [classroomBefore] = await openpathDb
+      .select()
+      .from(openpathSchema.classrooms)
+      .where(eq(openpathSchema.classrooms.id, String(created.id)));
+    const [linkBefore] = await db
+      .select()
+      .from(cpSchema.cpOrganizationClassrooms)
+      .where(eq(cpSchema.cpOrganizationClassrooms.classroomId, String(created.id)));
+    const [operationBefore] = await db
+      .select()
+      .from(cpSchema.cpMutationOperations)
+      .where(
+        and(
+          eq(cpSchema.cpMutationOperations.operationType, 'classrooms.create_classroom'),
+          eq(
+            cpSchema.cpMutationOperations.idempotencyKey,
+            `${organization.organizationId}:untouched-classroom`
+          )
+        )
+      );
+
+    const duplicateResp = await trpcMutate(
+      integration.baseUrl,
+      'classrooms.create',
+      { name: 'untouched-classroom', displayName: 'Untouched Classroom Copy' },
+      bearerAuth(admin.token)
+    );
+    assertStatus(duplicateResp, 409);
+    assert.strictEqual((await parseTRPC(duplicateResp)).code, 'CONFLICT');
+
+    const [classroomAfter] = await openpathDb
+      .select()
+      .from(openpathSchema.classrooms)
+      .where(eq(openpathSchema.classrooms.id, String(created.id)));
+    const [linkAfter] = await db
+      .select()
+      .from(cpSchema.cpOrganizationClassrooms)
+      .where(eq(cpSchema.cpOrganizationClassrooms.classroomId, String(created.id)));
+    const [operationAfter] = await db
+      .select()
+      .from(cpSchema.cpMutationOperations)
+      .where(
+        and(
+          eq(cpSchema.cpMutationOperations.operationType, 'classrooms.create_classroom'),
+          eq(
+            cpSchema.cpMutationOperations.idempotencyKey,
+            `${organization.organizationId}:untouched-classroom`
+          )
+        )
+      );
+
+    assert.deepStrictEqual(classroomAfter, classroomBefore);
+    assert.deepStrictEqual(linkAfter, linkBefore);
+    assert.deepStrictEqual(operationAfter, operationBefore);
   });
 
   test('groups.update accepts boolean enabled payload from OpenPath UI', async () => {
