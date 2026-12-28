@@ -5,13 +5,8 @@ import { nanoid } from 'nanoid';
 import { db } from '../db/index.js';
 import * as schema from '../db/schema.js';
 import { getGroupById } from '../db/openpath-repos/groups.repo.js';
-import {
-  getRulesByGroupId,
-  type WhitelistRuleRow,
-} from '../db/openpath-repos/whitelist-rules.repo.js';
+import { getRuleSeedsByGroupId } from '../db/openpath-repos/whitelist-rules.repo.js';
 import { findAvailableTemplateName } from './group-copy-name.service.js';
-
-type OpenPathWhitelistRule = WhitelistRuleRow;
 
 export async function publishTemplateFromGroup(params: {
   actorUserId: string;
@@ -27,7 +22,10 @@ export async function publishTemplateFromGroup(params: {
     throw new TRPCError({ code: 'NOT_FOUND', message: 'Group not found' });
   }
 
-  const sourceRules: OpenPathWhitelistRule[] = await getRulesByGroupId(params.groupId);
+  // Templates do not store rule state or expiry, so only permanent active rules are copied.
+  const sourceRules = (await getRuleSeedsByGroupId(params.groupId)).filter(
+    (rule) => rule.enabled === 1
+  );
 
   const sourceOrgGroup =
     params.organizationId === undefined
