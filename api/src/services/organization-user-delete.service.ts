@@ -7,7 +7,7 @@ import { deleteAllSubscriptionsOwnedBy } from '../db/openpath-repos/push-subscri
 import { getOrCreateOrganizationMutationOperation } from '../lib/organization-mutation-workflow/operations.js';
 import { runLocalFirstMutationWorkflow } from '../lib/cross-system-workflow-engine.js';
 import { synchronizeOpenPathRole } from '../lib/openpath-roles.js';
-import { getMutationResult } from '../lib/cross-system-mutations.js';
+import { restartMutationOperation } from '../lib/cross-system-mutations.js';
 import { recordUserDeletedAuditEvent } from './audit.service.js';
 import {
   assertManagedOrganizationUser,
@@ -26,23 +26,23 @@ export async function deleteOrganizationUser(params: {
     nextRole: null,
   });
 
-  const operation = await getOrCreateOrganizationMutationOperation({
+  const storedOperation = await getOrCreateOrganizationMutationOperation({
     kind: 'userDelete',
     organizationId: params.organizationId,
     userId: params.userId,
     actedBy: params.actedBy,
   });
 
-  const storedResult = getMutationResult<{ success: true; role: string | null }>(operation);
-  let localResult = storedResult;
+  // The caller already verified this person is a member right now, so any saved
+  // result belongs to an earlier membership. Always restart; the local delete
+  // step is safe to repeat.
+  const operation = await restartMutationOperation(storedOperation, {
+    actedBy: params.actedBy,
+  });
 
-  if (operation.status === 'completed' && localResult) {
-    return { success: true };
-  }
-
-  const workflow = await runLocalFirstMutationWorkflow({
+  await runLocalFirstMutationWorkflow({
     operation,
-    initialResult: localResult,
+    initialResult: null,
     initialState: {},
     metadata: operation.metadata as Record<string, unknown>,
     localCommitProof: 'current-step',
@@ -106,8 +106,6 @@ export async function deleteOrganizationUser(params: {
       return { result };
     },
   });
-
-  localResult = workflow.result;
 
   return { success: true };
 }

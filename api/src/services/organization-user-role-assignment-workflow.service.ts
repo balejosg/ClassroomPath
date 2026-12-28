@@ -6,11 +6,7 @@ import * as schema from '../db/schema.js';
 import { reconcileSubscriptionsForUserRoleChange } from '../db/openpath-repos/push-subscriptions.repo.js';
 import { getOrCreateOrganizationMutationOperation } from '../lib/organization-mutation-workflow/operations.js';
 import { runLocalFirstMutationWorkflow } from '../lib/cross-system-workflow-engine.js';
-import {
-  getMutationResult,
-  setMutationOperationProgress,
-  type MutationOperationRecord,
-} from '../lib/cross-system-mutations.js';
+import { getMutationResult, restartMutationOperation } from '../lib/cross-system-mutations.js';
 import { getAccessibleTenantGroupIds } from '../lib/tenant-access.js';
 import { synchronizeOpenPathRole } from '../lib/openpath-roles.js';
 import { recordUserRoleAssignedAuditEvent } from './audit.service.js';
@@ -29,19 +25,6 @@ export type AssignedRoleResult = {
   createdBy: string;
 };
 
-async function restartOperation(
-  operation: MutationOperationRecord
-): Promise<MutationOperationRecord> {
-  await setMutationOperationProgress(operation.id, {
-    step: 'pending',
-    status: 'in_progress',
-    result: {},
-    lastError: null,
-  });
-
-  return { ...operation, status: 'in_progress', currentStep: 'pending', result: {} };
-}
-
 export async function assignOrganizationUserRoleWorkflow(
   params: AssignmentParams
 ): Promise<AssignedRoleResult> {
@@ -56,10 +39,15 @@ export async function assignOrganizationUserRoleWorkflow(
 
   // The idempotency key only names the target role, so a completed operation says
   // nothing about the current one: the role may have been changed since. Only an
-  // unfinished operation is resumed; a completed one runs again from the start.
+  // unfinished operation is resumed; a completed one runs again from the start
+  // with the current actor metadata.
   const operation =
     storedOperation.status === 'completed'
-      ? await restartOperation(storedOperation)
+      ? await restartMutationOperation(storedOperation, {
+          actedBy: params.actedBy,
+          role: params.role,
+          groupIds: [...params.groupIds],
+        })
       : storedOperation;
   const storedResult = getMutationResult<AssignedRoleResult>(operation);
 

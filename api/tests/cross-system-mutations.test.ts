@@ -7,6 +7,7 @@ import {
   getMutationOperationById,
   getMutationResult,
   getOrCreateMutationOperation,
+  restartMutationOperation,
   setMutationOperationProgress,
 } from '../src/lib/cross-system-mutations.js';
 import { resetDb, withTestDbLock } from './test-db.js';
@@ -84,6 +85,45 @@ describe('cross-system-mutations', () => {
       assert.ok(stored);
       assert.strictEqual(stored.status, 'failed');
       assert.deepStrictEqual(stored.lastError, { message: 'sync failed' });
+    });
+  });
+
+  test('restartMutationOperation clears progress and stores the new metadata', async () => {
+    await withTestDbLock(async () => {
+      const operation = await getOrCreateMutationOperation({
+        operationType: 'test.restart',
+        idempotencyKey: 'user-3',
+        userId: 'user-3',
+        metadata: { actedBy: 'old-actor' },
+      });
+      await setMutationOperationProgress(operation.id, {
+        step: 'completed',
+        status: 'completed',
+        result: { success: true },
+        lastError: { message: 'old error' },
+        completed: true,
+      });
+      const completed = await getMutationOperationById(operation.id);
+      assert.ok(completed);
+
+      const restarted = await restartMutationOperation(completed, {
+        actedBy: 'new-actor',
+        role: 'admin',
+      });
+
+      assert.strictEqual(restarted.status, 'in_progress');
+      assert.strictEqual(restarted.currentStep, 'pending');
+      assert.deepStrictEqual(restarted.result, {});
+      assert.strictEqual(restarted.lastError, null);
+      assert.deepStrictEqual(restarted.metadata, { actedBy: 'new-actor', role: 'admin' });
+
+      const stored = await getMutationOperationById(operation.id);
+      assert.ok(stored);
+      assert.strictEqual(stored.status, 'in_progress');
+      assert.strictEqual(stored.currentStep, 'pending');
+      assert.deepStrictEqual(stored.result, {});
+      assert.strictEqual(stored.lastError, null);
+      assert.deepStrictEqual(stored.metadata, { actedBy: 'new-actor', role: 'admin' });
     });
   });
 });

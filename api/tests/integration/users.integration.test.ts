@@ -788,6 +788,193 @@ describe('ClassroomPath users integration (/cp/trpc)', { concurrency: 1 }, async
     }
   });
 
+  test('users.delete then re-requesting access and approving again updates membership and OpenPath role', async () => {
+    const stamp = Date.now();
+    const scenario = getScenario();
+    const { actor: admin, organization } = await scenario.seedOrgAdmin({
+      userId: `u-admin-approve-again-${stamp}`,
+      organizationName: `Org approve again ${stamp}`,
+    });
+    const applicant = await scenario.createActor({
+      userId: `u-approve-again-${stamp}`,
+      name: 'Approve Again Applicant',
+      emailPrefix: 'approve-again',
+    });
+
+    const waitResp = await trpcMutate(
+      integration.baseUrl,
+      'onboarding.waitForInvitation',
+      { targetOrganizationId: organization.organizationId },
+      bearerAuth(applicant.token)
+    );
+    assertStatus(waitResp, 200);
+
+    const firstApproveResp = await trpcMutate(
+      integration.baseUrl,
+      'pendingUsers.approve',
+      { userId: applicant.userId, role: 'teacher' },
+      bearerAuth(admin.token)
+    );
+    assertStatus(firstApproveResp, 200);
+
+    const deleteResp = await trpcMutate(
+      integration.baseUrl,
+      'users.delete',
+      { id: applicant.userId },
+      bearerAuth(admin.token)
+    );
+    assertStatus(deleteResp, 200);
+
+    const rejoinResp = await trpcMutate(
+      integration.baseUrl,
+      'onboarding.waitForInvitation',
+      { targetOrganizationId: organization.organizationId },
+      bearerAuth(applicant.token)
+    );
+    assertStatus(rejoinResp, 200);
+
+    const secondApproveResp = await trpcMutate(
+      integration.baseUrl,
+      'pendingUsers.approve',
+      { userId: applicant.userId, role: 'admin' },
+      bearerAuth(admin.token)
+    );
+    assertStatus(secondApproveResp, 200);
+
+    const memberships = await db
+      .select()
+      .from(cpSchema.cpMemberships)
+      .where(eq(cpSchema.cpMemberships.userId, applicant.userId));
+    assert.strictEqual(memberships.length, 1);
+    assert.strictEqual(memberships[0]?.organizationId, organization.organizationId);
+    assert.strictEqual(memberships[0]?.role, 'admin');
+
+    const waiting = await db
+      .select()
+      .from(cpSchema.cpUserStatus)
+      .where(eq(cpSchema.cpUserStatus.userId, applicant.userId));
+    assert.strictEqual(waiting.length, 0);
+
+    const roles = await openpathDb
+      .select()
+      .from(openpathSchema.roles)
+      .where(eq(openpathSchema.roles.userId, applicant.userId));
+    assert.strictEqual(roles.length, 1);
+    assert.strictEqual(String(roles[0]?.role), 'admin');
+  });
+
+  test('users.delete removes a member again after they re-enter, with two deletion audit events', async () => {
+    const stamp = Date.now();
+    const scenario = getScenario();
+    const { actor: admin, organization } = await scenario.seedOrgAdmin({
+      userId: `u-admin-delete-twice-${stamp}`,
+      organizationName: `Org delete twice ${stamp}`,
+    });
+    const applicant = await scenario.createActor({
+      userId: `u-delete-twice-${stamp}`,
+      name: 'Delete Twice Applicant',
+      emailPrefix: 'delete-twice',
+    });
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const waitResp = await trpcMutate(
+        integration.baseUrl,
+        'onboarding.waitForInvitation',
+        { targetOrganizationId: organization.organizationId },
+        bearerAuth(applicant.token)
+      );
+      assertStatus(waitResp, 200);
+
+      const approveResp = await trpcMutate(
+        integration.baseUrl,
+        'pendingUsers.approve',
+        { userId: applicant.userId, role: 'teacher' },
+        bearerAuth(admin.token)
+      );
+      assertStatus(approveResp, 200);
+
+      const deleteResp = await trpcMutate(
+        integration.baseUrl,
+        'users.delete',
+        { id: applicant.userId },
+        bearerAuth(admin.token)
+      );
+      assertStatus(deleteResp, 200);
+    }
+
+    const memberships = await db
+      .select()
+      .from(cpSchema.cpMemberships)
+      .where(eq(cpSchema.cpMemberships.userId, applicant.userId));
+    assert.strictEqual(memberships.length, 0);
+
+    const roles = await openpathDb
+      .select()
+      .from(openpathSchema.roles)
+      .where(eq(openpathSchema.roles.userId, applicant.userId));
+    assert.strictEqual(roles.length, 0);
+
+    const deleteEvents = await db
+      .select()
+      .from(cpSchema.cpAuditEvents)
+      .where(
+        and(
+          eq(cpSchema.cpAuditEvents.organizationId, organization.organizationId),
+          eq(cpSchema.cpAuditEvents.action, 'user.deleted'),
+          eq(cpSchema.cpAuditEvents.targetId, applicant.userId)
+        )
+      );
+    assert.strictEqual(deleteEvents.length, 2);
+  });
+
+  test('users.revokeRole removes an admin role again after the member became admin again', async () => {
+    const stamp = Date.now();
+    const scenario = getScenario();
+    const { actor: admin, organization } = await scenario.seedOrgAdmin({
+      userId: `u-admin-revoke-twice-${stamp}`,
+      organizationName: `Org revoke twice ${stamp}`,
+    });
+    const member = await scenario.seedMember({
+      organizationId: organization.organizationId,
+      invitedBy: admin.userId,
+      role: 'admin',
+      userId: `u-revoke-twice-${stamp}`,
+    });
+
+    for (const step of ['revoke', 'make-admin', 'revoke'] as const) {
+      if (step === 'make-admin') {
+        const assignResp = await trpcMutate(
+          integration.baseUrl,
+          'users.assignRole',
+          { userId: member.userId, role: 'admin', groupIds: [] },
+          bearerAuth(admin.token)
+        );
+        assertStatus(assignResp, 200);
+        continue;
+      }
+
+      const revokeResp = await trpcMutate(
+        integration.baseUrl,
+        'users.revokeRole',
+        { userId: member.userId },
+        bearerAuth(admin.token)
+      );
+      assertStatus(revokeResp, 200);
+    }
+
+    const [membership] = await db
+      .select()
+      .from(cpSchema.cpMemberships)
+      .where(eq(cpSchema.cpMemberships.userId, member.userId));
+    assert.strictEqual(membership?.role, 'teacher');
+
+    const [role] = await openpathDb
+      .select()
+      .from(openpathSchema.roles)
+      .where(eq(openpathSchema.roles.userId, member.userId));
+    assert.strictEqual(String(role?.role), 'teacher');
+  });
+
   test('users.assignRole and users.revokeRole keep tenant role state authoritative across ClassroomPath and OpenPath', async () => {
     const orgId = `org-users-role-${Date.now()}`;
     const adminUserId = `u-admin-role-${Date.now()}`;

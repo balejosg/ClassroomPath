@@ -139,6 +139,35 @@ export async function setMutationOperationProgress(
     .where(eq(schema.cpMutationOperations.id, operationId));
 }
 
+/**
+ * Restart an operation from the beginning so a new intent is not mistaken for
+ * an earlier one. New metadata replaces the stored metadata, clearing actors
+ * from the previous run.
+ */
+export async function restartMutationOperation(
+  operation: MutationOperationRecord,
+  metadata?: Record<string, unknown>
+): Promise<MutationOperationRecord> {
+  const nextMetadata = metadata ?? operation.metadata;
+
+  await setMutationOperationProgress(operation.id, {
+    step: 'pending',
+    status: 'in_progress',
+    result: {},
+    lastError: null,
+    metadata: nextMetadata,
+  });
+
+  return {
+    ...operation,
+    status: 'in_progress',
+    currentStep: 'pending',
+    result: {},
+    lastError: null,
+    metadata: nextMetadata,
+  };
+}
+
 export async function getMutationOperationById(
   operationId: string
 ): Promise<MutationOperationRecord | null> {

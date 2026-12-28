@@ -6,7 +6,7 @@ import { deleteAllSubscriptionsOwnedBy } from '../db/openpath-repos/push-subscri
 import { getOrCreateOrganizationMutationOperation } from '../lib/organization-mutation-workflow/operations.js';
 import { runLocalFirstMutationWorkflow } from '../lib/cross-system-workflow-engine.js';
 import { synchronizeOpenPathRole } from '../lib/openpath-roles.js';
-import { getMutationResult } from '../lib/cross-system-mutations.js';
+import { restartMutationOperation } from '../lib/cross-system-mutations.js';
 import { recordUserRoleRevokedAuditEvent } from './audit.service.js';
 import {
   assertManagedOrganizationUser,
@@ -24,20 +24,23 @@ export async function revokeOrganizationUserRole(params: {
     userId: params.userId,
     nextRole: 'teacher',
   });
-  const operation = await getOrCreateOrganizationMutationOperation({
+  const storedOperation = await getOrCreateOrganizationMutationOperation({
     kind: 'userRevokeRole',
     organizationId: params.organizationId,
     userId: params.userId,
     actedBy: params.actedBy,
   });
 
-  if (operation.status === 'completed') {
-    return { success: true };
-  }
+  // The caller already verified this person is a member right now, so a saved
+  // result from an earlier role change is stale. Always restart; repeating the
+  // local role update is safe.
+  const operation = await restartMutationOperation(storedOperation, {
+    actedBy: params.actedBy,
+  });
 
   await runLocalFirstMutationWorkflow({
     operation,
-    initialResult: getMutationResult<{ success: true }>(operation),
+    initialResult: null,
     initialState: {},
     metadata: operation.metadata as Record<string, unknown>,
     localCommitProof: 'current-step',

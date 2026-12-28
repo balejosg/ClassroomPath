@@ -425,6 +425,131 @@ describe('cross-system-reconciliation.service', () => {
     });
   });
 
+  test('retrying a completed deletion returns its stored result without deleting a member who re-entered', async () => {
+    await withTestDbLock(async () => {
+      await resetDb();
+      await seedAdminOrganization();
+
+      await openpathDb.insert(openpathSchema.users).values({
+        id: 'target_reentered',
+        email: 'target_reentered@example.com',
+        name: 'Target Reentered',
+        passwordHash: 'hashed',
+        isActive: true,
+        emailVerified: true,
+      });
+      await db.insert(schema.cpMemberships).values({
+        id: 'mem_target_reentered',
+        organizationId: 'org_recon',
+        userId: 'target_reentered',
+        role: 'teacher',
+        invitedBy: 'admin_recon',
+      });
+      await openpathDb.insert(openpathSchema.roles).values({
+        id: 'role_target_reentered',
+        userId: 'target_reentered',
+        role: 'teacher',
+        groupIds: [],
+        createdBy: 'admin_recon',
+      });
+
+      const operation = await getOrCreateMutationOperation({
+        operationType: 'users.delete_organization_user',
+        idempotencyKey: 'org_recon:target_reentered',
+        organizationId: 'org_recon',
+        userId: 'target_reentered',
+        metadata: { actedBy: 'admin_recon' },
+      });
+      await setMutationOperationProgress(operation.id, {
+        step: 'completed',
+        status: 'completed',
+        result: { success: true, role: 'teacher' },
+        completed: true,
+      });
+
+      const retried = await retryOrganizationMutationOperation({
+        organizationId: 'org_recon',
+        operationId: operation.id,
+        actedBy: 'admin_recon',
+      });
+
+      assert.deepStrictEqual(retried, { success: true, role: 'teacher' });
+      const [membership] = await db
+        .select()
+        .from(schema.cpMemberships)
+        .where(eq(schema.cpMemberships.userId, 'target_reentered'));
+      assert.ok(membership);
+      assert.strictEqual(membership.role, 'teacher');
+      const roles = await openpathDb
+        .select()
+        .from(openpathSchema.roles)
+        .where(eq(openpathSchema.roles.userId, 'target_reentered'));
+      assert.strictEqual(roles.length, 1);
+    });
+  });
+
+  test('retrying a completed role revocation returns its stored result without changing the current role', async () => {
+    await withTestDbLock(async () => {
+      await resetDb();
+      await seedAdminOrganization();
+
+      await openpathDb.insert(openpathSchema.users).values({
+        id: 'target_revoked_completed',
+        email: 'target_revoked_completed@example.com',
+        name: 'Target Revoked Completed',
+        passwordHash: 'hashed',
+        isActive: true,
+        emailVerified: true,
+      });
+      await db.insert(schema.cpMemberships).values({
+        id: 'mem_target_revoked_completed',
+        organizationId: 'org_recon',
+        userId: 'target_revoked_completed',
+        role: 'admin',
+        invitedBy: 'admin_recon',
+      });
+      await openpathDb.insert(openpathSchema.roles).values({
+        id: 'role_target_revoked_completed',
+        userId: 'target_revoked_completed',
+        role: 'admin',
+        groupIds: [],
+        createdBy: 'admin_recon',
+      });
+
+      const operation = await getOrCreateMutationOperation({
+        operationType: 'users.revoke_role',
+        idempotencyKey: 'org_recon:target_revoked_completed',
+        organizationId: 'org_recon',
+        userId: 'target_revoked_completed',
+        metadata: { actedBy: 'admin_recon' },
+      });
+      await setMutationOperationProgress(operation.id, {
+        step: 'completed',
+        status: 'completed',
+        result: { success: true },
+        completed: true,
+      });
+
+      const retried = await retryOrganizationMutationOperation({
+        organizationId: 'org_recon',
+        operationId: operation.id,
+        actedBy: 'admin_recon',
+      });
+
+      assert.deepStrictEqual(retried, { success: true });
+      const [membership] = await db
+        .select()
+        .from(schema.cpMemberships)
+        .where(eq(schema.cpMemberships.userId, 'target_revoked_completed'));
+      assert.strictEqual(membership?.role, 'admin');
+      const [role] = await openpathDb
+        .select()
+        .from(openpathSchema.roles)
+        .where(eq(openpathSchema.roles.userId, 'target_revoked_completed'));
+      assert.strictEqual(String(role?.role), 'admin');
+    });
+  });
+
   test('retries failed group and classroom creation operations', async () => {
     await withTestDbLock(async () => {
       await seedAdminOrganization();

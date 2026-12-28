@@ -39,6 +39,12 @@ export async function retryOrganizationMutationOperation(params: {
     throw new TRPCError({ code: 'NOT_FOUND', message: 'Mutation operation not found' });
   }
 
+  // A completed operation is history: return its saved result instead of
+  // replaying it against current state (for example deleting a re-entered user).
+  if (operation.status === 'completed') {
+    return operation.result;
+  }
+
   const handler = getOrganizationMutationRetryHandler(operation.operationType);
 
   if (!handler) {
