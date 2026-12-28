@@ -49,6 +49,26 @@ describe('shared PostgreSQL pool module', () => {
       assert.equal(config.connectionString, 'postgresql://user:pass@localhost:5432/testdb');
       assert.equal(config.max, 12);
     });
+
+    it('enables allowExitOnIdle only when NODE_ENV is test', () => {
+      const databaseUrl = 'postgresql://user:pass@localhost:5432/testdb';
+
+      const testConfig = resolvePoolConfig({ DATABASE_URL: databaseUrl, NODE_ENV: 'test' });
+      assert.equal(testConfig.allowExitOnIdle, true);
+      assert.equal(testConfig.connectionString, databaseUrl);
+      assert.equal(testConfig.max, DEFAULT_DB_POOL_MAX);
+
+      for (const nodeEnv of ['production', 'development', undefined]) {
+        const config = resolvePoolConfig({ DATABASE_URL: databaseUrl, NODE_ENV: nodeEnv });
+        assert.equal(
+          config.allowExitOnIdle,
+          false,
+          `Expected allowExitOnIdle to be false for NODE_ENV=${String(nodeEnv)}`
+        );
+        assert.equal(config.connectionString, databaseUrl);
+        assert.equal(config.max, DEFAULT_DB_POOL_MAX);
+      }
+    });
   });
 
   describe('attachPoolErrorHandler', () => {

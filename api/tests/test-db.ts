@@ -1,20 +1,23 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { sql } from 'drizzle-orm';
 import pg from 'pg';
 
 import {
   CLASSROOMPATH_TEST_RESET_TABLES,
   OPENPATH_TEST_RESET_TABLES,
 } from '../src/db/test-table-inventory.js';
-import { db } from '../src/db/index.js';
 import { resolveDatabaseUrl } from '../src/lib/database-url.js';
 
 const { Client } = pg;
 
-const TEST_DB_LOCK_KEY = 20260310;
+export const TEST_DB_LOCK_KEY = 20260310;
 const RESET_MAX_ATTEMPTS = 5;
 const RESET_RETRY_BASE_DELAY_MS = 75;
 const RESET_LOCK_TIMEOUT = '5s';
+
+// The session advisory lock is tied to the connection that acquired it, so it
+// lives on a dedicated client for the lifetime of acquireTestDbLock().
+let testDbLockClient: pg.Client | null = null;
+let isAcquiringTestDbLock = false;
 
 // Postgres error codes that indicate the reset lost a race against another
 // connection (a concurrent reset, or an unrelated transaction holding a
@@ -44,23 +47,24 @@ function truncateStatement(tableNames: readonly string[]): string {
 
 /**
  * Runs the full schema-catch-up + truncate reset on a single pinned
- * connection, inside one transaction. Holding `pg_advisory_xact_lock` on
- * this connection for the whole reset (rather than acquiring/releasing a
- * session-scoped advisory lock via a pooled `db.execute()` call, which can
- * silently hop connections) guarantees the lock is actually held for the
- * duration of the reset and is always released automatically on
- * COMMIT/ROLLBACK -- no manual unlock, no risk of leaking the lock on an
- * idle pooled connection.
+ * connection, inside one transaction. When this process does not already hold
+ * the suite session lock, the transaction takes `pg_advisory_xact_lock` so
+ * concurrent resets queue and it releases automatically on COMMIT/ROLLBACK.
+ * When the process already holds the lock on its dedicated client, taking the
+ * transaction lock on a second connection would block against ourselves, so
+ * the existing session lock protects the reset instead.
  */
-async function runResetTransaction(client: pg.Client): Promise<void> {
+async function runResetTransaction(client: pg.Client, acquireAdvisoryLock: boolean): Promise<void> {
   await client.query('BEGIN');
-  // Serialize reset-vs-reset first, with an UNBOUNDED wait. A single global
-  // advisory lock taken in the same order by every reset can never form a
-  // deadlock cycle, so it needs no timeout -- concurrent resets simply queue.
-  // (Applying lock_timeout here would spuriously fail resets that are merely
-  // waiting their turn under heavy concurrency.)
-  await client.query(`SELECT pg_advisory_xact_lock(${TEST_DB_LOCK_KEY})`);
-  // Now bound only the DDL/TRUNCATE below: if an unrelated test transaction in
+  if (acquireAdvisoryLock) {
+    // Serialize reset-vs-reset first, with an UNBOUNDED wait. A single global
+    // advisory lock taken in the same order by every reset can never form a
+    // deadlock cycle, so it needs no timeout -- concurrent resets simply queue.
+    // (Applying lock_timeout here would spuriously fail resets that are merely
+    // waiting their turn under heavy concurrency.)
+    await client.query(`SELECT pg_advisory_xact_lock(${TEST_DB_LOCK_KEY})`);
+  }
+  // Bound only the DDL/TRUNCATE below: if an unrelated test transaction in
   // another process still holds a conflicting table lock, fail fast (55P03)
   // instead of blocking into a cross-process deadlock; the retry loop below
   // re-attempts after a backoff.
@@ -340,7 +344,7 @@ export async function resetDb(): Promise<void> {
   try {
     for (let attempt = 1; attempt <= RESET_MAX_ATTEMPTS; attempt += 1) {
       try {
-        await runResetTransaction(client);
+        await runResetTransaction(client, testDbLockClient === null);
         return;
       } catch (error) {
         await client.query('ROLLBACK').catch(() => {
@@ -369,9 +373,36 @@ export async function withTestDbLock<T>(work: () => Promise<T>): Promise<T> {
 }
 
 export async function acquireTestDbLock(): Promise<void> {
-  await db.execute(sql.raw(`SELECT pg_advisory_lock(${TEST_DB_LOCK_KEY})`));
+  if (testDbLockClient || isAcquiringTestDbLock) {
+    throw new Error(
+      'Test database lock is already held by this process; release it before acquiring again'
+    );
+  }
+
+  isAcquiringTestDbLock = true;
+  const client = new Client({ connectionString: resolveDatabaseUrl(process.env) });
+  try {
+    await client.connect();
+    await client.query('SELECT pg_advisory_lock($1)', [TEST_DB_LOCK_KEY]);
+    testDbLockClient = client;
+  } catch (error) {
+    await client.end().catch(() => undefined);
+    throw error;
+  } finally {
+    isAcquiringTestDbLock = false;
+  }
 }
 
 export async function releaseTestDbLock(): Promise<void> {
-  await db.execute(sql.raw(`SELECT pg_advisory_unlock(${TEST_DB_LOCK_KEY})`));
+  const client = testDbLockClient;
+  if (!client) {
+    throw new Error('Test database lock is not held by this process');
+  }
+
+  testDbLockClient = null;
+  try {
+    await client.query('SELECT pg_advisory_unlock($1)', [TEST_DB_LOCK_KEY]);
+  } finally {
+    await client.end().catch(() => undefined);
+  }
 }

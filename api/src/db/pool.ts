@@ -28,6 +28,8 @@ export function resolvePoolConfig(
   return {
     connectionString: resolveDatabaseUrl(env),
     max: resolveDbPoolMax(env),
+    // Let test processes exit without waiting for idle clients; other envs keep the default.
+    allowExitOnIdle: env.NODE_ENV === 'test',
   };
 }
 
