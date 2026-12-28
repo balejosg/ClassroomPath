@@ -4,12 +4,20 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { setClassroomPathTestLocale } from '../../test/locale';
 import { ClassroomPathI18nProvider } from '../../i18n/classroompath-i18n';
 
-const { mockMutateAsync, mockRefetch, mockMeQuery, mockPersistSession } = vi.hoisted(() => ({
-  mockMutateAsync: vi.fn(),
-  mockRefetch: vi.fn(),
-  mockMeQuery: vi.fn(),
-  mockPersistSession: vi.fn(),
-}));
+const { mockMutateAsync, mockRefetch, mockMeQuery, mockPersistSession, mockReportError } =
+  vi.hoisted(() => ({
+    mockMutateAsync: vi.fn(),
+    mockRefetch: vi.fn(),
+    mockMeQuery: vi.fn(),
+    mockPersistSession: vi.fn(),
+    mockReportError: vi.fn(),
+  }));
+
+function trpcError(code: string, message: string) {
+  const error = new Error(message) as Error & { data?: { code: string } };
+  error.data = { code };
+  return error;
+}
 
 vi.mock('../../lib/hooks', () => ({
   useRefreshSession: () => ({
@@ -32,6 +40,10 @@ vi.mock('../../lib/cp-trpc', () => ({
 
 vi.mock('../../lib/auth-storage', () => ({
   persistSession: mockPersistSession,
+}));
+
+vi.mock('../../lib/reportError', () => ({
+  reportError: (...args: unknown[]) => mockReportError(...args),
 }));
 
 import { BillingSuccess } from '../BillingSuccess';
@@ -229,17 +241,37 @@ describe('BillingSuccess', () => {
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it('shows the refresh error and lets the user log out', async () => {
+  it('shows the localized refresh error and lets the user log out', async () => {
     const onLogout = vi.fn();
-    mockMutateAsync.mockRejectedValue(new Error('Refresh rejected'));
+    const serverMessage = 'Refresh rejected';
+    const error = trpcError('INTERNAL_SERVER_ERROR', serverMessage);
+    mockMutateAsync.mockRejectedValue(error);
 
     render(<BillingSuccess onComplete={vi.fn()} onLogout={onLogout} />);
 
     await waitFor(() => {
-      expect(screen.getByText('Refresh rejected')).toBeInTheDocument();
+      expect(screen.getByText('No se pudo actualizar la sesión')).toBeInTheDocument();
     });
+    expect(screen.queryByText(serverMessage)).not.toBeInTheDocument();
+    expect(mockReportError).toHaveBeenCalledWith(
+      'Failed to confirm billing activation',
+      error,
+      expect.objectContaining({ action: 'billing-success-confirm' })
+    );
 
     fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }));
     expect(onLogout).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the English refresh error when the locale is English', async () => {
+    const serverMessage = 'Refresh rejected';
+    mockMutateAsync.mockRejectedValue(new Error(serverMessage));
+
+    render(screenInLocale('en', vi.fn()));
+
+    await waitFor(() => {
+      expect(screen.getByText('Could not refresh the session')).toBeInTheDocument();
+    });
+    expect(screen.queryByText(serverMessage)).not.toBeInTheDocument();
   });
 });

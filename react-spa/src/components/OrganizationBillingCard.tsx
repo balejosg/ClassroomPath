@@ -12,6 +12,8 @@ import type { OnboardingStatusDto } from '@classroompath/presenters/onboarding';
 
 import { useClassroomPathI18n } from '../i18n/classroompath-i18n';
 import { cpTrpcReact } from '../lib/dual-trpc-provider';
+import { reportError } from '../lib/reportError';
+import { getTrpcErrorMessage } from '../lib/trpc-error';
 import {
   useCreateBillingCheckout,
   useCreateManualBillingRequest,
@@ -100,7 +102,23 @@ function BillingDetails({
           onSuccess: (data) => {
             window.location.href = data.checkoutUrl;
           },
-          onError: (err) => setError(err.message || t('onboarding.checkoutFailed')),
+          onError: (err) => {
+            setError(
+              getTrpcErrorMessage(
+                err,
+                {
+                  BAD_REQUEST: t('onboarding.error.checkoutInvalid'),
+                  PRECONDITION_FAILED: t('onboarding.error.checkoutUnavailable'),
+                  TOO_MANY_REQUESTS: t('auth.error.tooManyAttempts'),
+                },
+                t('onboarding.checkoutFailed')
+              )
+            );
+            reportError('Failed to start renewal checkout', err, {
+              action: 'organization-billing-checkout',
+              userRole: 'admin',
+            });
+          },
         }
       );
       return;
@@ -115,7 +133,22 @@ function BillingDetails({
       },
       {
         onSuccess: () => setNotice(t('billing.card.manualSuccess')),
-        onError: (err) => setError(err.message || t('onboarding.manualFailed')),
+        onError: (err) => {
+          setError(
+            getTrpcErrorMessage(
+              err,
+              {
+                BAD_REQUEST: t('onboarding.error.invalidData'),
+                TOO_MANY_REQUESTS: t('auth.error.tooManyAttempts'),
+              },
+              t('onboarding.manualFailed')
+            )
+          );
+          reportError('Failed to send manual renewal request', err, {
+            action: 'organization-billing-manual-request',
+            userRole: 'admin',
+          });
+        },
       }
     );
   };

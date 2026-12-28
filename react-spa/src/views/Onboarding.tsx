@@ -14,6 +14,8 @@ import {
   useWaitForInvitation,
 } from '../lib/hooks';
 import { CLASSROOMPATH_BRAND_ASSETS } from '../brand-assets';
+import { reportError } from '../lib/reportError';
+import { getTrpcErrorMessage } from '../lib/trpc-error';
 import { OnboardingAlert } from './onboarding/OnboardingAlerts';
 import { OnboardingFeatureStrip } from './onboarding/OnboardingFeatureStrip';
 import { OnboardingBillingCard, OnboardingInvitationCard } from './onboarding/OnboardingCards';
@@ -97,7 +99,23 @@ export function Onboarding({ initialOrgName, onWaitClick, onLogout }: Props) {
           window.location.href = data.checkoutUrl;
         },
         onError: (err) => {
-          setError(err.message || t('onboarding.checkoutFailed'));
+          setError(
+            getTrpcErrorMessage(
+              err,
+              {
+                BAD_REQUEST: t('onboarding.error.checkoutInvalid'),
+                PRECONDITION_FAILED: t('onboarding.error.checkoutUnavailable'),
+                FORBIDDEN: t('onboarding.error.verifyEmail'),
+                CONFLICT: t('onboarding.error.alreadyMember'),
+                TOO_MANY_REQUESTS: t('auth.error.tooManyAttempts'),
+              },
+              t('onboarding.checkoutFailed')
+            )
+          );
+          reportError('Failed to start billing checkout', err, {
+            action: 'onboarding-checkout',
+            userRole: 'anonymous',
+          });
         },
       }
     );
@@ -118,7 +136,22 @@ export function Onboarding({ initialOrgName, onWaitClick, onLogout }: Props) {
           setNotice(t('onboarding.manualSuccess'));
         },
         onError: (err) => {
-          setError(err.message || t('onboarding.manualFailed'));
+          setError(
+            getTrpcErrorMessage(
+              err,
+              {
+                BAD_REQUEST: t('onboarding.error.invalidData'),
+                FORBIDDEN: t('onboarding.error.verifyEmail'),
+                CONFLICT: t('onboarding.error.alreadyMember'),
+                TOO_MANY_REQUESTS: t('auth.error.tooManyAttempts'),
+              },
+              t('onboarding.manualFailed')
+            )
+          );
+          reportError('Failed to send manual onboarding request', err, {
+            action: 'onboarding-manual-request',
+            userRole: 'anonymous',
+          });
         },
       }
     );
@@ -137,7 +170,23 @@ export function Onboarding({ initialOrgName, onWaitClick, onLogout }: Props) {
         onWaitClick();
       },
       onError: (err) => {
-        setError(err.message || t('onboarding.waitFailed'));
+        setError(
+          getTrpcErrorMessage(
+            err,
+            {
+              BAD_REQUEST: t('onboarding.error.noOrganization'),
+              NOT_FOUND: t('onboarding.error.noOrganization'),
+              FORBIDDEN: t('onboarding.error.verifyEmail'),
+              CONFLICT: t('onboarding.error.alreadyMember'),
+              TOO_MANY_REQUESTS: t('auth.error.tooManyAttempts'),
+            },
+            t('onboarding.waitFailed')
+          )
+        );
+        reportError('Failed to wait for invitation', err, {
+          action: 'onboarding-wait',
+          userRole: 'anonymous',
+        });
       },
     });
   };

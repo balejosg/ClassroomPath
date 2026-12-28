@@ -1,4 +1,5 @@
 import { persistSession } from '../lib/auth-storage';
+import type { ClassroomPathT } from '../i18n/classroompath-i18n';
 
 export type AuthResultWithUser = { user: unknown };
 export type VerificationDeliveryState = {
@@ -57,11 +58,12 @@ export function shouldShowManualVerificationLink(
 }
 
 export function getVerificationDeliveryMessage(
-  delivery: Pick<VerificationDeliveryState, 'email' | 'emailSent'>
+  delivery: Pick<VerificationDeliveryState, 'email' | 'emailSent'>,
+  t: ClassroomPathT
 ): string {
   return delivery.emailSent
-    ? `Enviamos un enlace de verificacion a ${delivery.email}.`
-    : `No pudimos confirmar la entrega del correo a ${delivery.email}. Usa el enlace manual de abajo.`;
+    ? t('auth.register.linkSent', { email: delivery.email })
+    : t('auth.register.linkUnconfirmed', { email: delivery.email });
 }
 
 export function getPasswordSetupError(options: PasswordSetupValidationOptions): string | null {

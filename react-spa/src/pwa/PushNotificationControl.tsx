@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 
 import { cpTrpc } from '../lib/cp-trpc';
+import { reportError } from '../lib/reportError';
+import { getTrpcErrorMessage } from '../lib/trpc-error';
 import { useClassroomPathT } from '../i18n/classroompath-i18n';
 import { isAdmin } from '../openpath/public-auth';
 
@@ -228,7 +230,20 @@ export function PushNotificationControl() {
         setMessage(t('pwa.pushServiceUnavailable'));
         return;
       }
-      setMessage(error instanceof Error ? error.message : t('pwa.enableFailed'));
+      reportError('Failed to enable push notifications', error, {
+        action: 'enable-push-notifications',
+        userRole: admin ? 'admin' : 'teacher',
+      });
+      setMessage(
+        getTrpcErrorMessage(
+          error,
+          {
+            BAD_REQUEST: t('pwa.error.noGroups'),
+            TOO_MANY_REQUESTS: t('auth.error.tooManyAttempts'),
+          },
+          t('pwa.enableFailed')
+        )
+      );
     }
   };
 

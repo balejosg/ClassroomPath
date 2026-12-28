@@ -4,6 +4,7 @@ import { supportsOnlineCheckout } from '@classroompath/contracts/onboarding-poli
 import { cpTrpc } from '../lib/cp-trpc';
 import { persistSession } from '../lib/auth-storage';
 import { useOnboardingStatus, useRefreshSession } from '../lib/hooks';
+import { reportError } from '../lib/reportError';
 import { useClassroomPathT } from '../i18n/classroompath-i18n';
 
 function sleep(ms: number): Promise<void> {
@@ -17,8 +18,8 @@ type BillingSuccessProps = {
 
 type Step = 'initial' | 'waiting' | 'manual';
 
-/** Why the confirmation stopped: the server's words, or else a catalogue text. */
-type Failure = { detail?: string; key: 'missing' | 'refreshFailed' };
+/** Why the confirmation stopped; the message comes from the catalogue. */
+type Failure = { key: 'missing' | 'refreshFailed' };
 
 export function BillingSuccess({ onComplete, onLogout }: BillingSuccessProps) {
   const t = useClassroomPathT();
@@ -70,10 +71,11 @@ export function BillingSuccess({ onComplete, onLogout }: BillingSuccessProps) {
 
         setFailure({ key: 'missing' });
       } catch (cause) {
-        setFailure({
-          key: 'refreshFailed',
-          detail: cause instanceof Error ? cause.message : undefined,
+        reportError('Failed to confirm billing activation', cause, {
+          action: 'billing-success-confirm',
+          userRole: 'anonymous',
         });
+        setFailure({ key: 'refreshFailed' });
       }
     };
 
@@ -87,7 +89,7 @@ export function BillingSuccess({ onComplete, onLogout }: BillingSuccessProps) {
     };
   }, [refreshSession, refetchStatus]);
 
-  const error = failure ? (failure.detail ?? t(`billing.success.${failure.key}`)) : '';
+  const error = failure ? t(`billing.success.${failure.key}`) : '';
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">

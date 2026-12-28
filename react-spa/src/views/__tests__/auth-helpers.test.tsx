@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { translateClassroomPathText } from '../../i18n/classroompath-i18n';
 import {
   getPasswordSetupError,
   getVerificationDeliveryMessage,
@@ -53,9 +54,20 @@ describe('auth-helpers', () => {
       emailSent: true,
       verificationUrl: 'https://classroompath.local/login?token=abc123',
     };
+    const tEs = translateClassroomPathText.bind(null, 'es');
+    const tEn = translateClassroomPathText.bind(null, 'en');
 
-    expect(getVerificationDeliveryMessage(delivery)).toBe(
-      'Enviamos un enlace de verificacion a teacher@example.com.'
+    expect(getVerificationDeliveryMessage(delivery, tEs)).toBe(
+      'Enviamos un enlace de verificación a teacher@example.com.'
+    );
+    expect(getVerificationDeliveryMessage({ ...delivery, emailSent: false }, tEs)).toBe(
+      'No pudimos confirmar la entrega del correo a teacher@example.com. Usa el enlace manual de abajo.'
+    );
+    expect(getVerificationDeliveryMessage(delivery, tEn)).toBe(
+      'We sent a verification link to teacher@example.com.'
+    );
+    expect(getVerificationDeliveryMessage({ ...delivery, emailSent: false }, tEn)).toBe(
+      'We could not confirm that the email reached teacher@example.com. Use the manual link below.'
     );
     expect(shouldShowManualVerificationLink(delivery, 'production.classroompath.test')).toBe(false);
     expect(shouldShowManualVerificationLink(delivery, 'localhost')).toBe(true);

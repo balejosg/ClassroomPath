@@ -245,6 +245,9 @@ export const classroomPathI18nEn = {
   'auth.register.hasAccount': 'Already have an account?',
   'auth.register.login': 'Sign in',
   'auth.register.googleFailed': 'Could not continue with Google',
+  'auth.register.linkSent': 'We sent a verification link to {email}.',
+  'auth.register.linkUnconfirmed':
+    'We could not confirm that the email reached {email}. Use the manual link below.',
   'auth.register.emailExists':
     'An account with this email already exists. Sign in or recover your password.',
   'auth.register.googleForbidden':
@@ -309,6 +312,14 @@ export const classroomPathI18nEn = {
   'onboarding.orgNameRequired': 'Enter an organization name',
   'onboarding.classroomRequired': 'Enter at least one classroom',
   'onboarding.checkoutFailed': 'Could not start the payment',
+  'onboarding.error.checkoutInvalid':
+    'Check the details. Online payment is available for up to 100 classrooms.',
+  'onboarding.error.checkoutUnavailable': 'Online payment is not available yet.',
+  'onboarding.error.invalidData': 'Check the school name and the number of classrooms.',
+  'onboarding.error.noOrganization':
+    'We could not find an organization to join. Ask your school for an invitation.',
+  'onboarding.error.verifyEmail': 'Verify your email before continuing.',
+  'onboarding.error.alreadyMember': 'Your account already belongs to a school. Reload the page.',
   'onboarding.manualNote': 'Public school request from onboarding',
   'onboarding.manualSuccess': 'Request sent. We will review activation before enabling the school.',
   'onboarding.manualFailed': 'Could not send the request',
@@ -491,6 +502,10 @@ export const classroomPathI18nEn = {
   'pendingUsers.rejectBody':
     'Reject the access request from {name} ({email})? They will not be able to join the organization.',
   'pendingUsers.rejectFailed': 'Could not reject the request',
+  'pendingUsers.approveFailed': 'Could not finish the approval. Try again.',
+  'pendingUsers.error.notWaiting': 'This request is no longer pending. Reload the page.',
+  'pendingUsers.error.alreadyMember': 'This person already belongs to an organization.',
+  'pendingUsers.error.adminsOnly': 'Only administrators can approve requests.',
   'orgUsers.tabs.members': 'Members and invitations',
   'orgUsers.tabs.requests': 'Access requests',
   'orgUsers.table.makeAdmin': 'Make admin',
@@ -504,7 +519,14 @@ export const classroomPathI18nEn = {
   'orgUsers.roleChange.failed': 'Could not change the role',
   'orgUsers.resendFailed': 'Could not resend the invitation',
   'orgUsers.resendRevokedRetry':
-    'The previous invitation was revoked, but the new one could not be sent: {error}. Send it again.',
+    'The previous invitation was revoked, but the new one could not be sent. Send it again. Reason: {error}',
+  'orgUsers.error.alreadyInvited': 'There is already an active invitation for this email.',
+  'orgUsers.error.invitationNotSent':
+    'The invitation email could not be sent. Check the address and try again.',
+  'orgUsers.error.resetNotSent': 'The recovery email could not be sent. Try again.',
+  'orgUsers.error.lastAdmin': 'The organization needs at least one administrator.',
+  'orgUsers.error.noAccess':
+    'You no longer have access to this person or invitation. Reload the page.',
   // --- Section: orgUsers (organization user management table and invite flow) ---
   'orgUsers.title': 'User Management',
   'orgUsers.subtitle':
@@ -552,6 +574,7 @@ export const classroomPathI18nEn = {
   'pwa.notConfigured': 'Notifications are not configured',
   'pwa.enabled': 'Notifications active',
   'pwa.enableFailed': 'Could not enable notifications',
+  'pwa.error.noGroups': 'You need at least one group to receive notifications.',
   'pwa.pushServiceUnavailable':
     'This browser could not reach its push notification service. Check that push notifications are allowed in the browser settings and that no ad blocker, private DNS or network filter blocks it.',
   'pwa.enabling': 'Enabling...',
@@ -1114,6 +1137,9 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'auth.register.hasAccount': '¿Ya tienes cuenta?',
   'auth.register.login': 'Iniciar sesión',
   'auth.register.googleFailed': 'No se pudo continuar con Google',
+  'auth.register.linkSent': 'Enviamos un enlace de verificación a {email}.',
+  'auth.register.linkUnconfirmed':
+    'No pudimos confirmar la entrega del correo a {email}. Usa el enlace manual de abajo.',
   'auth.register.emailExists':
     'Ya existe una cuenta con este correo. Inicia sesión o recupera la contraseña.',
   'auth.register.googleForbidden':
@@ -1179,6 +1205,13 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'onboarding.orgNameRequired': 'Introduce un nombre para la organización',
   'onboarding.classroomRequired': 'Indica al menos un aula',
   'onboarding.checkoutFailed': 'No se pudo iniciar el pago',
+  'onboarding.error.checkoutInvalid': 'Revisa los datos. El pago en línea admite hasta 100 aulas.',
+  'onboarding.error.checkoutUnavailable': 'El pago en línea todavía no está disponible.',
+  'onboarding.error.invalidData': 'Revisa el nombre del centro y el número de aulas.',
+  'onboarding.error.noOrganization':
+    'No hemos encontrado una organización a la que unirte. Pide una invitación a tu centro.',
+  'onboarding.error.verifyEmail': 'Verifica tu correo antes de continuar.',
+  'onboarding.error.alreadyMember': 'Tu cuenta ya pertenece a un centro. Recarga la página.',
   'onboarding.manualNote': 'Solicitud de centro público desde onboarding',
   'onboarding.manualSuccess':
     'Solicitud enviada. Revisaremos la activación antes de habilitar el centro.',
@@ -1364,6 +1397,10 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'pendingUsers.rejectBody':
     '¿Rechazar la solicitud de acceso de {name} ({email})? No podrá unirse a la organización.',
   'pendingUsers.rejectFailed': 'No se pudo rechazar la solicitud',
+  'pendingUsers.approveFailed': 'No se pudo completar la aprobación. Inténtalo de nuevo.',
+  'pendingUsers.error.notWaiting': 'Esta solicitud ya no está pendiente. Recarga la página.',
+  'pendingUsers.error.alreadyMember': 'Esta persona ya pertenece a una organización.',
+  'pendingUsers.error.adminsOnly': 'Solo los administradores pueden aprobar solicitudes.',
   'orgUsers.tabs.members': 'Miembros e invitaciones',
   'orgUsers.tabs.requests': 'Solicitudes de acceso',
   'orgUsers.table.makeAdmin': 'Hacer administrador',
@@ -1377,7 +1414,13 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'orgUsers.roleChange.failed': 'No se pudo cambiar el rol',
   'orgUsers.resendFailed': 'No se pudo reenviar la invitación',
   'orgUsers.resendRevokedRetry':
-    'La invitación anterior se ha revocado, pero la nueva no se pudo enviar: {error}. Vuelve a enviarla.',
+    'La invitación anterior se ha revocado, pero la nueva no se pudo enviar. Vuelve a enviarla. Motivo: {error}',
+  'orgUsers.error.alreadyInvited': 'Ya hay una invitación activa para este correo.',
+  'orgUsers.error.invitationNotSent':
+    'No se pudo enviar el correo de invitación. Comprueba la dirección e inténtalo de nuevo.',
+  'orgUsers.error.resetNotSent': 'No se pudo enviar el correo de recuperación. Inténtalo de nuevo.',
+  'orgUsers.error.lastAdmin': 'La organización necesita al menos un administrador.',
+  'orgUsers.error.noAccess': 'Ya no tienes acceso a esta persona o invitación. Recarga la página.',
   'orgUsers.title': 'Gestión de usuarios',
   'orgUsers.subtitle':
     'Invita a nuevos miembros, revoca accesos y envía enlaces de recuperación sin pedir contraseñas.',
@@ -1424,6 +1467,7 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'pwa.notConfigured': 'Notificaciones no configuradas',
   'pwa.enabled': 'Notificaciones activas',
   'pwa.enableFailed': 'No se pudieron activar las notificaciones',
+  'pwa.error.noGroups': 'Necesitas al menos un grupo para recibir notificaciones.',
   'pwa.pushServiceUnavailable':
     'Este navegador no pudo conectar con su servicio de notificaciones push. Comprueba que las notificaciones push están permitidas en los ajustes del navegador y que ningún bloqueador de anuncios, DNS privado o filtro de red lo impide.',
   'pwa.enabling': 'Activando...',

@@ -8,6 +8,17 @@ const mockCreateCheckout = vi.fn();
 const mockCreateManualRequest = vi.fn();
 const mockWaitForInv = vi.fn();
 const mockLogout = vi.fn();
+const mockReportError = vi.fn();
+
+function trpcError(code: string, message: string) {
+  const error = new Error(message) as Error & { data?: { code: string } };
+  error.data = { code };
+  return error;
+}
+
+vi.mock('../../lib/reportError', () => ({
+  reportError: (...args: unknown[]) => mockReportError(...args),
+}));
 
 let mockPolicy = {
   allowSelfServiceOrgs: true,
@@ -294,8 +305,9 @@ describe('Onboarding View', () => {
       { id: 'org_2', name: 'Org 2' },
     ];
     mockOrganizationsError = true;
+    const serverMessage = 'Error de invitación';
     mockWaitForInv.mockImplementation((_input, options) => {
-      options?.onError?.(new Error('Error de invitación'));
+      options?.onError?.(trpcError('BAD_REQUEST', serverMessage));
     });
 
     render(
@@ -316,11 +328,133 @@ describe('Onboarding View', () => {
       { targetOrganizationId: 'org_2' },
       expect.anything()
     );
-    expect(await screen.findByText('Error de invitación')).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        'No hemos encontrado una organización a la que unirte. Pide una invitación a tu centro.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText(serverMessage)).not.toBeInTheDocument();
+    expect(mockReportError).toHaveBeenCalledWith(
+      'Failed to wait for invitation',
+      expect.any(Error),
+      expect.objectContaining({ action: 'onboarding-wait' })
+    );
     expect(screen.getByText('No se pudieron cargar las organizaciones.')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }));
     expect(mockLogout).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['BAD_REQUEST', 'Revisa los datos. El pago en línea admite hasta 100 aulas.'],
+    ['PRECONDITION_FAILED', 'El pago en línea todavía no está disponible.'],
+    ['FORBIDDEN', 'Verifica tu correo antes de continuar.'],
+    ['CONFLICT', 'Tu cuenta ya pertenece a un centro. Recarga la página.'],
+    ['TOO_MANY_REQUESTS', 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.'],
+    ['INTERNAL_SERVER_ERROR', 'No se pudo iniciar el pago'],
+  ])('shows the localized checkout error for %s', async (code, expected) => {
+    const serverMessage = `server checkout ${code}`;
+    const error = trpcError(code, serverMessage);
+    mockCreateCheckout.mockImplementation((_input, options) => options?.onError?.(error));
+
+    render(<Onboarding onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />);
+    fireEvent.click(screen.getByTestId('onboarding-choose-school'));
+    fireEvent.change(screen.getByTestId('onboarding-org-name'), {
+      target: { value: 'Centro Secreto' },
+    });
+    fireEvent.click(screen.getByTestId('onboarding-start-annual'));
+
+    expect(await screen.findByText(expected)).toBeInTheDocument();
+    expect(screen.queryByText(serverMessage)).not.toBeInTheDocument();
+    expect(mockReportError).toHaveBeenCalledWith(
+      'Failed to start billing checkout',
+      error,
+      expect.objectContaining({ action: 'onboarding-checkout' })
+    );
+    expect(JSON.stringify(mockReportError.mock.calls[0])).not.toContain('Centro Secreto');
+  });
+
+  it.each([
+    ['BAD_REQUEST', 'Revisa el nombre del centro y el número de aulas.'],
+    ['FORBIDDEN', 'Verifica tu correo antes de continuar.'],
+    ['CONFLICT', 'Tu cuenta ya pertenece a un centro. Recarga la página.'],
+    ['TOO_MANY_REQUESTS', 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.'],
+    ['INTERNAL_SERVER_ERROR', 'No se pudo enviar la solicitud'],
+  ])('shows the localized manual request error for %s', async (code, expected) => {
+    const serverMessage = `server manual ${code}`;
+    const error = trpcError(code, serverMessage);
+    mockCreateManualRequest.mockImplementation((_input, options) => options?.onError?.(error));
+
+    render(<Onboarding onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />);
+    fireEvent.click(screen.getByTestId('onboarding-choose-school'));
+    fireEvent.change(screen.getByTestId('onboarding-org-name'), {
+      target: { value: 'Centro Secreto' },
+    });
+    fireEvent.click(screen.getByTestId('onboarding-request-public-center'));
+
+    expect(await screen.findByText(expected)).toBeInTheDocument();
+    expect(screen.queryByText(serverMessage)).not.toBeInTheDocument();
+    expect(mockReportError).toHaveBeenCalledWith(
+      'Failed to send manual onboarding request',
+      error,
+      expect.objectContaining({ action: 'onboarding-manual-request' })
+    );
+    expect(JSON.stringify(mockReportError.mock.calls[0])).not.toContain('Centro Secreto');
+  });
+
+  it.each([
+    [
+      'BAD_REQUEST',
+      'No hemos encontrado una organización a la que unirte. Pide una invitación a tu centro.',
+    ],
+    [
+      'NOT_FOUND',
+      'No hemos encontrado una organización a la que unirte. Pide una invitación a tu centro.',
+    ],
+    ['FORBIDDEN', 'Verifica tu correo antes de continuar.'],
+    ['CONFLICT', 'Tu cuenta ya pertenece a un centro. Recarga la página.'],
+    ['TOO_MANY_REQUESTS', 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.'],
+    ['INTERNAL_SERVER_ERROR', 'No se pudo procesar la solicitud'],
+  ])('shows the localized wait-for-invitation error for %s', async (code, expected) => {
+    const serverMessage = `server wait ${code}`;
+    const error = trpcError(code, serverMessage);
+    mockWaitForInv.mockImplementation((_input, options) => options?.onError?.(error));
+
+    render(<Onboarding onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />);
+    fireEvent.click(screen.getByTestId('onboarding-choose-teacher'));
+    await waitFor(() => {
+      expect(screen.getByTestId('onboarding-target-org')).toHaveValue('org_1');
+    });
+    fireEvent.click(screen.getByTestId('onboarding-wait-invite'));
+
+    expect(await screen.findByText(expected)).toBeInTheDocument();
+    expect(screen.queryByText(serverMessage)).not.toBeInTheDocument();
+    expect(mockReportError).toHaveBeenCalledWith(
+      'Failed to wait for invitation',
+      error,
+      expect.objectContaining({ action: 'onboarding-wait' })
+    );
+  });
+
+  it('uses the English onboarding error when the locale is English', async () => {
+    setClassroomPathTestLocale('en');
+    const serverMessage = 'server checkout invalid';
+    const error = trpcError('BAD_REQUEST', serverMessage);
+    mockCreateCheckout.mockImplementation((_input, options) => options?.onError?.(error));
+
+    render(<Onboarding onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />);
+    fireEvent.click(screen.getByTestId('onboarding-choose-school'));
+    fireEvent.change(screen.getByTestId('onboarding-org-name'), {
+      target: { value: 'English School' },
+    });
+    fireEvent.click(screen.getByTestId('onboarding-start-annual'));
+
+    expect(
+      await screen.findByText(
+        'Check the details. Online payment is available for up to 100 classrooms.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText(serverMessage)).not.toBeInTheDocument();
   });
 });
 

@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { useApproveUser, usePendingUsers, useRejectUser } from '../lib/hooks';
 import { reportError } from '../lib/reportError';
+import { getTrpcErrorMessage } from '../lib/trpc-error';
 import { useClassroomPathI18n, type ClassroomPathT } from '../i18n/classroompath-i18n';
 
 export interface PendingUser {
@@ -48,11 +49,13 @@ export function usePendingUsersState() {
 
   const [rejectTarget, setRejectTarget] = useState<PendingUser | null>(null);
   const [rejectError, setRejectError] = useState('');
+  const [approveError, setApproveError] = useState<{ userId: string; text: string } | null>(null);
 
   const users = (pendingUsers as PendingUser[]) || [];
 
   const requestReject = (user: PendingUser) => {
     setRejectError('');
+    setApproveError(null);
     setRejectTarget(user);
   };
 
@@ -64,6 +67,7 @@ export function usePendingUsersState() {
   const handleApprove = async (userId: string) => {
     const role = selectedRoles[userId] || 'teacher';
     setProcessingUser(userId);
+    setApproveError(null);
 
     try {
       await approveMutation.mutateAsync({ userId, role });
@@ -74,6 +78,21 @@ export function usePendingUsersState() {
         userRole: 'admin',
         targetUserId: userId,
         assignedRole: role,
+      });
+      // The server may have saved the membership and fail later while syncing the role.
+      // Refetching on failure would remove the row and its retry button, so keep it until retry.
+      setApproveError({
+        userId,
+        text: getTrpcErrorMessage(
+          err,
+          {
+            NOT_FOUND: t('pendingUsers.error.notWaiting'),
+            CONFLICT: t('pendingUsers.error.alreadyMember'),
+            FORBIDDEN: t('pendingUsers.error.adminsOnly'),
+            TOO_MANY_REQUESTS: t('auth.error.tooManyAttempts'),
+          },
+          t('pendingUsers.approveFailed')
+        ),
       });
     } finally {
       setProcessingUser(null);
@@ -91,7 +110,15 @@ export function usePendingUsersState() {
       setRejectTarget(null);
       refetch();
     } catch (err) {
-      setRejectError(err instanceof Error ? err.message : t('pendingUsers.rejectFailed'));
+      setRejectError(
+        getTrpcErrorMessage(
+          err,
+          {
+            TOO_MANY_REQUESTS: t('auth.error.tooManyAttempts'),
+          },
+          t('pendingUsers.rejectFailed')
+        )
+      );
       reportError('Error rejecting user', err, {
         action: 'reject-pending-user',
         userRole: 'admin',
@@ -111,6 +138,7 @@ export function usePendingUsersState() {
     selectedRoles,
     setSelectedRoles,
     handleApprove,
+    approveError,
     rejectTarget,
     rejectError,
     requestReject,

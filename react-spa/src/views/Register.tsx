@@ -155,7 +155,7 @@ export function Register({ onLoginClick, onAuthenticated }: Props) {
           />
           <h1 className="text-2xl font-bold mb-4 text-center">{t('auth.register.reviewEmail')}</h1>
           <p className="text-sm text-gray-600 text-center leading-relaxed">
-            {getVerificationDeliveryMessage(registrationState)}
+            {getVerificationDeliveryMessage(registrationState, t)}
           </p>
 
           {shouldShowVerificationLink ? (

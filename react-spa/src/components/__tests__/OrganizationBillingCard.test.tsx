@@ -1,10 +1,19 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { setClassroomPathTestLocale } from '../../test/locale';
+
 const mockStatus = vi.fn();
 const mockClassrooms = vi.fn();
 const checkoutMutate = vi.fn();
 const manualMutate = vi.fn();
+const mockReportError = vi.fn();
+
+function trpcError(code: string, message: string) {
+  const error = new Error(message) as Error & { data?: { code: string } };
+  error.data = { code };
+  return error;
+}
 
 vi.mock('../../lib/hooks', () => ({
   useOnboardingStatus: () => mockStatus(),
@@ -14,6 +23,10 @@ vi.mock('../../lib/hooks', () => ({
 
 vi.mock('../../lib/dual-trpc-provider', () => ({
   cpTrpcReact: { classrooms: { list: { useQuery: () => mockClassrooms() } } },
+}));
+
+vi.mock('../../lib/reportError', () => ({
+  reportError: (...args: unknown[]) => mockReportError(...args),
 }));
 
 import { OrganizationBillingCard } from '../OrganizationBillingCard';
@@ -107,13 +120,62 @@ describe('OrganizationBillingCard', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Request sent');
   });
 
-  it('shows the server message when the manual request fails', () => {
-    manualMutate.mockImplementation((_input, options) => options.onError(new Error('boom')));
+  it('shows the localized error when the manual request fails', () => {
+    const serverMessage = 'boom';
+    const error = trpcError('BAD_REQUEST', serverMessage);
+    manualMutate.mockImplementation((_input, options) => options.onError(error));
     render(<OrganizationBillingCard />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Request renewal or expansion' }));
 
-    expect(screen.getByRole('alert')).toHaveTextContent('boom');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Check the school name and the number of classrooms.'
+    );
+    expect(screen.queryByText(serverMessage)).not.toBeInTheDocument();
+    expect(mockReportError).toHaveBeenCalledWith(
+      'Failed to send manual renewal request',
+      error,
+      expect.objectContaining({ action: 'organization-billing-manual-request' })
+    );
+    expect(JSON.stringify(mockReportError.mock.calls[0])).not.toContain('North School');
+  });
+
+  it.each([
+    ['BAD_REQUEST', 'Revisa el nombre del centro y el número de aulas.'],
+    ['TOO_MANY_REQUESTS', 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.'],
+    ['INTERNAL_SERVER_ERROR', 'No se pudo enviar la solicitud'],
+  ])('shows the localized manual renewal error for %s', (code, expected) => {
+    setClassroomPathTestLocale('es');
+    const serverMessage = `server manual ${code}`;
+    manualMutate.mockImplementation((_input, options) =>
+      options.onError(trpcError(code, serverMessage))
+    );
+    render(<OrganizationBillingCard />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Solicitar renovación o ampliación' }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent(expected);
+    expect(screen.queryByText(serverMessage)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['BAD_REQUEST', 'Revisa los datos. El pago en línea admite hasta 100 aulas.'],
+    ['PRECONDITION_FAILED', 'El pago en línea todavía no está disponible.'],
+    ['TOO_MANY_REQUESTS', 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.'],
+    ['INTERNAL_SERVER_ERROR', 'No se pudo iniciar el pago'],
+  ])('shows the localized online renewal error for %s', (code, expected) => {
+    setClassroomPathTestLocale('es');
+    mockStatus.mockReturnValue(status({ billingMode: 'stripe' }));
+    const serverMessage = `server checkout ${code}`;
+    checkoutMutate.mockImplementation((_input, options) =>
+      options.onError(trpcError(code, serverMessage))
+    );
+    render(<OrganizationBillingCard />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Renovar o ampliar en línea' }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent(expected);
+    expect(screen.queryByText(serverMessage)).not.toBeInTheDocument();
   });
 
   it('rejects an invalid classroom count without calling the API', () => {

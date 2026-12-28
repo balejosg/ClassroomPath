@@ -172,6 +172,14 @@ export function PendingUsers() {
                           {t('app.common.reject')}
                         </button>
                       </div>
+                      {state.approveError?.userId === user.userId ? (
+                        <p
+                          role="alert"
+                          className="mt-2 w-0 min-w-full break-words text-left text-xs text-red-600 [overflow-wrap:anywhere]"
+                        >
+                          {state.approveError.text}
+                        </p>
+                      ) : null}
                     </td>
                   </tr>
                 ))}

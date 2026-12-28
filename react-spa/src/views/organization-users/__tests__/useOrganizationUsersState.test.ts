@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { translateClassroomPathText } from '../../../i18n/classroompath-i18n';
 import { buildOrganizationUsersQueryState, toRevokeTarget } from '../useOrganizationUsersState';
 
 describe('useOrganizationUsersState helpers', () => {
@@ -45,8 +46,6 @@ describe('useOrganizationUsersState helpers', () => {
       searchQuery: 'turing',
       usersLoading: false,
       invitationsLoading: false,
-      usersError: null,
-      invitationsError: null,
       usersErrored: false,
       invitationsErrored: false,
     });
@@ -55,5 +54,22 @@ describe('useOrganizationUsersState helpers', () => {
     expect(state.summaryLabel).toContain('1');
     expect(state.isInitialLoading).toBe(false);
     expect(state.hasQueryError).toBe(false);
+  });
+
+  it('uses the localized load error regardless of the query error payload', () => {
+    const t = translateClassroomPathText.bind(null, 'es');
+    const state = buildOrganizationUsersQueryState({
+      users: undefined,
+      invitations: undefined,
+      searchQuery: '',
+      usersLoading: false,
+      invitationsLoading: false,
+      usersErrored: true,
+      invitationsErrored: false,
+      t,
+    });
+
+    expect(state.hasQueryError).toBe(true);
+    expect(state.queryErrorMessage).toBe('No se pudieron cargar los usuarios');
   });
 });

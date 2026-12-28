@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 
 import { cpTrpcReact } from '../../lib/dual-trpc-provider';
 import { reportError } from '../../lib/reportError';
+import { getTrpcErrorMessage } from '../../lib/trpc-error';
 import {
   type DeliveryNotice,
   type InviteRole,
@@ -55,8 +56,6 @@ export function buildOrganizationUsersQueryState(args: {
   searchQuery: string;
   usersLoading: boolean;
   invitationsLoading: boolean;
-  usersError?: { message?: string } | null;
-  invitationsError?: { message?: string } | null;
   usersErrored: boolean;
   invitationsErrored: boolean;
   t?: ClassroomPathT;
@@ -76,11 +75,7 @@ export function buildOrganizationUsersQueryState(args: {
       (args.usersLoading || args.invitationsLoading) && !args.users && !args.invitations,
     hasQueryError:
       (args.usersErrored && !args.users) || (args.invitationsErrored && !args.invitations),
-    queryErrorMessage:
-      args.usersError?.message ??
-      args.invitationsError?.message ??
-      args.t?.('orgUsers.loadError') ??
-      'Could not load users',
+    queryErrorMessage: args.t?.('orgUsers.loadError') ?? 'Could not load users',
   };
 }
 
@@ -122,20 +117,16 @@ export function useOrganizationUsersState() {
         searchQuery,
         usersLoading: usersQuery.isLoading,
         invitationsLoading: invitationsQuery.isLoading,
-        usersError: usersQuery.error,
-        invitationsError: invitationsQuery.error,
         usersErrored: usersQuery.isError,
         invitationsErrored: invitationsQuery.isError,
         t,
       }),
     [
       invitationsQuery.data,
-      invitationsQuery.error,
       invitationsQuery.isError,
       invitationsQuery.isLoading,
       searchQuery,
       usersQuery.data,
-      usersQuery.error,
       usersQuery.isError,
       usersQuery.isLoading,
       t,
@@ -175,7 +166,17 @@ export function useOrganizationUsersState() {
       });
     } catch (error) {
       reportError('Failed to create organization invitation', error);
-      setInviteError(error instanceof Error ? error.message : t('orgUsers.inviteFailed'));
+      setInviteError(
+        getTrpcErrorMessage(
+          error,
+          {
+            CONFLICT: t('orgUsers.error.alreadyInvited'),
+            SERVICE_UNAVAILABLE: t('orgUsers.error.invitationNotSent'),
+            TOO_MANY_REQUESTS: t('auth.error.tooManyAttempts'),
+          },
+          t('orgUsers.inviteFailed')
+        )
+      );
     }
   };
 
@@ -196,7 +197,18 @@ export function useOrganizationUsersState() {
       setRevokeTarget(null);
     } catch (error) {
       reportError('Failed to revoke organization access', error);
-      setRevokeError(error instanceof Error ? error.message : t('orgUsers.revokeFailed'));
+      setRevokeError(
+        getTrpcErrorMessage(
+          error,
+          {
+            CONFLICT: t('orgUsers.error.lastAdmin'),
+            NOT_FOUND: t('orgUsers.error.noAccess'),
+            FORBIDDEN: t('orgUsers.error.noAccess'),
+            TOO_MANY_REQUESTS: t('auth.error.tooManyAttempts'),
+          },
+          t('orgUsers.revokeFailed')
+        )
+      );
     }
   };
 
@@ -220,7 +232,18 @@ export function useOrganizationUsersState() {
       );
     } catch (error) {
       reportError('Failed to generate tenant reset token', error);
-      setResetError(error instanceof Error ? error.message : t('orgUsers.resetFailed'));
+      setResetError(
+        getTrpcErrorMessage(
+          error,
+          {
+            SERVICE_UNAVAILABLE: t('orgUsers.error.resetNotSent'),
+            NOT_FOUND: t('orgUsers.error.noAccess'),
+            FORBIDDEN: t('orgUsers.error.noAccess'),
+            TOO_MANY_REQUESTS: t('auth.error.tooManyAttempts'),
+          },
+          t('orgUsers.resetFailed')
+        )
+      );
     }
   };
 
@@ -269,7 +292,18 @@ export function useOrganizationUsersState() {
       await refetchAll();
     } catch (error) {
       reportError('Failed to change organization user role', error);
-      setRoleError(error instanceof Error ? error.message : t('orgUsers.roleChange.failed'));
+      setRoleError(
+        getTrpcErrorMessage(
+          error,
+          {
+            CONFLICT: t('orgUsers.error.lastAdmin'),
+            NOT_FOUND: t('orgUsers.error.noAccess'),
+            FORBIDDEN: t('orgUsers.error.noAccess'),
+            TOO_MANY_REQUESTS: t('auth.error.tooManyAttempts'),
+          },
+          t('orgUsers.roleChange.failed')
+        )
+      );
     }
   };
 
@@ -286,7 +320,15 @@ export function useOrganizationUsersState() {
       setNotice({
         tone: 'warning',
         title: t('orgUsers.resendFailed'),
-        description: error instanceof Error ? error.message : t('orgUsers.inviteFailed'),
+        description: getTrpcErrorMessage(
+          error,
+          {
+            NOT_FOUND: t('orgUsers.error.noAccess'),
+            FORBIDDEN: t('orgUsers.error.noAccess'),
+            TOO_MANY_REQUESTS: t('auth.error.tooManyAttempts'),
+          },
+          t('orgUsers.inviteFailed')
+        ),
       });
       setResendingInvitationId(null);
       return;
@@ -307,7 +349,15 @@ export function useOrganizationUsersState() {
       setInviteRole(row.role);
       setInviteError(
         t('orgUsers.resendRevokedRetry', {
-          error: error instanceof Error ? error.message : t('orgUsers.inviteFailed'),
+          error: getTrpcErrorMessage(
+            error,
+            {
+              CONFLICT: t('orgUsers.error.alreadyInvited'),
+              SERVICE_UNAVAILABLE: t('orgUsers.error.invitationNotSent'),
+              TOO_MANY_REQUESTS: t('auth.error.tooManyAttempts'),
+            },
+            t('orgUsers.inviteFailed')
+          ),
         })
       );
       setShowInviteModal(true);

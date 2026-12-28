@@ -260,7 +260,7 @@ describe('Register View', () => {
 
     expect(await screen.findByText('Revisa tu correo')).toBeInTheDocument();
     expect(
-      screen.getByText(/Enviamos un enlace de verificacion a test@example.com/i)
+      screen.getByText('Enviamos un enlace de verificación a test@example.com.')
     ).toBeInTheDocument();
   });
 
@@ -290,6 +290,11 @@ describe('Register View', () => {
     fireEvent.click(screen.getByRole('button', { name: /registrarse/i }));
 
     expect(await screen.findByText('Enlace manual de verificación')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'No pudimos confirmar la entrega del correo a test@example.com. Usa el enlace manual de abajo.'
+      )
+    ).toBeInTheDocument();
     expect(
       screen.getByRole('link', {
         name: 'https://classroompath.local/login?email=test%40example.com&token=abc123',

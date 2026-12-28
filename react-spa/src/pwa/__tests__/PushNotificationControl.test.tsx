@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
+import { setClassroomPathTestLocale } from '../../test/locale';
+
 const pushMocks = vi.hoisted(() => ({
   getVapidPublicKey: vi.fn(),
   getStatus: vi.fn(),
@@ -9,9 +11,20 @@ const pushMocks = vi.hoisted(() => ({
 }));
 
 const isAdminMock = vi.hoisted(() => vi.fn(() => false));
+const mockReportError = vi.hoisted(() => vi.fn());
+
+function trpcError(code: string, message: string) {
+  const error = new Error(message) as Error & { data?: { code: string } };
+  error.data = { code };
+  return error;
+}
 
 vi.mock('../../openpath/public-auth', () => ({
   isAdmin: () => isAdminMock(),
+}));
+
+vi.mock('../../lib/reportError', () => ({
+  reportError: (...args: unknown[]) => mockReportError(...args),
 }));
 
 vi.mock('../../lib/cp-trpc', () => ({
@@ -195,6 +208,43 @@ describe('PushNotificationControl', () => {
       await screen.findByText(/could not reach its push notification service/)
     ).toBeInTheDocument();
     expect(pushMocks.subscribe).not.toHaveBeenCalled();
+    expect(mockReportError).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['BAD_REQUEST', 'Necesitas al menos un grupo para recibir notificaciones.'],
+    ['TOO_MANY_REQUESTS', 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.'],
+    ['INTERNAL_SERVER_ERROR', 'No se pudieron activar las notificaciones'],
+  ])('shows the localized push activation error for %s', async (code, expected) => {
+    setClassroomPathTestLocale('es');
+    const serverMessage = `server push ${code}`;
+    const error = trpcError(code, serverMessage);
+    pushMocks.subscribe.mockRejectedValue(error);
+
+    render(<PushNotificationControl />);
+    fireEvent.click(screen.getByRole('button', { name: 'Activar notificaciones' }));
+
+    expect(await screen.findByText(expected)).toBeInTheDocument();
+    expect(screen.queryByText(serverMessage)).not.toBeInTheDocument();
+    expect(mockReportError).toHaveBeenCalledWith(
+      'Failed to enable push notifications',
+      error,
+      expect.objectContaining({ action: 'enable-push-notifications' })
+    );
+    expect(JSON.stringify(mockReportError.mock.calls[0])).not.toContain('push.example.test');
+  });
+
+  it('uses the English push activation error when the locale is English', async () => {
+    const serverMessage = 'server push bad request';
+    pushMocks.subscribe.mockRejectedValue(trpcError('BAD_REQUEST', serverMessage));
+
+    render(<PushNotificationControl />);
+    fireEvent.click(screen.getByRole('button', { name: 'Enable notifications' }));
+
+    expect(
+      await screen.findByText('You need at least one group to receive notifications.')
+    ).toBeInTheDocument();
+    expect(screen.queryByText(serverMessage)).not.toBeInTheDocument();
   });
 
   it('subscribes the current browser with the ClassroomPath push router', async () => {
