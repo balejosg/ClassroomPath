@@ -7,7 +7,9 @@ void describe('organization-mutation-workflow/retry-adapters', () => {
   void test('keeps concrete retry adapters outside the pure catalog', () => {
     assert.deepEqual(Object.keys(organizationMutationRetryAdapters).sort(), [
       'classrooms.create_classroom',
+      'classrooms.decommission_classroom_machines',
       'classrooms.delete_classroom',
+      'classrooms.forget_classroom_machines',
       'groups.create_group',
       'groups.delete_group',
       'pending_users.approve_user',
