@@ -428,6 +428,88 @@ describe('ClassroomPath groups integration (/cp/trpc)', async () => {
     assert.strictEqual(inactiveErr.code, 'CONFLICT');
   });
 
+  test('groups.clone copies a teacher-owned group faithfully, as many times as needed', async () => {
+    await resetDb();
+
+    const scenario = buildScenario();
+    const { actor: admin, organization } = await scenario.createOrgAdmin({
+      userId: 'groups-admin-own-clone',
+      organizationName: 'Groups Own Clone Org',
+    });
+    const teacher = await scenario.addTeacher({
+      adminToken: admin.token,
+      organizationId: organization.organizationId,
+      userId: 'groups-teacher-own-clone',
+    });
+    const source = await scenario.createGroup({
+      token: teacher.token,
+      name: 'own-group',
+      displayName: 'Own Group',
+    });
+    await openpathDb.insert(openpathSchema.whitelistRules).values([
+      { id: 'own-enabled', groupId: source.id, type: 'whitelist', value: 'enabled.example' },
+      {
+        id: 'own-disabled',
+        groupId: source.id,
+        type: 'whitelist',
+        value: 'disabled.example',
+        enabled: 0,
+        comment: 'paused',
+      },
+      {
+        id: 'own-temporary',
+        groupId: source.id,
+        type: 'whitelist',
+        value: 'temporary.example',
+        expiresAt: new Date(Date.now() + 60 * 60_000),
+      },
+    ]);
+
+    const clone = async (): Promise<{ id: string; name: string }> => {
+      const response = await trpcMutate(
+        integration.baseUrl,
+        'groups.clone',
+        { sourceGroupId: source.id, name: 'own-group-copia', displayName: 'Own Group Copia' },
+        bearerAuth(teacher.token)
+      );
+      assertStatus(response, 200);
+      return ((await parseTRPC(response)) as { data: { id: string; name: string } }).data;
+    };
+
+    const first = await clone();
+    assert.strictEqual(first.name, 'own-group-copia');
+    const copiedRules = await openpathDb
+      .select({
+        value: openpathSchema.whitelistRules.value,
+        enabled: openpathSchema.whitelistRules.enabled,
+        comment: openpathSchema.whitelistRules.comment,
+        expiresAt: openpathSchema.whitelistRules.expiresAt,
+      })
+      .from(openpathSchema.whitelistRules)
+      .where(eq(openpathSchema.whitelistRules.groupId, first.id));
+    assert.deepStrictEqual(
+      copiedRules.sort((a, b) => a.value.localeCompare(b.value)),
+      [
+        { value: 'disabled.example', enabled: 0, comment: 'paused', expiresAt: null },
+        { value: 'enabled.example', enabled: 1, comment: null, expiresAt: null },
+      ]
+    );
+
+    const second = await clone();
+    assert.strictEqual(second.name, 'own-group-copia-2');
+
+    // The creation ledger still remembers the identifier of a deleted group.
+    const deleted = await trpcMutate(
+      integration.baseUrl,
+      'groups.delete',
+      { id: first.id },
+      bearerAuth(teacher.token)
+    );
+    assertStatus(deleted, 200);
+    const third = await clone();
+    assert.strictEqual(third.name, 'own-group-copia-3');
+  });
+
   test('rule create, add, bulkCreate, and update normalize URLs and return exact HTTP status codes', async () => {
     await resetDb();
 

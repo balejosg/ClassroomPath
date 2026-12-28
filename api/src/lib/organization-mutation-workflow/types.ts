@@ -25,6 +25,8 @@ export type GroupRuleRecord = {
   type: string;
   value: string;
   comment: string | null;
+  /** Absent in operations recorded before copies kept it; those rules are enabled. */
+  enabled?: number;
 };
 
 export type OrganizationBusinessMutation =

@@ -10,6 +10,7 @@ import {
 } from '../db/openpath-repos/whitelist-rules.repo.js';
 import { apiCopy } from '../lib/api-content.js';
 import { isOpenPathGroupEnabled } from '../lib/tenant-access.js';
+import { findAvailableGroupPublicName } from './group-copy-name.service.js';
 import { createOrganizationGroupFromRules } from './group-write.service.js';
 
 type RuleSeed = WhitelistRuleSeed;
@@ -41,11 +42,14 @@ export async function cloneGroupIntoOrganization(params: {
     .where(eq(schema.cpOrganizationGroups.groupId, params.sourceGroupId))
     .limit(1);
 
-  const publicName =
-    params.name?.trim() ||
-    sourceOrgGroup[0]?.publicName ||
-    source.displayName?.trim() ||
-    source.name;
+  const publicName = await findAvailableGroupPublicName({
+    organizationId: params.organizationId,
+    baseName:
+      params.name?.trim() ||
+      sourceOrgGroup[0]?.publicName ||
+      source.displayName?.trim() ||
+      source.name,
+  });
 
   const rawDisplayName = params.displayName?.trim();
   const displayName =

@@ -26,7 +26,9 @@ import { removeGroupFromAllRoles } from './roles.repo.js';
 //   crash/resume semantics.
 
 export type WhitelistGroupRow = typeof whitelistGroups.$inferSelect;
-export type GroupRuleSeed = Pick<typeof whitelistRules.$inferSelect, 'type' | 'value' | 'comment'>;
+type WhitelistRuleRow = typeof whitelistRules.$inferSelect;
+export type GroupRuleSeed = Pick<WhitelistRuleRow, 'type' | 'value' | 'comment'> &
+  Partial<Pick<WhitelistRuleRow, 'enabled'>>;
 
 export async function updateGroupAndNotify(
   groupId: string,
@@ -75,6 +77,7 @@ export async function createGroupWithRules(params: {
           type: rule.type,
           value: rule.value,
           comment: rule.comment,
+          enabled: rule.enabled ?? 1,
         }))
       );
     }

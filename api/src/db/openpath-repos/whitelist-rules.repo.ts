@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { nanoid } from 'nanoid';
 
 import {
@@ -39,7 +39,7 @@ import { publishWhitelistGroupChanged, publishWhitelistGroupsChanged } from './p
 export { ruleReachesHost, WhitelistRuleError };
 
 export type WhitelistRuleRow = typeof whitelistRules.$inferSelect;
-export type WhitelistRuleSeed = Pick<WhitelistRuleRow, 'type' | 'value' | 'comment'>;
+export type WhitelistRuleSeed = Pick<WhitelistRuleRow, 'type' | 'value' | 'comment' | 'enabled'>;
 
 export type WhitelistRuleRepoErrorCode = 'BAD_REQUEST' | 'NOT_FOUND' | 'CONFLICT';
 
@@ -416,15 +416,17 @@ export async function getRulesByGroupId(
     .where(and(...conditions));
 }
 
+/** Permanent rules only: a temporary approval must not outlive its expiry in a copy. */
 export async function getRuleSeedsByGroupId(groupId: string): Promise<WhitelistRuleSeed[]> {
   return openpathDb
     .select({
       type: whitelistRules.type,
       value: whitelistRules.value,
       comment: whitelistRules.comment,
+      enabled: whitelistRules.enabled,
     })
     .from(whitelistRules)
-    .where(eq(whitelistRules.groupId, groupId));
+    .where(and(eq(whitelistRules.groupId, groupId), isNull(whitelistRules.expiresAt)));
 }
 
 export async function getRuleGroupIdsAndTypesByGroupIds(

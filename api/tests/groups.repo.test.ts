@@ -132,6 +132,7 @@ describe('groups.repo', () => {
         rules: [
           { type: 'whitelist', value: 'seed-a.com', comment: null },
           { type: 'whitelist', value: 'seed-b.com', comment: 'second' },
+          { type: 'whitelist', value: 'seed-c.com', comment: null, enabled: 0 },
         ],
       });
       createdGroupIds.add(created.id);
@@ -140,7 +141,12 @@ describe('groups.repo', () => {
         .select()
         .from(whitelistRules)
         .where(eq(whitelistRules.groupId, created.id));
-      assert.equal(rules.length, 2);
+      // Seeds without a state (templates, creations recorded earlier) are enabled.
+      assert.deepEqual(Object.fromEntries(rules.map((rule) => [rule.value, rule.enabled])), {
+        'seed-a.com': 1,
+        'seed-b.com': 1,
+        'seed-c.com': 0,
+      });
 
       const events = await capture.waitForCount(1, 500);
       assert.equal(

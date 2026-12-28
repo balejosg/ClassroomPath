@@ -51,7 +51,8 @@ function readGroupRules(value: unknown): GroupRuleRecord[] {
       typeof (rule as { type?: unknown }).type === 'string' &&
       typeof (rule as { value?: unknown }).value === 'string' &&
       ((rule as { comment?: unknown }).comment === null ||
-        typeof (rule as { comment?: unknown }).comment === 'string')
+        typeof (rule as { comment?: unknown }).comment === 'string') &&
+      ['undefined', 'number'].includes(typeof (rule as { enabled?: unknown }).enabled)
   );
 }
 
