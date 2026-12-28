@@ -7,7 +7,22 @@ import { setClassroomPathTestLocale } from '../../test/locale';
 
 const mockAcceptInvitationMutateAsync = vi.fn();
 const mockPersistSession = vi.fn();
+const mockReportError = vi.fn();
 const acceptMutationState = { isPending: false };
+
+function trpcError(code: string, message: string) {
+  return { data: { code }, message };
+}
+
+function fillNewInvitationForm() {
+  fireEvent.change(screen.getByTestId('accept-invitation-password'), {
+    target: { value: 'StrongPass1' },
+  });
+  fireEvent.change(screen.getByTestId('accept-invitation-confirm-password'), {
+    target: { value: 'StrongPass1' },
+  });
+  fireEvent.click(screen.getByTestId('accept-invitation-terms'));
+}
 
 type InvitationDetails = ClassroomPathRouterOutputs['auth']['getInvitation'];
 type InvitationQueryState = {
@@ -51,6 +66,10 @@ vi.mock('../../lib/dual-trpc-provider', () => ({
 
 vi.mock('../../lib/auth-storage', () => ({
   persistSession: (...args: unknown[]) => mockPersistSession(...args),
+}));
+
+vi.mock('../../lib/reportError', () => ({
+  reportError: (...args: unknown[]) => mockReportError(...args),
 }));
 
 describe('AcceptInvitation', () => {
@@ -156,21 +175,96 @@ describe('AcceptInvitation', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows backend errors when the invitation cannot be accepted', async () => {
-    mockAcceptInvitationMutateAsync.mockRejectedValue(new Error('La invitación ya fue usada'));
+  it('shows a localized error when the invitation cannot be accepted', async () => {
+    mockAcceptInvitationMutateAsync.mockRejectedValue(
+      trpcError('NOT_FOUND', 'La invitación ya fue usada')
+    );
 
     render(<AcceptInvitation onLoginClick={vi.fn()} onSuccess={vi.fn()} />);
 
-    fireEvent.change(screen.getByTestId('accept-invitation-password'), {
-      target: { value: 'StrongPass1' },
-    });
-    fireEvent.change(screen.getByTestId('accept-invitation-confirm-password'), {
-      target: { value: 'StrongPass1' },
-    });
-    fireEvent.click(screen.getByTestId('accept-invitation-terms'));
+    fillNewInvitationForm();
     fireEvent.click(screen.getByTestId('accept-invitation-submit'));
 
-    expect(await screen.findByText('La invitación ya fue usada')).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        'Esta invitación no es válida o ha caducado. Pide una nueva a tu administrador.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText('La invitación ya fue usada')).not.toBeInTheDocument();
+    expect(mockReportError).toHaveBeenCalledTimes(1);
+    const reportCall = mockReportError.mock.calls[0];
+    expect(reportCall?.[2]).toEqual({ action: 'accept-invitation', userRole: 'anonymous' });
+    expect(JSON.stringify(reportCall)).not.toContain('StrongPass1');
+    expect(JSON.stringify(reportCall)).not.toContain('invite-token');
+    expect(JSON.stringify(reportCall)).not.toContain('teacher@example.com');
+  });
+
+  it.each([
+    ['NOT_FOUND', 'Esta invitación no es válida o ha caducado. Pide una nueva a tu administrador.'],
+    ['UNAUTHORIZED', 'Inicia sesión con la cuenta invitada para aceptar esta invitación.'],
+    ['FORBIDDEN', 'Inicia sesión con el correo que recibió la invitación.'],
+    [
+      'BAD_REQUEST',
+      'Revisa los datos. Si el problema sigue, recarga la página y vuelve a aceptar los términos.',
+    ],
+    ['INTERNAL_SERVER_ERROR', 'No se pudo activar la invitación'],
+    ['TOO_MANY_REQUESTS', 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.'],
+  ])('shows the localized invitation activation error for %s', async (code, expected) => {
+    const serverMessage = `server activation ${code}`;
+    mockAcceptInvitationMutateAsync.mockRejectedValue(trpcError(code, serverMessage));
+
+    render(<AcceptInvitation onLoginClick={vi.fn()} onSuccess={vi.fn()} />);
+
+    fillNewInvitationForm();
+    fireEvent.click(screen.getByTestId('accept-invitation-submit'));
+
+    expect(await screen.findByText(expected)).toBeInTheDocument();
+    expect(screen.queryByText(serverMessage)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['NOT_FOUND', 'Esta invitación no es válida o ha caducado. Pide una nueva a tu administrador.'],
+    ['UNAUTHORIZED', 'Inicia sesión con la cuenta invitada para aceptar esta invitación.'],
+    ['FORBIDDEN', 'Inicia sesión con el correo que recibió la invitación.'],
+    [
+      'BAD_REQUEST',
+      'Revisa los datos. Si el problema sigue, recarga la página y vuelve a aceptar los términos.',
+    ],
+    ['INTERNAL_SERVER_ERROR', 'No se pudo aceptar la invitación'],
+    ['TOO_MANY_REQUESTS', 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.'],
+  ])('shows the localized existing-account invitation error for %s', async (code, expected) => {
+    const serverMessage = `server accept ${code}`;
+    invitationQueryState = {
+      ...invitationQueryState,
+      data: {
+        ...baseInvitation,
+        hasExistingAccount: true,
+      },
+    };
+    mockAcceptInvitationMutateAsync.mockRejectedValue(trpcError(code, serverMessage));
+
+    render(<AcceptInvitation onLoginClick={vi.fn()} onSuccess={vi.fn()} isAuthenticated={true} />);
+
+    fireEvent.click(screen.getByTestId('accept-existing-invitation-submit'));
+
+    expect(await screen.findByText(expected)).toBeInTheDocument();
+    expect(screen.queryByText(serverMessage)).not.toBeInTheDocument();
+  });
+
+  it('uses the English invitation error when the locale is English', async () => {
+    setClassroomPathTestLocale('en');
+    const serverMessage = 'server invitation forbidden';
+    mockAcceptInvitationMutateAsync.mockRejectedValue(trpcError('FORBIDDEN', serverMessage));
+
+    render(<AcceptInvitation onLoginClick={vi.fn()} onSuccess={vi.fn()} />);
+
+    fillNewInvitationForm();
+    fireEvent.click(screen.getByTestId('accept-invitation-submit'));
+
+    expect(
+      await screen.findByText('Sign in with the email address that received the invitation.')
+    ).toBeInTheDocument();
+    expect(screen.queryByText(serverMessage)).not.toBeInTheDocument();
   });
 
   it('asks an existing user to log in before they can accept the invitation', () => {

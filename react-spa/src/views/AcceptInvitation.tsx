@@ -3,6 +3,8 @@ import { Loader2, Mail } from 'lucide-react';
 import type { ClassroomPathRouterOutputs } from '@classroompath/trpc-contract';
 
 import { cpTrpcReact } from '../lib/dual-trpc-provider';
+import { reportError } from '../lib/reportError';
+import { getTrpcErrorMessage } from '../lib/trpc-error';
 import { getSessionClientMode } from '../lib/session-client-mode';
 import { PasswordStrength } from '../components/PasswordStrength';
 import { CURRENT_TERMS_VERSION } from '../constants/legal';
@@ -50,6 +52,13 @@ export function AcceptInvitation({
   const [error, setError] = useState('');
 
   const invitation: InvitationDetails | undefined = invitationQuery.data;
+  const invitationErrorMessages = {
+    NOT_FOUND: t('auth.invitation.notFound'),
+    UNAUTHORIZED: t('auth.invitation.loginRequired'),
+    FORBIDDEN: t('auth.invitation.emailMismatch'),
+    BAD_REQUEST: t('auth.error.invalidData'),
+    TOO_MANY_REQUESTS: t('auth.error.tooManyAttempts'),
+  };
   const isBusy = invitationQuery.isLoading || acceptMutation.isPending;
   const isExistingAccountFlow = invitation?.hasExistingAccount === true;
   const isOrganizationTransfer =
@@ -83,7 +92,13 @@ export function AcceptInvitation({
       persistAuthSession(result);
       onSuccess();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('auth.invitation.activateFailed'));
+      setError(
+        getTrpcErrorMessage(err, invitationErrorMessages, t('auth.invitation.activateFailed'))
+      );
+      reportError('Failed to activate invitation', err, {
+        action: 'accept-invitation',
+        userRole: 'anonymous',
+      });
     }
   };
 
@@ -100,7 +115,13 @@ export function AcceptInvitation({
       persistAuthSession(result);
       onSuccess();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('auth.invitation.acceptFailed'));
+      setError(
+        getTrpcErrorMessage(err, invitationErrorMessages, t('auth.invitation.acceptFailed'))
+      );
+      reportError('Failed to accept invitation', err, {
+        action: 'accept-invitation',
+        userRole: 'anonymous',
+      });
     }
   };
 

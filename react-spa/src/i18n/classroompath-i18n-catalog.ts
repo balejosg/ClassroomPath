@@ -205,6 +205,9 @@ export const classroomPathI18nEn = {
   'auth.email.schoolPlaceholder': 'email@school.edu',
   'auth.password.placeholder': 'Create a secure password',
   'auth.password.repeatPlaceholder': 'Repeat your password',
+  'auth.error.invalidData':
+    'Check the form. If the problem continues, reload the page and accept the terms again.',
+  'auth.error.tooManyAttempts': 'Too many attempts. Wait a few minutes and try again.',
   'auth.login.title': 'Sign in',
   'auth.login.submit': 'Sign in',
   'auth.login.resetPrompt': 'Forgot your password?',
@@ -223,6 +226,11 @@ export const classroomPathI18nEn = {
   'auth.login.requiresVerification': 'You must verify your email before signing in.',
   'auth.login.invalidCredentials': 'Invalid credentials or connection error',
   'auth.login.googleFailed': 'Could not sign in with Google',
+  'auth.login.verificationLinkInvalid':
+    'The verification link is not valid or has expired. Request a new one.',
+  'auth.login.alreadyVerified': 'This email is already verified. You can sign in.',
+  'auth.login.googleForbidden':
+    'You cannot sign in with this Google account. Sign up first or ask your administrator to review it.',
   'auth.login.manualVerificationLink': 'Manual verification link',
   'auth.login.resendVerification': 'Resend verification',
   'auth.register.title': 'Create account',
@@ -237,6 +245,10 @@ export const classroomPathI18nEn = {
   'auth.register.hasAccount': 'Already have an account?',
   'auth.register.login': 'Sign in',
   'auth.register.googleFailed': 'Could not continue with Google',
+  'auth.register.emailExists':
+    'An account with this email already exists. Sign in or recover your password.',
+  'auth.register.googleForbidden':
+    'You cannot use this Google account. Ask your administrator to review it.',
   'auth.invitation.hero': 'Activate your access',
   'auth.invitation.invalidTitle': 'Invalid invitation',
   'auth.invitation.missingToken':
@@ -248,6 +260,10 @@ export const classroomPathI18nEn = {
   'auth.invitation.completeRegistration': 'Complete your registration',
   'auth.invitation.activateFailed': 'Could not activate the invitation',
   'auth.invitation.acceptFailed': 'Could not accept the invitation',
+  'auth.invitation.notFound':
+    'This invitation is not valid or has expired. Ask your administrator for a new one.',
+  'auth.invitation.loginRequired': 'Sign in with the invited account to accept this invitation.',
+  'auth.invitation.emailMismatch': 'Sign in with the email address that received the invitation.',
   'auth.invitation.termsRequired': 'You must accept the terms to activate your access',
   'auth.invitation.existingAccount':
     'You already have an account. Sign in to review and accept this invitation.',
@@ -270,6 +286,7 @@ export const classroomPathI18nEn = {
   'auth.reset.tokenPlaceholder': 'Paste your code here',
   'auth.reset.newPassword': 'New password',
   'auth.reset.failed': 'Could not reset the password',
+  'auth.reset.invalidCode': 'Check the email and the recovery code. The code may have expired.',
   'auth.reset.updating': 'Updating...',
   'auth.reset.submit': 'Update password',
   // --- Section: onboarding (new school onboarding and billing setup) ---
@@ -1057,6 +1074,9 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'auth.email.schoolPlaceholder': 'email@centro.es',
   'auth.password.placeholder': 'Crea una contraseña segura',
   'auth.password.repeatPlaceholder': 'Repite tu contraseña',
+  'auth.error.invalidData':
+    'Revisa los datos. Si el problema sigue, recarga la página y vuelve a aceptar los términos.',
+  'auth.error.tooManyAttempts': 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.',
   'auth.login.title': 'Iniciar sesión',
   'auth.login.submit': 'Iniciar sesión',
   'auth.login.resetPrompt': '¿Has olvidado tu contraseña?',
@@ -1075,6 +1095,11 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'auth.login.requiresVerification': 'Debes verificar tu correo antes de iniciar sesión.',
   'auth.login.invalidCredentials': 'Credenciales inválidas o error de conexión',
   'auth.login.googleFailed': 'No se pudo iniciar sesión con Google',
+  'auth.login.verificationLinkInvalid':
+    'El enlace de verificación no es válido o ha caducado. Pide uno nuevo.',
+  'auth.login.alreadyVerified': 'Este correo ya está verificado. Ya puedes iniciar sesión.',
+  'auth.login.googleForbidden':
+    'No puedes entrar con esta cuenta de Google. Regístrate primero o pide a tu administrador que la revise.',
   'auth.login.manualVerificationLink': 'Enlace manual de verificación',
   'auth.login.resendVerification': 'Reenviar verificación',
   'auth.register.title': 'Crear cuenta',
@@ -1089,6 +1114,10 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'auth.register.hasAccount': '¿Ya tienes cuenta?',
   'auth.register.login': 'Iniciar sesión',
   'auth.register.googleFailed': 'No se pudo continuar con Google',
+  'auth.register.emailExists':
+    'Ya existe una cuenta con este correo. Inicia sesión o recupera la contraseña.',
+  'auth.register.googleForbidden':
+    'No puedes usar esta cuenta de Google. Pide a tu administrador que la revise.',
   'auth.invitation.hero': 'Activa tu acceso',
   'auth.invitation.invalidTitle': 'Invitación no válida',
   'auth.invitation.missingToken':
@@ -1100,6 +1129,11 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'auth.invitation.completeRegistration': 'Completa tu registro',
   'auth.invitation.activateFailed': 'No se pudo activar la invitación',
   'auth.invitation.acceptFailed': 'No se pudo aceptar la invitación',
+  'auth.invitation.notFound':
+    'Esta invitación no es válida o ha caducado. Pide una nueva a tu administrador.',
+  'auth.invitation.loginRequired':
+    'Inicia sesión con la cuenta invitada para aceptar esta invitación.',
+  'auth.invitation.emailMismatch': 'Inicia sesión con el correo que recibió la invitación.',
   'auth.invitation.termsRequired': 'Debes aceptar los términos para activar tu acceso',
   'auth.invitation.existingAccount':
     'Ya tienes una cuenta. Inicia sesión para revisar y aceptar esta invitación.',
@@ -1122,6 +1156,8 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'auth.reset.tokenPlaceholder': 'Pega aquí tu código',
   'auth.reset.newPassword': 'Nueva contraseña',
   'auth.reset.failed': 'No se pudo restablecer la contraseña',
+  'auth.reset.invalidCode':
+    'Comprueba el correo y el código de recuperación. Puede que el código haya caducado.',
   'auth.reset.updating': 'Actualizando...',
   'auth.reset.submit': 'Actualizar contraseña',
   // --- Section (es): onboarding (new school onboarding and billing setup) ---

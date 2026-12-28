@@ -76,6 +76,10 @@ vi.mock('../auth-helpers', async () => {
   };
 });
 
+function trpcError(code: string, message: string) {
+  return { data: { code }, message };
+}
+
 describe('Login View', () => {
   beforeEach(() => {
     setClassroomPathTestLocale('es');
@@ -255,14 +259,116 @@ describe('Login View', () => {
     expect(await screen.findByText('Correo verificado. Ya puedes iniciar sesión.')).toBeVisible();
   });
 
-  it('shows the upstream message when Google login fails', async () => {
-    mockGoogleLoginMutateAsync.mockRejectedValue(new Error('Google blocked by policy'));
+  it.each([
+    ['BAD_REQUEST', 'El enlace de verificación no es válido o ha caducado. Pide uno nuevo.'],
+    ['UNAUTHORIZED', 'El enlace de verificación no es válido o ha caducado. Pide uno nuevo.'],
+    ['NOT_FOUND', 'El enlace de verificación no es válido o ha caducado. Pide uno nuevo.'],
+    ['INTERNAL_SERVER_ERROR', 'No se pudo verificar tu correo'],
+    ['TOO_MANY_REQUESTS', 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.'],
+  ])('shows the localized email verification error for %s', async (code, expected) => {
+    const serverMessage = `server verify ${code}`;
+    mockVerifyEmailMutateAsync.mockRejectedValue(trpcError(code, serverMessage));
+    window.history.pushState({}, '', '/login?email=teacher%40example.com&token=verify-token-123');
+
+    render(<Login onLogin={vi.fn()} onNavigateToRegister={vi.fn()} />);
+
+    expect(await screen.findByText(expected)).toBeInTheDocument();
+    expect(screen.queryByText(serverMessage)).not.toBeInTheDocument();
+  });
+
+  it('uses the English email verification error when the locale is English', async () => {
+    setClassroomPathTestLocale('en');
+    const serverMessage = 'server verify not found';
+    mockVerifyEmailMutateAsync.mockRejectedValue(trpcError('NOT_FOUND', serverMessage));
+    window.history.pushState({}, '', '/login?email=teacher%40example.com&token=verify-token-123');
+
+    render(<Login onLogin={vi.fn()} onNavigateToRegister={vi.fn()} />);
+
+    expect(
+      await screen.findByText(
+        'The verification link is not valid or has expired. Request a new one.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText(serverMessage)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['CONFLICT', 'Este correo ya está verificado. Ya puedes iniciar sesión.'],
+    ['NOT_FOUND', 'No se pudo reenviar la verificación'],
+    ['INTERNAL_SERVER_ERROR', 'No se pudo reenviar la verificación'],
+    ['TOO_MANY_REQUESTS', 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.'],
+  ])('shows the localized resend verification error for %s', async (code, expected) => {
+    const serverMessage = `server resend ${code}`;
+    mockLoginMutateAsync.mockRejectedValue(
+      new Error('Email verification required before signing in')
+    );
+    mockResendVerificationMutateAsync.mockRejectedValue(trpcError(code, serverMessage));
+
+    render(<Login onLogin={vi.fn()} onNavigateToRegister={vi.fn()} />);
+
+    fireEvent.change(screen.getByTestId('login-email'), {
+      target: { value: 'teacher@example.com' },
+    });
+    fireEvent.change(screen.getByTestId('login-password'), {
+      target: { value: 'password123' },
+    });
+    fireEvent.click(screen.getByTestId('login-submit'));
+    fireEvent.click(await screen.findByTestId('login-resend-verification'));
+
+    expect(await screen.findByText(expected)).toBeInTheDocument();
+    expect(screen.queryByText(serverMessage)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      'FORBIDDEN',
+      'No puedes entrar con esta cuenta de Google. Regístrate primero o pide a tu administrador que la revise.',
+    ],
+    ['INTERNAL_SERVER_ERROR', 'No se pudo iniciar sesión con Google'],
+    ['TOO_MANY_REQUESTS', 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.'],
+  ])('shows the localized Google login error for %s', async (code, expected) => {
+    const serverMessage = `server google ${code}`;
+    mockGoogleLoginMutateAsync.mockRejectedValue(trpcError(code, serverMessage));
 
     render(<Login onLogin={vi.fn()} onNavigateToRegister={vi.fn()} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Iniciar sesión con Google' }));
 
-    expect(await screen.findByText('Google blocked by policy')).toBeInTheDocument();
+    expect(await screen.findByText(expected)).toBeInTheDocument();
+    expect(screen.queryByText(serverMessage)).not.toBeInTheDocument();
+  });
+
+  it('does not show the server message on Google login failure', async () => {
+    mockGoogleLoginMutateAsync.mockRejectedValue(
+      trpcError('FORBIDDEN', 'Google blocked by policy')
+    );
+
+    render(<Login onLogin={vi.fn()} onNavigateToRegister={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Iniciar sesión con Google' }));
+
+    expect(
+      await screen.findByText(
+        'No puedes entrar con esta cuenta de Google. Regístrate primero o pide a tu administrador que la revise.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Google blocked by policy')).not.toBeInTheDocument();
     expect(mockReportError).toHaveBeenCalled();
+  });
+
+  it('uses the English Google login error when the locale is English', async () => {
+    setClassroomPathTestLocale('en');
+    mockGoogleLoginMutateAsync.mockRejectedValue(trpcError('FORBIDDEN', 'server google forbidden'));
+
+    render(<Login onLogin={vi.fn()} onNavigateToRegister={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Iniciar sesión con Google' }));
+
+    expect(
+      await screen.findByText(
+        'You cannot sign in with this Google account. Sign up first or ask your administrator to review it.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText('server google forbidden')).not.toBeInTheDocument();
   });
 });

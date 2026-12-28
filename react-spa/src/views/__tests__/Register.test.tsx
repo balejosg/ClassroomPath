@@ -52,6 +52,26 @@ vi.mock('../../lib/reportError', () => ({
   reportError: (...args: unknown[]) => mockReportError(...args),
 }));
 
+function trpcError(code: string, message: string) {
+  return { data: { code }, message };
+}
+
+function fillValidRegistrationForm() {
+  fireEvent.change(screen.getByTestId('register-email'), {
+    target: { value: 'test@example.com' },
+  });
+  fireEvent.change(screen.getByTestId('register-name'), {
+    target: { value: 'Test User' },
+  });
+  fireEvent.change(screen.getByTestId('register-password'), {
+    target: { value: 'StrongPassword1' },
+  });
+  fireEvent.change(screen.getByTestId('register-confirm-password'), {
+    target: { value: 'StrongPassword1' },
+  });
+  fireEvent.click(screen.getByTestId('register-terms'));
+}
+
 describe('Register View', () => {
   const mockOnLoginClick = vi.fn();
   const mockOnAuthenticated = vi.fn();
@@ -277,28 +297,96 @@ describe('Register View', () => {
     ).toBeInTheDocument();
   });
 
-  it('reports registration failures', async () => {
-    mockRegisterMutateAsync.mockRejectedValue(new Error('No se pudo registrar'));
+  it('reports registration failures without showing the server message', async () => {
+    mockRegisterMutateAsync.mockRejectedValue(
+      trpcError('INTERNAL_SERVER_ERROR', 'No se pudo registrar')
+    );
+
+    render(<Register onLoginClick={mockOnLoginClick} onAuthenticated={mockOnAuthenticated} />);
+    fillValidRegistrationForm();
+    fireEvent.click(screen.getByRole('button', { name: /registrarse/i }));
+
+    expect(
+      await screen.findByText('No se pudo crear la cuenta. Inténtalo de nuevo.')
+    ).toBeInTheDocument();
+    expect(screen.queryByText('No se pudo registrar')).not.toBeInTheDocument();
+    expect(mockReportError).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['CONFLICT', 'Ya existe una cuenta con este correo. Inicia sesión o recupera la contraseña.'],
+    [
+      'BAD_REQUEST',
+      'Revisa los datos. Si el problema sigue, recarga la página y vuelve a aceptar los términos.',
+    ],
+    ['INTERNAL_SERVER_ERROR', 'No se pudo crear la cuenta. Inténtalo de nuevo.'],
+    ['TOO_MANY_REQUESTS', 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.'],
+  ])('shows the localized registration error for %s', async (code, expected) => {
+    const serverMessage = `server register ${code}`;
+    mockRegisterMutateAsync.mockRejectedValue(trpcError(code, serverMessage));
+
+    render(<Register onLoginClick={mockOnLoginClick} onAuthenticated={mockOnAuthenticated} />);
+    fillValidRegistrationForm();
+    fireEvent.click(screen.getByRole('button', { name: /registrarse/i }));
+
+    expect(await screen.findByText(expected)).toBeInTheDocument();
+    expect(screen.queryByText(serverMessage)).not.toBeInTheDocument();
+  });
+
+  it('uses the English registration error when the locale is English', async () => {
+    setClassroomPathTestLocale('en');
+    const serverMessage = 'server register conflict';
+    mockRegisterMutateAsync.mockRejectedValue(trpcError('CONFLICT', serverMessage));
+
+    render(<Register onLoginClick={mockOnLoginClick} onAuthenticated={mockOnAuthenticated} />);
+    fillValidRegistrationForm();
+    fireEvent.click(screen.getByTestId('register-submit'));
+
+    expect(
+      await screen.findByText(
+        'An account with this email already exists. Sign in or recover your password.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText(serverMessage)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['FORBIDDEN', 'No puedes usar esta cuenta de Google. Pide a tu administrador que la revise.'],
+    [
+      'BAD_REQUEST',
+      'Revisa los datos. Si el problema sigue, recarga la página y vuelve a aceptar los términos.',
+    ],
+    ['INTERNAL_SERVER_ERROR', 'No se pudo continuar con Google'],
+    ['TOO_MANY_REQUESTS', 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.'],
+  ])('shows the localized Google signup error for %s', async (code, expected) => {
+    const serverMessage = `server google signup ${code}`;
+    mockGoogleSignupMutateAsync.mockRejectedValue(trpcError(code, serverMessage));
 
     render(<Register onLoginClick={mockOnLoginClick} onAuthenticated={mockOnAuthenticated} />);
 
-    fireEvent.change(screen.getByPlaceholderText('usuario@dominio.com'), {
-      target: { value: 'test@example.com' },
-    });
-    fireEvent.change(screen.getByPlaceholderText('Tu nombre completo'), {
-      target: { value: 'Test User' },
-    });
-    fireEvent.change(screen.getAllByPlaceholderText('••••••••')[0], {
-      target: { value: 'StrongPassword1' },
-    });
-    fireEvent.change(screen.getAllByPlaceholderText('••••••••')[1], {
-      target: { value: 'StrongPassword1' },
-    });
-    fireEvent.click(screen.getByLabelText(/Acepto los/));
-    fireEvent.click(screen.getByRole('button', { name: /registrarse/i }));
+    fireEvent.click(screen.getByTestId('register-terms'));
+    fireEvent.click(screen.getByRole('button', { name: /continuar con google/i }));
 
-    expect(await screen.findByText('No se pudo registrar')).toBeInTheDocument();
-    expect(mockReportError).toHaveBeenCalled();
+    expect(await screen.findByText(expected)).toBeInTheDocument();
+    expect(screen.queryByText(serverMessage)).not.toBeInTheDocument();
+  });
+
+  it('uses the English Google signup error when the locale is English', async () => {
+    setClassroomPathTestLocale('en');
+    const serverMessage = 'server google signup forbidden';
+    mockGoogleSignupMutateAsync.mockRejectedValue(trpcError('FORBIDDEN', serverMessage));
+
+    render(<Register onLoginClick={mockOnLoginClick} onAuthenticated={mockOnAuthenticated} />);
+
+    fireEvent.click(screen.getByTestId('register-terms'));
+    fireEvent.click(screen.getByRole('button', { name: /continuar con google/i }));
+
+    expect(
+      await screen.findByText(
+        'You cannot use this Google account. Ask your administrator to review it.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText(serverMessage)).not.toBeInTheDocument();
   });
 
   it('blocks Google signup until terms are accepted', async () => {

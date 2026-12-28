@@ -3,6 +3,7 @@ import { Mail, Lock, ArrowRight, Loader2 } from 'lucide-react';
 import GoogleLoginButton from '../components/GoogleLoginButton';
 import { cpTrpcReact } from '../lib/dual-trpc-provider';
 import { reportError } from '../lib/reportError';
+import { getTrpcErrorMessage } from '../lib/trpc-error';
 import { getSessionClientMode } from '../lib/session-client-mode';
 import { useClassroomPathT } from '../i18n/classroompath-i18n';
 import { AuthSplitLayout } from './auth/AuthSplitLayout';
@@ -61,7 +62,18 @@ export function Login({ onLogin, onNavigateToRegister, onNavigateToResetPassword
         setShowResendVerification(false);
       })
       .catch((err) => {
-        setError(err instanceof Error ? err.message : t('auth.login.verifyFailed'));
+        setError(
+          getTrpcErrorMessage(
+            err,
+            {
+              BAD_REQUEST: t('auth.login.verificationLinkInvalid'),
+              UNAUTHORIZED: t('auth.login.verificationLinkInvalid'),
+              NOT_FOUND: t('auth.login.verificationLinkInvalid'),
+              TOO_MANY_REQUESTS: t('auth.error.tooManyAttempts'),
+            },
+            t('auth.login.verifyFailed')
+          )
+        );
         setInfo('');
         setShowResendVerification(true);
         reportError('Failed to verify email', err, {
@@ -110,7 +122,16 @@ export function Login({ onLogin, onNavigateToRegister, onNavigateToResetPassword
           : t('auth.login.verificationDeliveryUnconfirmed')
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('auth.login.resendFailed'));
+      setError(
+        getTrpcErrorMessage(
+          err,
+          {
+            CONFLICT: t('auth.login.alreadyVerified'),
+            TOO_MANY_REQUESTS: t('auth.error.tooManyAttempts'),
+          },
+          t('auth.login.resendFailed')
+        )
+      );
       reportError('Failed to resend email verification', err, {
         action: 'resend-email-verification',
         userRole: 'anonymous',
@@ -167,8 +188,17 @@ export function Login({ onLogin, onNavigateToRegister, onNavigateToResetPassword
       });
       persistAuthSession(result);
       onLogin();
-    } catch (err: any) {
-      setError(err?.message || t('auth.login.googleFailed'));
+    } catch (err) {
+      setError(
+        getTrpcErrorMessage(
+          err,
+          {
+            FORBIDDEN: t('auth.login.googleForbidden'),
+            TOO_MANY_REQUESTS: t('auth.error.tooManyAttempts'),
+          },
+          t('auth.login.googleFailed')
+        )
+      );
       reportError('Failed to login with Google', err, {
         action: 'google-login',
         userRole: 'anonymous',

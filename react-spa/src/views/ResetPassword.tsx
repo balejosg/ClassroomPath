@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 
 import { cpTrpcReact } from '../lib/dual-trpc-provider';
+import { reportError } from '../lib/reportError';
+import { getTrpcErrorMessage } from '../lib/trpc-error';
 import { PasswordStrength } from '../components/PasswordStrength';
 import { AuthSplitLayout } from './auth/AuthSplitLayout';
 import { useClassroomPathT } from '../i18n/classroompath-i18n';
@@ -59,7 +61,22 @@ export function ResetPassword({ onLoginClick }: ResetPasswordProps) {
       });
       setSuccess(true);
     } catch (mutationError) {
-      setError(mutationError instanceof Error ? mutationError.message : t('auth.reset.failed'));
+      setError(
+        getTrpcErrorMessage(
+          mutationError,
+          {
+            UNAUTHORIZED: t('auth.reset.invalidCode'),
+            NOT_FOUND: t('auth.reset.invalidCode'),
+            BAD_REQUEST: t('auth.reset.invalidCode'),
+            TOO_MANY_REQUESTS: t('auth.error.tooManyAttempts'),
+          },
+          t('auth.reset.failed')
+        )
+      );
+      reportError('Failed to reset password', mutationError, {
+        action: 'reset-password',
+        userRole: 'anonymous',
+      });
     }
   };
 

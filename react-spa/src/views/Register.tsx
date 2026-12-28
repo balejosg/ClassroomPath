@@ -10,6 +10,7 @@ import {
 } from '../utils/validation';
 import { cpTrpcReact } from '../lib/dual-trpc-provider';
 import { reportError } from '../lib/reportError';
+import { getTrpcErrorMessage } from '../lib/trpc-error';
 import { getSessionClientMode } from '../lib/session-client-mode';
 import { CURRENT_TERMS_VERSION } from '../constants/legal';
 import { CLASSROOMPATH_BRAND_ASSETS } from '../brand-assets';
@@ -83,7 +84,17 @@ export function Register({ onLoginClick, onAuthenticated }: Props) {
 
       setRegistrationState(normalizeVerificationDeliveryState(result, normalizedEmail));
     } catch (err) {
-      setError(err instanceof Error ? err.message : validationMessages.registrationFailed);
+      setError(
+        getTrpcErrorMessage(
+          err,
+          {
+            CONFLICT: t('auth.register.emailExists'),
+            BAD_REQUEST: t('auth.error.invalidData'),
+            TOO_MANY_REQUESTS: t('auth.error.tooManyAttempts'),
+          },
+          validationMessages.registrationFailed
+        )
+      );
       reportError('Failed to register user', err, {
         action: 'register',
         userRole: 'anonymous',
@@ -111,7 +122,17 @@ export function Register({ onLoginClick, onAuthenticated }: Props) {
       persistAuthSession(result);
       onAuthenticated();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('auth.register.googleFailed'));
+      setError(
+        getTrpcErrorMessage(
+          err,
+          {
+            FORBIDDEN: t('auth.register.googleForbidden'),
+            BAD_REQUEST: t('auth.error.invalidData'),
+            TOO_MANY_REQUESTS: t('auth.error.tooManyAttempts'),
+          },
+          t('auth.register.googleFailed')
+        )
+      );
       reportError('Failed to register user with Google', err, {
         action: 'google-signup',
         userRole: 'anonymous',

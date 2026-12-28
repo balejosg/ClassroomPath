@@ -5,7 +5,22 @@ import { ResetPassword } from '../ResetPassword';
 import { setClassroomPathTestLocale } from '../../test/locale';
 
 const mockResetPasswordMutateAsync = vi.fn();
+const mockReportError = vi.fn();
 const resetMutationState = { isPending: false };
+
+function trpcError(code: string, message: string) {
+  return { data: { code }, message };
+}
+
+function fillResetForm() {
+  fireEvent.change(document.getElementById('reset-password')!, {
+    target: { value: 'StrongPass1' },
+  });
+  fireEvent.change(document.getElementById('reset-confirm-password')!, {
+    target: { value: 'StrongPass1' },
+  });
+  fireEvent.click(document.querySelector('button[type="submit"]')!);
+}
 
 vi.mock('../../lib/dual-trpc-provider', () => ({
   cpTrpcReact: {
@@ -18,6 +33,10 @@ vi.mock('../../lib/dual-trpc-provider', () => ({
       },
     },
   },
+}));
+
+vi.mock('../../lib/reportError', () => ({
+  reportError: (...args: unknown[]) => mockReportError(...args),
 }));
 
 describe('ResetPassword', () => {
@@ -85,20 +104,64 @@ describe('ResetPassword', () => {
     expect(mockResetPasswordMutateAsync).not.toHaveBeenCalled();
   });
 
-  it('shows mutation errors returned by the backend', async () => {
-    mockResetPasswordMutateAsync.mockRejectedValue(new Error('Token inválido o vencido'));
+  it('shows a localized error and reports it without secrets when reset fails', async () => {
+    mockResetPasswordMutateAsync.mockRejectedValue(
+      trpcError('BAD_REQUEST', 'Token inválido o vencido')
+    );
 
     render(<ResetPassword onLoginClick={vi.fn()} />);
+    fillResetForm();
 
-    fireEvent.change(screen.getByLabelText('Nueva contraseña'), {
-      target: { value: 'StrongPass1' },
-    });
-    fireEvent.change(screen.getByLabelText('Confirmar contraseña'), {
-      target: { value: 'StrongPass1' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Actualizar contraseña' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Comprueba el correo y el código de recuperación. Puede que el código haya caducado.'
+    );
+    expect(screen.queryByText('Token inválido o vencido')).not.toBeInTheDocument();
+    expect(mockReportError).toHaveBeenCalledTimes(1);
+    const reportCall = mockReportError.mock.calls[0];
+    expect(reportCall?.[2]).toEqual({ action: 'reset-password', userRole: 'anonymous' });
+    expect(JSON.stringify(reportCall)).not.toContain('StrongPass1');
+    expect(JSON.stringify(reportCall)).not.toContain('token-123');
+    expect(JSON.stringify(reportCall)).not.toContain('user@example.com');
+  });
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Token inválido o vencido');
+  it.each([
+    [
+      'UNAUTHORIZED',
+      'Comprueba el correo y el código de recuperación. Puede que el código haya caducado.',
+    ],
+    [
+      'NOT_FOUND',
+      'Comprueba el correo y el código de recuperación. Puede que el código haya caducado.',
+    ],
+    [
+      'BAD_REQUEST',
+      'Comprueba el correo y el código de recuperación. Puede que el código haya caducado.',
+    ],
+    ['INTERNAL_SERVER_ERROR', 'No se pudo restablecer la contraseña'],
+    ['TOO_MANY_REQUESTS', 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.'],
+  ])('shows the localized password reset error for %s', async (code, expected) => {
+    const serverMessage = `server reset ${code}`;
+    mockResetPasswordMutateAsync.mockRejectedValue(trpcError(code, serverMessage));
+
+    render(<ResetPassword onLoginClick={vi.fn()} />);
+    fillResetForm();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(expected);
+    expect(screen.queryByText(serverMessage)).not.toBeInTheDocument();
+  });
+
+  it('uses the English password reset error when the locale is English', async () => {
+    setClassroomPathTestLocale('en');
+    const serverMessage = 'server reset not found';
+    mockResetPasswordMutateAsync.mockRejectedValue(trpcError('NOT_FOUND', serverMessage));
+
+    render(<ResetPassword onLoginClick={vi.fn()} />);
+    fillResetForm();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Check the email and the recovery code. The code may have expired.'
+    );
+    expect(screen.queryByText(serverMessage)).not.toBeInTheDocument();
   });
 
   it('toggles password visibility for both password fields', () => {

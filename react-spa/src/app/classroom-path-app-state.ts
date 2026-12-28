@@ -1,13 +1,15 @@
+import { getTrpcErrorCode } from '../lib/trpc-error';
+
 export function isUnauthorizedOnboardingError(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
 
   const trpcError = error as {
-    data?: { code?: string; httpStatus?: number };
-    shape?: { data?: { code?: string; httpStatus?: number } };
+    data?: { httpStatus?: number };
+    shape?: { data?: { httpStatus?: number } };
     message?: string;
   };
 
-  const code = trpcError.data?.code || trpcError.shape?.data?.code;
+  const code = getTrpcErrorCode(error);
   const httpStatus = trpcError.data?.httpStatus || trpcError.shape?.data?.httpStatus;
   const message = trpcError.message?.toLowerCase() ?? '';
 
