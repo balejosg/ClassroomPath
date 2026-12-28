@@ -18,6 +18,8 @@ import { pathToFileURL } from 'node:url';
 import { Builder, By, until } from 'selenium-webdriver';
 import * as firefox from 'selenium-webdriver/firefox.js';
 
+import { withRelaxedFirefoxRemoteAutomationLocks } from './lib/firefox-remote-automation-locks.mjs';
+
 const DEFAULT_EXTENSION_ID = 'monitor-bloqueos@openpath';
 const DEFAULT_BLOCKED_URL = 'https://www.mozilla.org/';
 const DEFAULT_TIMEOUT_MS = 30000;
@@ -469,7 +471,9 @@ async function main() {
     options.setPreference('network.dnsCacheExpiration', 0);
     options.setPreference('network.dnsCacheExpirationGracePeriod', 0);
 
-    driver = await new Builder().forBrowser('firefox').setFirefoxOptions(options).build();
+    driver = await withRelaxedFirefoxRemoteAutomationLocks(firefoxBinary, () =>
+      new Builder().forBrowser('firefox').setFirefoxOptions(options).build()
+    );
     await driver.manage().setTimeouts({ implicit: 1000, pageLoad: 8000, script: 10000 });
     await driver.get('about:blank');
 

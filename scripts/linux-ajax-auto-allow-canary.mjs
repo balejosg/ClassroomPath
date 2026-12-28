@@ -41,6 +41,7 @@ import {
   listenAjaxAutoAllowCanaryRuntimeServer,
 } from './lib/ajax-auto-allow-canary-runtime.mjs';
 import { collectCanaryGroupDiagnostics as collectCanaryGroupDiagnosticsFromApi } from './lib/canary-group-diagnostics.mjs';
+import { withRelaxedFirefoxRemoteAutomationLocks } from './lib/firefox-remote-automation-locks.mjs';
 import { evaluateLinuxAjaxBrowserPageOutcome } from './linux-ajax-canary-result.mjs';
 
 const PORT = Number.parseInt(process.env.LINUX_AJAX_AUTO_ALLOW_CANARY_PORT ?? '18089', 10);
@@ -836,7 +837,9 @@ async function createFirefoxSession() {
   options.setPreference('network.dnsCacheExpiration', 0);
   options.setPreference('network.dnsCacheExpirationGracePeriod', 0);
   diag('launching headless Firefox via geckodriver (Builder().build())');
-  const driver = await new Builder().forBrowser('firefox').setFirefoxOptions(options).build();
+  const driver = await withRelaxedFirefoxRemoteAutomationLocks(openpathFirefoxBinary, () =>
+    new Builder().forBrowser('firefox').setFirefoxOptions(options).build()
+  );
   diag('Firefox launched; configuring timeouts');
   await driver.manage().setTimeouts({ pageLoad: PAGE_LOAD_TIMEOUT_MS, script: 10000 });
   if (seleniumExtensionPath !== null) {

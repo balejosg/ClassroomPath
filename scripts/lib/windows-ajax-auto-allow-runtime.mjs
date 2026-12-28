@@ -35,6 +35,7 @@ import {
   evidenceContainsAllExpectedHosts,
   waitForEvidenceObservation,
 } from './auto-allow-observation.mjs';
+import { withRelaxedFirefoxRemoteAutomationLocks } from './firefox-remote-automation-locks.mjs';
 import {
   buildAllowlistedNavigationSkippedEvidence as buildBrowserAllowlistedNavigationSkippedEvidence,
   buildBlockedPageUnblockRequestSkippedEvidence as buildBrowserBlockedPageUnblockRequestSkippedEvidence,
@@ -1106,7 +1107,7 @@ async function launchFirefoxWithSelenium({ firefoxPath, profileDir, originUrl })
     builder = builder.setFirefoxService(new firefox.ServiceBuilder(GECKODRIVER_PATH));
   }
 
-  const driver = await builder.build();
+  const driver = await withRelaxedFirefoxRemoteAutomationLocks(firefoxPath, () => builder.build());
   await driver.manage().setTimeouts({ implicit: 2_000, pageLoad: 30_000, script: 15_000 });
 
   let installedTemporaryAddonId = null;

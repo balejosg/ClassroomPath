@@ -62,6 +62,14 @@ describe('runner diagnostic execution plan', () => {
       )
     );
     assert.ok(
+      (plan.canaryScriptUploads as { source: string; destination: string }[]).some(
+        (upload) =>
+          upload.source === 'scripts/lib/firefox-remote-automation-locks.mjs' &&
+          upload.destination ===
+            'C:\\Windows\\Temp\\openpath-ajax-direct\\scripts\\lib\\firefox-remote-automation-locks.mjs'
+      )
+    );
+    assert.ok(
       plan.canaryScriptUploads.some(
         (upload) => upload.source === 'scripts/lib/auto-allow-boundary-evidence.mjs'
       )

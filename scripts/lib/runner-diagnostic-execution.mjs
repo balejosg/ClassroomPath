@@ -205,6 +205,10 @@ export const WINDOWS_CANARY_SCRIPT_UPLOADS = [
     destination: `${WINDOWS_WORKSPACE}\\scripts\\lib\\windows-ajax-auto-allow-runtime.mjs`,
   },
   {
+    source: 'scripts/lib/firefox-remote-automation-locks.mjs',
+    destination: `${WINDOWS_WORKSPACE}\\scripts\\lib\\firefox-remote-automation-locks.mjs`,
+  },
+  {
     source: 'scripts/lib/windows-ajax-browser-checks.mjs',
     destination: `${WINDOWS_WORKSPACE}\\scripts\\lib\\windows-ajax-browser-checks.mjs`,
   },
