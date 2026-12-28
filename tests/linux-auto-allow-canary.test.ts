@@ -45,7 +45,7 @@ function createLinuxCanaryRuntimeHarness(
 
   shim(
     'sudo',
-    `echo "sudo $*" >> "${callsPath}"; if [ "$1" = "env" ]; then shift; while [ "$#" -gt 0 ] && [[ "$1" == *=* ]]; do shift; done; fi; if [ "$1" = "bash" ]; then shift; exec bash "$@"; fi; exit 0`
+    `echo "sudo $*" >> "${callsPath}"; if [ "$1" = "env" ]; then shift; while [ "$#" -gt 0 ] && [[ "$1" == *=* ]]; do shift; done; fi; if [ "$1" = "bash" ] || [ "$1" = "timeout" ]; then exec "$@"; fi; exit 0`
   );
   shim(
     'sysctl',
@@ -265,7 +265,7 @@ describe('Linux AJAX auto-allow canary contracts', () => {
         'curl -fsSL --connect-timeout 10 --max-time 30 https://classroompath.example.invalid/api/extensions/firefox/openpath.xpi -o'
       );
       const installerIndex = calls.indexOf(
-        'sudo env OPENPATH_ALLOW_DEFERRED_FIREFOX_REGISTRATION=1 bash'
+        'sudo env OPENPATH_ALLOW_DEFERRED_FIREFOX_REGISTRATION=1 timeout --kill-after=30s 8m bash'
       );
       assert.ok(xpiDownloadIndex >= 0, 'downloads the served signed XPI before installation');
       assert.ok(
@@ -392,6 +392,21 @@ describe('Linux AJAX auto-allow canary contracts', () => {
       );
       assert.equal(artifact.installAttempts, 1);
       assert.equal(artifact.retriedInstall, false);
+    } finally {
+      harness.cleanup();
+    }
+  });
+
+  test('Linux bootstrap runtime bounds every install attempt so a hung installer still leaves evidence', () => {
+    const harness = createLinuxCanaryRuntimeHarness({ installer: 'success' });
+    try {
+      const result = runProjectCommand('bash', [runtimeScriptPath], { env: harness.env });
+
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(
+        readFileSync(harness.callsPath, 'utf8'),
+        /sudo env OPENPATH_ALLOW_DEFERRED_FIREFOX_REGISTRATION=1 timeout --kill-after=30s 8m bash \S+install-openpath\.sh/
+      );
     } finally {
       harness.cleanup();
     }

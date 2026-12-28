@@ -64,7 +64,10 @@ run_linux_bootstrap_install() {
   while [ "$attempt" -le "$max_attempts" ]; do
     echo "===== Linux enrollment attempt ${attempt}/${max_attempts} =====" | tee -a linux-install-openpath.log
     set +e
-    sudo env OPENPATH_ALLOW_DEFERRED_FIREFOX_REGISTRATION=1 bash "$installer_path" 2>&1 | tee -a linux-install-openpath.log
+    # A healthy install takes about a minute. Bound it so that two hung attempts plus the
+    # 10m AJAX canary still fit in the 35m job and leave their evidence artifact.
+    sudo env OPENPATH_ALLOW_DEFERRED_FIREFOX_REGISTRATION=1 \
+      timeout --kill-after=30s 8m bash "$installer_path" 2>&1 | tee -a linux-install-openpath.log
     status="${PIPESTATUS[0]}"
     set -e
 
