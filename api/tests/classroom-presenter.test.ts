@@ -251,5 +251,101 @@ describe('classroom-presenter', () => {
       assert.strictEqual(presented.status, 'degraded');
       assert.deepStrictEqual(presented.captivePortalDomains, ['portal.school.example']);
     });
+
+    it('adds currentClass only when the presenter receives it', () => {
+      const classroom = {
+        id: 'c1',
+        name: 'cp-0123456789-lab-abcdef12',
+        displayName: 'Lab',
+        defaultGroupId: null,
+        activeGroupId: null,
+        captivePortalDomains: [],
+        createdAt: null,
+        updatedAt: null,
+      };
+      const currentClass = { teacherName: 'Ana', endsAt: '2026-12-04T10:25:00.000Z' };
+
+      assert.strictEqual(
+        'currentClass' in
+          presentClassroomListItem({ classroom, scheduleGroupId: null, machines: [] }),
+        false
+      );
+      const nullClass = presentClassroomListItem({
+        classroom,
+        scheduleGroupId: null,
+        machines: [],
+        currentClass: null,
+      });
+      assert.strictEqual('currentClass' in nullClass, true);
+      assert.strictEqual(nullClass.currentClass, null);
+      const withClass = presentClassroomListItem({
+        classroom,
+        scheduleGroupId: null,
+        machines: [],
+        currentClass,
+      });
+      assert.deepStrictEqual(withClass.currentClass, currentClass);
+    });
+  });
+
+  describe('machine health presentation', () => {
+    const now = new Date('2026-12-04T09:42:00.000Z');
+    const base = {
+      id: 'm1',
+      hostname: 'pc-1',
+      classroomId: 'c1',
+      version: null,
+      lastSeen: new Date(now.getTime() - 60_000),
+    };
+    const snapshot = {
+      status: 'DEGRADED',
+      reasonCodes: ['watchdog_stale'],
+      firewallActive: true,
+      dnsResolving: null,
+      reportedAt: new Date('2026-12-04T09:41:00.000Z'),
+    };
+
+    it('omits health when no health map is supplied', () => {
+      const item = presentMachineForClassroomList(base, now);
+      assert.ok(item);
+      assert.strictEqual('health' in item, false);
+    });
+
+    it('formats health for connected machines without decommission', () => {
+      const item = presentMachineForClassroomList(base, now, new Map([['pc-1', snapshot]]));
+      assert.deepStrictEqual(item?.health, {
+        status: 'DEGRADED',
+        reasonCodes: ['watchdog_stale'],
+        firewallActive: true,
+        dnsResolving: null,
+        reportedAt: '2026-12-04T09:41:00.000Z',
+      });
+    });
+
+    it('sets health to null when connected without a useful report', () => {
+      const item = presentMachineForClassroomList(base, now, new Map());
+      assert.strictEqual('health' in (item ?? {}), true);
+      assert.strictEqual(item?.health, null);
+    });
+
+    it('sets health to null for offline and decommissioning machines', () => {
+      const offline = presentMachineForClassroomList(
+        { ...base, lastSeen: new Date(now.getTime() - 10 * 60_000) },
+        now,
+        new Map([['pc-1', snapshot]])
+      );
+      assert.strictEqual(offline?.health, null);
+
+      const decommissioning = presentMachineForClassroomList(
+        {
+          ...base,
+          decommissionCommandId: 'cmd-1',
+          decommissionRequestedAt: now,
+        },
+        now,
+        new Map([['pc-1', snapshot]])
+      );
+      assert.strictEqual(decommissioning?.health, null);
+    });
   });
 });

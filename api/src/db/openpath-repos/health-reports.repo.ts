@@ -1,9 +1,29 @@
 import { and, eq, inArray, max } from 'drizzle-orm';
 
 import { healthReports, openpathDb } from '../openpath.js';
+import {
+  listMachineHealthSnapshots as listDomainMachineHealthSnapshots,
+  type DbExecutor,
+  type MachineHealthSnapshot,
+} from '../../openpath/domain-db.js';
 
 // Owning module for health_reports reads. ClassroomPath never writes health
 // reports (agents report to OpenPath), so this repository is read-only.
+
+const domainDbExecutor = openpathDb as unknown as DbExecutor;
+
+export type { MachineHealthSnapshot };
+
+/** Latest useful health snapshot per hostname inside the shared freshness window. */
+export async function listMachineHealthSnapshots(params: {
+  hostnames: readonly string[];
+  now: Date;
+}): Promise<Map<string, MachineHealthSnapshot>> {
+  return listDomainMachineHealthSnapshots(domainDbExecutor, {
+    hostnames: [...params.hostnames],
+    now: params.now,
+  });
+}
 
 export interface LatestHealthReportRow {
   hostname: string;

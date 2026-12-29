@@ -78,11 +78,17 @@ export function presentClassroomBase(params: {
   };
 }
 
+export type PresentedCurrentClass = {
+  teacherName: string | null;
+  endsAt: string;
+};
+
 export function presentClassroomListItem(params: {
   classroom: OpenPathClassroomRowForPresent;
   scheduleGroupId: string | null;
   machines: ClassroomMachineListItem[];
   groupDisplayNamesById?: ReadonlyMap<string, string>;
+  currentClass?: PresentedCurrentClass | null;
 }): {
   id: string;
   name: string;
@@ -97,6 +103,7 @@ export function presentClassroomListItem(params: {
   currentGroupId: string | null;
   currentGroupDisplayName: string | null;
   currentGroupSource: ReturnType<typeof resolveCurrentGroup>['source'];
+  currentClass?: PresentedCurrentClass | null;
   machines: ClassroomMachineListItem[];
   machineCount: number;
   status: ReturnType<typeof calculateClassroomStatus>;
@@ -116,6 +123,7 @@ export function presentClassroomListItem(params: {
 
   return {
     ...base,
+    ...(params.currentClass !== undefined ? { currentClass: params.currentClass } : {}),
     machines,
     machineCount: machines.length,
     status,

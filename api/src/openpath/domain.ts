@@ -29,6 +29,7 @@ export {
   type TemporaryApprovalBounds,
   type TemporaryGroupSource,
 } from '@openpath/domain-db/temporary-approval';
+export { resolveScheduleEnd, type ScheduleEndInput } from '@openpath/domain-db/schedule-clock';
 export {
   resolveVmInternetAllowance,
   resolveVmInternetState,

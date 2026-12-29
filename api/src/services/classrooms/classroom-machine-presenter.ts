@@ -39,6 +39,22 @@ export function toMachineDecommissionStatus(
   };
 }
 
+export interface MachineHealthSnapshotLike {
+  status: string;
+  reasonCodes: string[];
+  firewallActive: boolean | null;
+  dnsResolving: boolean | null;
+  reportedAt: Date;
+}
+
+export interface MachineHealthListItem {
+  status: string;
+  reasonCodes: string[];
+  firewallActive: boolean | null;
+  dnsResolving: boolean | null;
+  reportedAt: string;
+}
+
 export type ClassroomMachineListItem = {
   id: string;
   hostname: string;
@@ -47,6 +63,7 @@ export type ClassroomMachineListItem = {
   lastSeen: string | null;
   status: MachineStatus;
   decommission: MachineDecommissionStatus | null;
+  health?: MachineHealthListItem | null;
 };
 
 export type OpenPathMachineRowForList = MachineDecommissionColumns & {
@@ -57,12 +74,43 @@ export type OpenPathMachineRowForList = MachineDecommissionColumns & {
   lastSeen: Date | null;
 };
 
+export function isMachineHealthEligible(
+  machine: MachineDecommissionColumns & Pick<OpenPathMachineRowForList, 'lastSeen'>,
+  now: Date
+): boolean {
+  return (
+    calculateClassroomMachineStatus(machine.lastSeen ?? null, now) === 'online' &&
+    toMachineDecommissionStatus(machine) === null
+  );
+}
+
 export function presentMachineForClassroomList(
   machine: OpenPathMachineRowForList,
-  now: Date
+  now: Date,
+  healthByHostname?: ReadonlyMap<string, MachineHealthSnapshotLike>
 ): ClassroomMachineListItem | null {
   const classroomId = machine.classroomId;
   if (!classroomId) return null;
+
+  const status = calculateClassroomMachineStatus(machine.lastSeen ?? null, now);
+  const decommission = toMachineDecommissionStatus(machine);
+  let health: MachineHealthListItem | null | undefined;
+  if (healthByHostname !== undefined) {
+    if (status === 'online' && decommission === null) {
+      const snapshot = healthByHostname.get(machine.hostname);
+      health = snapshot
+        ? {
+            status: snapshot.status,
+            reasonCodes: snapshot.reasonCodes,
+            firewallActive: snapshot.firewallActive,
+            dnsResolving: snapshot.dnsResolving,
+            reportedAt: snapshot.reportedAt.toISOString(),
+          }
+        : null;
+    } else {
+      health = null;
+    }
+  }
 
   return {
     id: machine.id,
@@ -70,19 +118,21 @@ export function presentMachineForClassroomList(
     classroomId,
     version: machine.version,
     lastSeen: machine.lastSeen?.toISOString?.() ?? null,
-    status: calculateClassroomMachineStatus(machine.lastSeen ?? null, now),
-    decommission: toMachineDecommissionStatus(machine),
+    status,
+    decommission,
+    ...(health !== undefined ? { health } : {}),
   };
 }
 
 export function groupMachinesByClassroomIdForList(
   machineRows: OpenPathMachineRowForList[],
-  now: Date
+  now: Date,
+  options?: { healthByHostname?: ReadonlyMap<string, MachineHealthSnapshotLike> }
 ): Map<string, ClassroomMachineListItem[]> {
   const machinesByClassroomId = new Map<string, ClassroomMachineListItem[]>();
 
   for (const m of machineRows) {
-    const item = presentMachineForClassroomList(m, now);
+    const item = presentMachineForClassroomList(m, now, options?.healthByHostname);
     if (!item) continue;
 
     const list = machinesByClassroomId.get(item.classroomId) ?? [];

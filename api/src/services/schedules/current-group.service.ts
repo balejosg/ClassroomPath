@@ -4,7 +4,9 @@ export {
   getCurrentScheduleForClassroom,
   getCurrentScheduleGroupByClassroomId,
   getCurrentScheduleGroupId,
+  getCurrentSchedulesByClassroomIds,
   getCurrentWeeklyScheduleGroupId,
+  type CurrentScheduleRow,
 } from './current-group-read.service.js';
 export {
   calculateWeeklyScheduleExpiresAt,

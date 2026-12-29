@@ -105,18 +105,20 @@ export async function getCurrentScheduleForClassroom(params: {
   return weeklyRows[0];
 }
 
-export async function getCurrentScheduleGroupByClassroomId(params: {
+export type CurrentScheduleRow = typeof schedules.$inferSelect;
+
+export async function getCurrentSchedulesByClassroomIds(params: {
   classroomIds: string[];
   date?: Date | undefined;
-}): Promise<Map<string, string>> {
+}): Promise<Map<string, CurrentScheduleRow>> {
   const date = params.date ?? new Date();
   const classroomIds = params.classroomIds;
-  const scheduleGroupByClassroomId = new Map<string, string>();
+  const scheduleByClassroomId = new Map<string, CurrentScheduleRow>();
 
-  if (classroomIds.length === 0) return scheduleGroupByClassroomId;
+  if (classroomIds.length === 0) return scheduleByClassroomId;
 
   const activeOneOffRows = await openpathDb
-    .select({ classroomId: schedules.classroomId, groupId: schedules.groupId })
+    .select()
     .from(schedules)
     .where(
       and(
@@ -124,34 +126,53 @@ export async function getCurrentScheduleGroupByClassroomId(params: {
         eq(schedules.recurrence, 'one_off'),
         sql`${schedules.startAt} <= ${date} AND ${schedules.endAt} > ${date}`
       )
-    );
+    )
+    .orderBy(schedules.classroomId, schedules.startAt, schedules.id);
 
   for (const row of activeOneOffRows) {
-    if (!scheduleGroupByClassroomId.has(row.classroomId)) {
-      scheduleGroupByClassroomId.set(row.classroomId, row.groupId);
+    if (!scheduleByClassroomId.has(row.classroomId)) {
+      scheduleByClassroomId.set(row.classroomId, row);
     }
   }
 
+  const unresolvedClassroomIds = classroomIds.filter((id) => !scheduleByClassroomId.has(id));
   const { dayOfWeek, timeHHMM } = getScheduleClock(date);
-  if (dayOfWeek === 0 || dayOfWeek === 6) return scheduleGroupByClassroomId;
+  if (unresolvedClassroomIds.length === 0 || dayOfWeek === 0 || dayOfWeek === 6) {
+    return scheduleByClassroomId;
+  }
 
   const activeWeeklyRows = await openpathDb
-    .select({ classroomId: schedules.classroomId, groupId: schedules.groupId })
+    .select()
     .from(schedules)
     .where(
       and(
-        inArray(schedules.classroomId, classroomIds),
+        inArray(schedules.classroomId, unresolvedClassroomIds),
         weeklyRecurrenceWhereClause(),
         eq(schedules.dayOfWeek, dayOfWeek),
         sql`${schedules.startTime} <= ${timeHHMM}::time`,
         sql`${schedules.endTime} > ${timeHHMM}::time`
       )
-    );
+    )
+    .orderBy(schedules.classroomId, schedules.startTime, schedules.id);
 
   for (const row of activeWeeklyRows) {
-    if (!scheduleGroupByClassroomId.has(row.classroomId)) {
-      scheduleGroupByClassroomId.set(row.classroomId, row.groupId);
+    if (!scheduleByClassroomId.has(row.classroomId)) {
+      scheduleByClassroomId.set(row.classroomId, row);
     }
+  }
+
+  return scheduleByClassroomId;
+}
+
+export async function getCurrentScheduleGroupByClassroomId(params: {
+  classroomIds: string[];
+  date?: Date | undefined;
+}): Promise<Map<string, string>> {
+  const schedulesByClassroomId = await getCurrentSchedulesByClassroomIds(params);
+  const scheduleGroupByClassroomId = new Map<string, string>();
+
+  for (const [classroomId, schedule] of schedulesByClassroomId) {
+    scheduleGroupByClassroomId.set(classroomId, schedule.groupId);
   }
 
   return scheduleGroupByClassroomId;

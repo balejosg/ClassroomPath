@@ -1,6 +1,12 @@
 export type { DbExecutor } from '@openpath/domain-db/executor';
 export { removeMachines } from '@openpath/domain-db/removed-machine-tokens';
 export {
+  listMachineHealthSnapshots,
+  MACHINE_HEALTH_WINDOW_MS,
+  type ListMachineHealthSnapshotsInput,
+  type MachineHealthSnapshot,
+} from '@openpath/domain-db/machine-health';
+export {
   deleteMachineExemption,
   getActiveMachineExemptionsByClassroom,
   getMachineExemptionById,
