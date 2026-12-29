@@ -3,6 +3,7 @@ import assert from 'node:assert';
 
 import { TRPCError } from '@trpc/server';
 
+import { readReason } from '../src/openpath/request-log.js';
 import type { Context } from '../src/trpc/context.js';
 import {
   assertOrgAdminTenantProcedureContext,
@@ -10,11 +11,19 @@ import {
   assertTenantProcedureContext,
 } from '../src/trpc/tenant-procedure-helpers.js';
 
-function assertTrpcError(err: unknown, expectedCode: string, expectedMessage?: string): void {
+function assertTrpcError(
+  err: unknown,
+  expectedCode: string,
+  expectedMessage?: string,
+  expectedReason?: string
+): void {
   assert.ok(err instanceof TRPCError);
   assert.strictEqual(err.code, expectedCode);
   if (expectedMessage !== undefined) {
     assert.strictEqual(err.message, expectedMessage);
+  }
+  if (expectedReason !== undefined) {
+    assert.strictEqual(readReason(err), expectedReason);
   }
 }
 
@@ -50,7 +59,7 @@ describe('tenant-procedure-helpers', () => {
       });
       assert.fail('expected missing tenant context to throw');
     } catch (err) {
-      assertTrpcError(err, 'FORBIDDEN', 'Missing tenant context');
+      assertTrpcError(err, 'FORBIDDEN', 'Missing tenant context', 'no_organization_membership');
     }
   });
 
@@ -84,7 +93,7 @@ describe('tenant-procedure-helpers', () => {
       });
       assert.fail('expected student tenant role to throw');
     } catch (err) {
-      assertTrpcError(err, 'FORBIDDEN', 'Teacher access required');
+      assertTrpcError(err, 'FORBIDDEN', 'Teacher access required', 'role_not_allowed');
     }
   });
 
@@ -115,7 +124,12 @@ describe('tenant-procedure-helpers', () => {
       );
       assert.fail('expected non-admin tenant role to throw');
     } catch (err) {
-      assertTrpcError(err, 'FORBIDDEN', 'Only organization admins can manage users');
+      assertTrpcError(
+        err,
+        'FORBIDDEN',
+        'Only organization admins can manage users',
+        'role_not_allowed'
+      );
     }
   });
 });

@@ -6,6 +6,7 @@ import { eq, inArray } from 'drizzle-orm';
 
 import { db, schema } from '../src/db/index.js';
 import { openpathDb, openpathSchema } from '../src/db/openpath.js';
+import { readReason } from '../src/openpath/request-log.js';
 import {
   assertCanUseGroup,
   assertCanViewGroup,
@@ -20,11 +21,19 @@ import {
   teacherCanUseGroup,
 } from '../src/lib/tenant-access.js';
 
-function assertTrpcError(err: unknown, expectedCode: string, expectedMessage?: string): void {
+function assertTrpcError(
+  err: unknown,
+  expectedCode: string,
+  expectedMessage?: string,
+  expectedReason?: string
+): void {
   assert.ok(err instanceof TRPCError);
   assert.strictEqual(err.code, expectedCode);
   if (expectedMessage !== undefined) {
     assert.strictEqual(err.message, expectedMessage);
+  }
+  if (expectedReason !== undefined) {
+    assert.strictEqual(readReason(err), expectedReason);
   }
 }
 
@@ -166,7 +175,7 @@ describe('tenant-access', { concurrency: 1 }, () => {
       requireTeacherOrAdmin({ userRole: 'user' });
       assert.fail('expected requireTeacherOrAdmin to throw');
     } catch (err) {
-      assertTrpcError(err, 'FORBIDDEN', 'Teacher access required');
+      assertTrpcError(err, 'FORBIDDEN', 'Teacher access required', 'role_not_allowed');
     }
   });
 
@@ -237,7 +246,7 @@ describe('tenant-access', { concurrency: 1 }, () => {
       );
       assert.fail('expected assertCanUseGroup to throw');
     } catch (err) {
-      assertTrpcError(err, 'FORBIDDEN', 'NO');
+      assertTrpcError(err, 'FORBIDDEN', 'NO', 'group_permission_denied');
     }
   });
 
@@ -248,7 +257,7 @@ describe('tenant-access', { concurrency: 1 }, () => {
       await assertOrgGroupAccess(ORG_ID, 'missing');
       assert.fail('expected assertOrgGroupAccess to throw');
     } catch (err) {
-      assertTrpcError(err, 'NOT_FOUND', 'Group not found or access denied');
+      assertTrpcError(err, 'NOT_FOUND', 'Group not found or access denied', 'group_not_found');
     }
   });
 
@@ -265,7 +274,7 @@ describe('tenant-access', { concurrency: 1 }, () => {
       await getOrgGroupLinkOrThrow(ORG_ID, 'missing');
       assert.fail('expected getOrgGroupLinkOrThrow to throw');
     } catch (err) {
-      assertTrpcError(err, 'NOT_FOUND', 'Group not found or access denied');
+      assertTrpcError(err, 'NOT_FOUND', 'Group not found or access denied', 'group_not_found');
     }
   });
 
@@ -276,7 +285,12 @@ describe('tenant-access', { concurrency: 1 }, () => {
       await assertOrgClassroomAccess(ORG_ID, 'missing');
       assert.fail('expected assertOrgClassroomAccess to throw');
     } catch (err) {
-      assertTrpcError(err, 'NOT_FOUND', 'Classroom not found or access denied');
+      assertTrpcError(
+        err,
+        'NOT_FOUND',
+        'Classroom not found or access denied',
+        'classroom_not_found'
+      );
     }
   });
 
@@ -288,7 +302,12 @@ describe('tenant-access', { concurrency: 1 }, () => {
       await getOrgClassroomLinkOrThrow(ORG_ID, 'missing');
       assert.fail('expected getOrgClassroomLinkOrThrow to throw');
     } catch (err) {
-      assertTrpcError(err, 'NOT_FOUND', 'Classroom not found or access denied');
+      assertTrpcError(
+        err,
+        'NOT_FOUND',
+        'Classroom not found or access denied',
+        'classroom_not_found'
+      );
     }
   });
 
@@ -430,7 +449,7 @@ describe('tenant-access', { concurrency: 1 }, () => {
             GROUP_ID
           ),
         (err: unknown) => {
-          assertTrpcError(err, 'FORBIDDEN');
+          assertTrpcError(err, 'FORBIDDEN', undefined, 'group_permission_denied');
           return true;
         }
       );

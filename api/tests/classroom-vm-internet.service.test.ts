@@ -5,6 +5,7 @@ import { TRPCError } from '@trpc/server';
 
 import { db, schema } from '../src/db/index.js';
 import { classrooms, machines, openpathDb, whitelistGroups } from '../src/db/openpath.js';
+import { readReason } from '../src/openpath/request-log.js';
 import {
   allowVmInternetForTenant,
   blockVmInternetForTenant,
@@ -60,11 +61,17 @@ after(async () => {
   }
 });
 
-async function expectTrpcError(promise: Promise<unknown>, code: string, message?: string) {
+async function expectTrpcError(
+  promise: Promise<unknown>,
+  code: string,
+  message?: string,
+  reason?: string
+) {
   await assert.rejects(promise, (error: unknown) => {
     assert.ok(error instanceof TRPCError);
     assert.equal(error.code, code);
     if (message) assert.equal(error.message, message);
+    if (reason !== undefined) assert.equal(readReason(error), reason);
     return true;
   });
 }
@@ -103,7 +110,9 @@ describe('classroom-vm-internet.service (1:1 named)', () => {
         organizationId: ORG_ID,
         classroomId: `missing_${RUN_ID}`,
       }),
-      'NOT_FOUND'
+      'NOT_FOUND',
+      undefined,
+      'classroom_not_found'
     );
   });
 
@@ -180,7 +189,8 @@ describe('classroom-vm-internet.service (1:1 named)', () => {
         duration: 'class',
       }),
       'BAD_REQUEST',
-      'CLASS_DURATION_UNAVAILABLE'
+      'CLASS_DURATION_UNAVAILABLE',
+      'class_duration_unavailable'
     );
     assert.equal(
       (
@@ -277,7 +287,9 @@ describe('classroom-vm-internet.service (1:1 named)', () => {
         classroomId: `missing_${RUN_ID}`,
         blocked: false,
       }),
-      'NOT_FOUND'
+      'NOT_FOUND',
+      undefined,
+      'classroom_not_found'
     );
   });
 });

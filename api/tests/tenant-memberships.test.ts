@@ -4,6 +4,7 @@ import assert from 'node:assert';
 import { eq, inArray, sql } from 'drizzle-orm';
 
 import { db, schema } from '../src/db/index.js';
+import { readReason } from '../src/openpath/request-log.js';
 import {
   AMBIGUOUS_TENANT_CONTEXT_MESSAGE,
   assertNoExistingMembershipOrThrow,
@@ -66,7 +67,8 @@ describe('tenant-memberships', () => {
         error instanceof Error &&
         'code' in error &&
         (error as { code?: unknown }).code === 'CONFLICT' &&
-        error.message === SINGLE_ORG_MEMBERSHIP_MESSAGE
+        error.message === SINGLE_ORG_MEMBERSHIP_MESSAGE &&
+        readReason(error) === 'membership_conflict'
     );
 
     await cleanupMembershipFixtures();
@@ -113,7 +115,8 @@ describe('tenant-memberships', () => {
           error instanceof Error &&
           'code' in error &&
           (error as { code?: unknown }).code === 'CONFLICT' &&
-          error.message === AMBIGUOUS_TENANT_CONTEXT_MESSAGE
+          error.message === AMBIGUOUS_TENANT_CONTEXT_MESSAGE &&
+          readReason(error) === 'membership_conflict'
       );
     } finally {
       await cleanupMembershipFixtures();

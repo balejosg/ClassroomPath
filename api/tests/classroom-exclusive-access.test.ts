@@ -3,6 +3,7 @@ import { beforeEach, describe, test } from 'node:test';
 import { TRPCError } from '@trpc/server';
 
 import { openpathDb, openpathSchema } from '../src/db/openpath.js';
+import { readReason } from '../src/openpath/request-log.js';
 import { deleteOrganizationUser } from '../src/services/organization-user-delete.service.js';
 import { acceptOrganizationInvitation } from '../src/services/invitation-accept.service.js';
 import { appRouter } from '../src/trpc/router.js';
@@ -78,11 +79,17 @@ const EXEMPT_PROCEDURES: Record<string, string> = {
   'schedules.listMine': 'list without a classroom input; filtering asserted below',
 };
 
-async function expectError(promise: Promise<unknown>, code: TRPCError['code'], message?: string) {
+async function expectError(
+  promise: Promise<unknown>,
+  code: TRPCError['code'],
+  message?: string,
+  reason?: string
+) {
   await assert.rejects(promise, (error: unknown) => {
     assert.ok(error instanceof TRPCError, String(error));
     assert.equal(error.code, code, error.message);
     if (message) assert.equal(error.message, message);
+    if (reason !== undefined) assert.equal(readReason(error), reason);
     return true;
   });
 }
@@ -210,13 +217,15 @@ describe('exclusive classrooms', { concurrency: 1 }, () => {
       await expectError(
         callerFor(userId, role).classrooms.getById({ id: CLASSROOM }),
         'NOT_FOUND',
-        DENIED
+        DENIED,
+        'classroom_exclusive'
       );
     }
     await expectError(
       callerFor(OTHER_ADMIN, 'admin').classrooms.getById({ id: CLASSROOM }),
       'NOT_FOUND',
-      DENIED
+      DENIED,
+      'classroom_not_found'
     );
   });
 

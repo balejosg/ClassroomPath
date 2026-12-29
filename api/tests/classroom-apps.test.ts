@@ -4,6 +4,7 @@ import { TRPCError } from '@trpc/server';
 
 import { db, schema } from '../src/db/index.js';
 import { openpathDb, openpathSchema } from '../src/db/openpath.js';
+import { readReason } from '../src/openpath/request-log.js';
 import { classroomsRouter } from '../src/trpc/routers/classrooms.js';
 import { appRouter } from '../src/trpc/router.js';
 import type { Context } from '../src/trpc/context.js';
@@ -89,11 +90,13 @@ async function seedRequest(classroomId: string, productName: string, hostname: s
 
 async function expectTrpcError(
   promise: Promise<unknown>,
-  expectedCode: TRPCError['code']
+  expectedCode: TRPCError['code'],
+  expectedReason?: string
 ): Promise<void> {
   await assert.rejects(promise, (error: unknown) => {
     assert.ok(error instanceof TRPCError);
     assert.equal(error.code, expectedCode);
+    if (expectedReason !== undefined) assert.equal(readReason(error), expectedReason);
     return true;
   });
 }
@@ -286,6 +289,68 @@ describe('classroom app approvals for tenants', { concurrency: 1 }, () => {
     assert.deepEqual(
       ownRequests.map((request) => request.classroomId),
       [ownedClassroom]
+    );
+  });
+
+  test('names the refusal of an invalid, never approvable, conflicting or missing app request', async () => {
+    await resetDb();
+    await seedTenant(TEACHER_A, ORG_A, CLASSROOM_A);
+    const caller = callerFor(TEACHER_A, 'teacher-a@example.com');
+    await openpathDb.insert(openpathSchema.classroomAppRequests).values([
+      {
+        id: 'appreq_invalid_identity',
+        classroomId: CLASSROOM_A,
+        publisherName: 'publisher without organization',
+        productName: 'SOME APP',
+        displayName: 'Some App',
+        sampleBinary: 'some.exe',
+        status: 'pending',
+        requestCount: 1,
+        machineHostnames: ['pc_invalid'],
+      },
+      {
+        id: 'appreq_never_approvable',
+        classroomId: CLASSROOM_A,
+        publisherName: PUBLISHER,
+        productName: 'GOOGLE CHROME',
+        displayName: 'Google Chrome',
+        sampleBinary: 'chrome.exe',
+        status: 'pending',
+        requestCount: 1,
+        machineHostnames: ['pc_never'],
+      },
+      {
+        id: 'appreq_not_pending',
+        classroomId: CLASSROOM_A,
+        publisherName: PUBLISHER,
+        productName: TERMINAL,
+        displayName: 'Windows Terminal',
+        sampleBinary: 'wt.exe',
+        status: 'rejected',
+        requestCount: 1,
+        machineHostnames: ['pc_rejected'],
+      },
+    ]);
+
+    await expectTrpcError(
+      caller.approveAppRequest({ requestId: 'appreq_invalid_identity' }),
+      'BAD_REQUEST',
+      'invalid_app_request'
+    );
+    await expectTrpcError(
+      caller.approveAppRequest({ requestId: 'appreq_never_approvable' }),
+      'BAD_REQUEST',
+      'app_never_approvable'
+    );
+    await expectTrpcError(
+      caller.approveAppRequest({ requestId: 'appreq_not_pending' }),
+      'CONFLICT',
+      'app_request_conflict'
+    );
+    await expectTrpcError(
+      caller.approveAppRequest({ requestId: 'appreq_missing' }),
+      'NOT_FOUND',
+      'app_request_not_found'
     );
   });
 

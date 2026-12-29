@@ -4,6 +4,7 @@ import { eq, inArray } from 'drizzle-orm';
 
 import { db, schema } from '../src/db/index.js';
 import { openpathDb, openpathSchema } from '../src/db/openpath.js';
+import { readReason } from '../src/openpath/request-log.js';
 import {
   cancelMachineDecommissionForTenant,
   forgetMachineForTenant,
@@ -48,8 +49,12 @@ async function readMachine(id: string) {
   return row;
 }
 
-async function assertTrpcError(promise: Promise<unknown>, code: string) {
-  await assert.rejects(promise, (error: unknown) => (error as { code?: string }).code === code);
+async function assertTrpcError(promise: Promise<unknown>, code: string, reason?: string) {
+  await assert.rejects(promise, (error: unknown) => {
+    assert.equal((error as { code?: string }).code, code);
+    if (reason !== undefined) assert.equal(readReason(error), reason);
+    return true;
+  });
 }
 
 describe('classroom-machine-removal.service', () => {
@@ -122,28 +127,32 @@ describe('classroom-machine-removal.service', () => {
         ctx: ctxA,
         input: { machineId: failed.id, classroomId: CLASSROOM_A },
       }),
-      'CONFLICT'
+      'CONFLICT',
+      'decommission_already_failed'
     );
     await assertTrpcError(
       requestMachineDecommissionForTenant({
         ctx: ctxA,
         input: { machineId: `missing_${RUN_ID}`, classroomId: CLASSROOM_A },
       }),
-      'NOT_FOUND'
+      'NOT_FOUND',
+      'machine_not_found'
     );
     await assertTrpcError(
       cancelMachineDecommissionForTenant({
         ctx: ctxA,
         input: { machineId: failed.id, classroomId: CLASSROOM_A },
       }),
-      'CONFLICT'
+      'CONFLICT',
+      'decommission_not_pending'
     );
     await assertTrpcError(
       cancelMachineDecommissionForTenant({
         ctx: ctxA,
         input: { machineId: `missing_${RUN_ID}`, classroomId: CLASSROOM_A },
       }),
-      'NOT_FOUND'
+      'NOT_FOUND',
+      'machine_not_found'
     );
   });
 
@@ -172,7 +181,8 @@ describe('classroom-machine-removal.service', () => {
         ctx: ctxA,
         input: { machineId: machine.id, classroomId: CLASSROOM_A },
       }),
-      'CONFLICT'
+      'CONFLICT',
+      'decommission_not_pending'
     );
   });
 
@@ -188,7 +198,8 @@ describe('classroom-machine-removal.service', () => {
         ctx: ctxA,
         input: { machineId: machine.id, classroomId: CLASSROOM_A },
       }),
-      'NOT_FOUND'
+      'NOT_FOUND',
+      'machine_not_found'
     );
   });
 
@@ -201,7 +212,8 @@ describe('classroom-machine-removal.service', () => {
     ]) {
       await assertTrpcError(
         run({ ctx: ctxB, input: { machineId: machine.id, classroomId: CLASSROOM_A } }),
-        'NOT_FOUND'
+        'NOT_FOUND',
+        'classroom_not_found'
       );
     }
     const row = await readMachine(machine.id);

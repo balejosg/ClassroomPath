@@ -4,6 +4,7 @@ import { eq, inArray } from 'drizzle-orm';
 
 import { db, schema } from '../src/db/index.js';
 import { openpathDb, openpathSchema } from '../src/db/openpath.js';
+import { readReason } from '../src/openpath/request-log.js';
 import { createClassroomForTenant } from '../src/services/classrooms/classroom-write.service.js';
 import {
   createClassroomExemptionForTenant,
@@ -417,7 +418,14 @@ describe('classroom-exemptions.service', () => {
           ctx: teacherCtx,
           id: created.id,
         }),
-      /Only administrators can revoke exemptions created by an administrator/
+      (error: unknown) => {
+        assert.match(
+          error instanceof Error ? error.message : String(error),
+          /Only administrators can revoke exemptions created by an administrator/
+        );
+        assert.strictEqual(readReason(error), 'exemption_admin_owned');
+        return true;
+      }
     );
 
     await deleteClassroomExemptionForTenant({

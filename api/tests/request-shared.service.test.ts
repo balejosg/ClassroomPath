@@ -1,6 +1,7 @@
 import assert from 'node:assert';
 import { describe, test } from 'node:test';
 
+import { readReason } from '../src/openpath/request-log.js';
 import {
   assertPendingRequest,
   assertRequestHasGroupId,
@@ -17,7 +18,8 @@ describe('request-shared.service', () => {
         error instanceof Error &&
         'code' in error &&
         error.code === 'BAD_REQUEST' &&
-        error.message === 'Request has no group assigned'
+        error.message === 'Request has no group assigned' &&
+        readReason(error) === 'missing_request_fields'
     );
   });
 
@@ -30,7 +32,8 @@ describe('request-shared.service', () => {
         error instanceof Error &&
         'code' in error &&
         error.code === 'BAD_REQUEST' &&
-        error.message === 'Request is not pending'
+        error.message === 'Request is not pending' &&
+        readReason(error) === 'request_not_pending'
     );
   });
 

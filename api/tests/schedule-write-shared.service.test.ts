@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert';
 import { TRPCError } from '@trpc/server';
 
+import { readReason } from '../src/openpath/request-log.js';
 import {
   assertCanManageSchedule,
   assertQuarterHour,
@@ -23,6 +24,7 @@ describe('schedule-write-shared.service', () => {
         assert.ok(error instanceof TRPCError);
         assert.strictEqual(error.code, 'BAD_REQUEST');
         assert.strictEqual(error.message, 'startTime must be in 5-minute increments');
+        assert.strictEqual(readReason(error), 'invalid_schedule_time');
         return true;
       }
     );
@@ -38,6 +40,7 @@ describe('schedule-write-shared.service', () => {
         assert.ok(error instanceof TRPCError);
         assert.strictEqual(error.code, 'BAD_REQUEST');
         assert.strictEqual(error.message, 'startAt must be a valid date');
+        assert.strictEqual(readReason(error), 'invalid_schedule_time');
         return true;
       }
     );
@@ -57,6 +60,7 @@ describe('schedule-write-shared.service', () => {
         assert.ok(error instanceof TRPCError);
         assert.strictEqual(error.code, 'BAD_REQUEST');
         assert.strictEqual(error.message, 'startAt must not include seconds');
+        assert.strictEqual(readReason(error), 'invalid_schedule_time');
         return true;
       }
     );
@@ -67,6 +71,7 @@ describe('schedule-write-shared.service', () => {
         assert.ok(error instanceof TRPCError);
         assert.strictEqual(error.code, 'BAD_REQUEST');
         assert.strictEqual(error.message, 'startAt must be in 5-minute increments');
+        assert.strictEqual(readReason(error), 'invalid_schedule_time');
         return true;
       }
     );
@@ -112,6 +117,7 @@ describe('schedule-write-shared.service', () => {
         assert.ok(error instanceof TRPCError);
         assert.strictEqual(error.code, 'FORBIDDEN');
         assert.strictEqual(error.message, 'You can only manage your own schedules');
+        assert.strictEqual(readReason(error), 'schedule_not_owned');
         return true;
       }
     );

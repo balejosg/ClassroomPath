@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, describe, test } from 'node:test';
 import { TRPCError } from '@trpc/server';
 
+import { readReason } from '../src/openpath/request-log.js';
 import {
   previewExclusiveTeacherForTenant,
   setExclusiveTeacherForTenant,
@@ -24,11 +25,17 @@ import { resetDb } from './test-utils.js';
 
 const target = { organizationId: ORG, classroomId: CLASSROOM };
 
-async function expectError(promise: Promise<unknown>, code: TRPCError['code'], message: string) {
+async function expectError(
+  promise: Promise<unknown>,
+  code: TRPCError['code'],
+  message: string,
+  reason?: string
+) {
   await assert.rejects(promise, (error: unknown) => {
     assert.ok(error instanceof TRPCError, String(error));
     assert.equal(error.code, code);
     assert.equal(error.message, message);
+    if (reason !== undefined) assert.equal(readReason(error), reason);
     return true;
   });
 }
@@ -44,7 +51,8 @@ describe('classroom-exclusive-access.service', { concurrency: 1 }, () => {
       await expectError(
         setExclusiveTeacherForTenant({ ...target, teacherId, confirmedReservationIds: [] }),
         'BAD_REQUEST',
-        'EXCLUSIVE_ACCESS_NOT_A_TEACHER'
+        'EXCLUSIVE_ACCESS_NOT_A_TEACHER',
+        'not_a_teacher'
       );
     }
     await expectError(
@@ -54,7 +62,8 @@ describe('classroom-exclusive-access.service', { concurrency: 1 }, () => {
         teacherId: ASSIGNED,
       }),
       'NOT_FOUND',
-      'Classroom not found or access denied'
+      'Classroom not found or access denied',
+      'classroom_not_found'
     );
   });
 
@@ -76,7 +85,8 @@ describe('classroom-exclusive-access.service', { concurrency: 1 }, () => {
         confirmedReservationIds: [],
       }),
       'CONFLICT',
-      'EXCLUSIVE_ACCESS_UNCONFIRMED_RESERVATIONS'
+      'EXCLUSIVE_ACCESS_UNCONFIRMED_RESERVATIONS',
+      'unconfirmed_reservations'
     );
     assert.deepEqual(
       await setExclusiveTeacherForTenant({
