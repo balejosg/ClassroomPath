@@ -1,6 +1,6 @@
 // gateway-errors.ts
 // Owns: GatewayErrorCode type, createGatewayErrorBody, isPayloadTooLargeError,
-//       createGatewayErrorMiddleware.
+//       getUnreadableRequestStatus, createGatewayErrorMiddleware.
 // Must NOT own: CSP/header logic (gateway-headers.ts), rate-limit rules or
 //       middleware (gateway-rate-limits.ts).
 
@@ -56,6 +56,34 @@ export function isPayloadTooLargeError(
   );
 }
 
+/** Status of a request the gateway cannot read, or undefined for any other error. */
+export function getUnreadableRequestStatus(error: unknown): number | undefined {
+  if (typeof error !== 'object' || error === null) {
+    return undefined;
+  }
+
+  if (isPayloadTooLargeError(error)) {
+    return undefined;
+  }
+
+  const candidate = error as { status?: unknown; expose?: unknown; type?: unknown };
+  if (
+    typeof candidate.status === 'number' &&
+    Number.isInteger(candidate.status) &&
+    candidate.status >= 400 &&
+    candidate.status <= 499 &&
+    candidate.expose === true
+  ) {
+    return candidate.status;
+  }
+
+  if (error instanceof URIError && candidate.status === 400) {
+    return 400;
+  }
+
+  return undefined;
+}
+
 export function createGatewayErrorMiddleware(): ErrorRequestHandler {
   return (error: unknown, req: Request, res: Response, next: NextFunction): void => {
     if (res.headersSent) {
@@ -69,6 +97,24 @@ export function createGatewayErrorMiddleware(): ErrorRequestHandler {
     }
 
     const requestId = getRequestId(req);
+    const unreadableStatus = getUnreadableRequestStatus(error);
+
+    if (unreadableStatus !== undefined) {
+      const type = (error as { type?: unknown }).type;
+      logger.request(requestId).warn('Rejected unreadable request', {
+        method: req.method,
+        path: req.originalUrl || req.url,
+        ip: getClientIp(req),
+        ...(typeof type === 'string' ? { type } : {}),
+      });
+
+      res.status(unreadableStatus).json(
+        createGatewayErrorBody('BAD_REQUEST', 'Unreadable request', {
+          requestId,
+        })
+      );
+      return;
+    }
 
     const origin = errorOrigin(error);
     annotateRequestLog(origin);

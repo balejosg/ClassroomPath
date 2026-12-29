@@ -1,11 +1,14 @@
 import assert from 'node:assert';
 import { describe, test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import {
   createGatewayErrorBody,
   createGatewayErrorMiddleware,
+  getUnreadableRequestStatus,
   isPayloadTooLargeError,
 } from '../src/lib/gateway-errors.js';
+import { captureLogLines, linesOf, type LogLine } from './helpers/log-capture.js';
 
 function makeReq(
   overrides: {
@@ -186,6 +189,60 @@ await describe('isPayloadTooLargeError', async () => {
   });
 });
 
+await describe('getUnreadableRequestStatus', async () => {
+  await test('returns 400 for a body parse error marked as exposed 400', () => {
+    const error = Object.assign(new SyntaxError('Unexpected end of JSON input'), {
+      status: 400,
+      expose: true,
+      type: 'entity.parse.failed',
+    });
+
+    assert.strictEqual(getUnreadableRequestStatus(error), 400);
+  });
+
+  await test('returns 415 for an unsupported charset or encoding marked as exposed', () => {
+    assert.strictEqual(
+      getUnreadableRequestStatus({ status: 415, expose: true, type: 'charset.unsupported' }),
+      415
+    );
+    assert.strictEqual(
+      getUnreadableRequestStatus({ status: 415, expose: true, type: 'encoding.unsupported' }),
+      415
+    );
+  });
+
+  await test('returns 400 for a URIError with status 400', () => {
+    const error = Object.assign(new URIError('Failed to decode param'), { status: 400 });
+
+    assert.strictEqual(getUnreadableRequestStatus(error), 400);
+  });
+
+  await test('returns undefined for payload too large errors even with expose true', () => {
+    assert.strictEqual(
+      getUnreadableRequestStatus({ status: 413, expose: true, type: 'entity.too.large' }),
+      undefined
+    );
+    assert.strictEqual(getUnreadableRequestStatus({ statusCode: 413, expose: true }), undefined);
+  });
+
+  await test('returns undefined for a 4xx without expose or with only statusCode', () => {
+    assert.strictEqual(getUnreadableRequestStatus({ status: 400, expose: false }), undefined);
+    assert.strictEqual(getUnreadableRequestStatus({ statusCode: 400 }), undefined);
+    assert.strictEqual(
+      getUnreadableRequestStatus(Object.assign(new Error('push failed'), { statusCode: 400 })),
+      undefined
+    );
+  });
+
+  await test('returns undefined for other values and out-of-range or non-integer statuses', () => {
+    assert.strictEqual(getUnreadableRequestStatus({ status: 500, expose: true }), undefined);
+    assert.strictEqual(getUnreadableRequestStatus({ status: 400.5, expose: true }), undefined);
+    assert.strictEqual(getUnreadableRequestStatus(new URIError('no status')), undefined);
+    assert.strictEqual(getUnreadableRequestStatus(null), undefined);
+    assert.strictEqual(getUnreadableRequestStatus('status 400'), undefined);
+  });
+});
+
 await describe('createGatewayErrorMiddleware', async () => {
   await test('responds 500 with INTERNAL_SERVER_ERROR body for unhandled errors', () => {
     const middleware = createGatewayErrorMiddleware();
@@ -259,5 +316,129 @@ await describe('createGatewayErrorMiddleware', async () => {
 
     const body = res.jsonBody as { error: { data: { requestId: string } } };
     assert.ok(body.error.data.requestId, 'requestId should be present in error body data');
+  });
+
+  await test('answers 400 to a parse error and logs a warning without the original message', async () => {
+    const middleware = createGatewayErrorMiddleware();
+    const req = makeReq({ headers: { 'x-request-id': 'test-parse' } });
+    const res = makeRes();
+    const originalMessage = 'Unexpected token in {"secret":"body"}';
+    const parseError = Object.assign(new SyntaxError(originalMessage), {
+      status: 400,
+      expose: true,
+      type: 'entity.parse.failed',
+    });
+    let nextError: unknown;
+
+    const output = await captureLogLines(async () => {
+      middleware(parseError, req as never, res as never, (err) => {
+        nextError = err;
+      });
+      await delay(50);
+    });
+
+    assert.strictEqual(nextError, undefined);
+    assert.strictEqual(res.statusCodeValue, 400);
+    assert.deepStrictEqual(res.jsonBody, {
+      error: {
+        message: 'Unreadable request',
+        code: 'BAD_REQUEST',
+        data: { code: 'BAD_REQUEST', requestId: 'test-req-id' },
+      },
+    });
+    assert.ok(!JSON.stringify(res.jsonBody).includes(originalMessage));
+    assert.ok(!output.includes(originalMessage));
+    assert.strictEqual(linesOf(output, 'Unhandled gateway error').length, 0);
+    const [line] = linesOf(output, 'Rejected unreadable request') as [LogLine];
+    assert.strictEqual(line?.level, 'warn');
+    assert.strictEqual(line?.method, 'GET');
+    assert.strictEqual(line?.path, '/test');
+    assert.strictEqual(line?.ip, '127.0.0.1');
+    assert.strictEqual(line?.type, 'entity.parse.failed');
+  });
+
+  await test('answers 415 to an unsupported charset without a new GatewayErrorCode', async () => {
+    const middleware = createGatewayErrorMiddleware();
+    const req = makeReq({ url: '/upload', headers: { 'x-request-id': 'test-415' } });
+    const res = makeRes();
+    const charsetError = {
+      status: 415,
+      expose: true,
+      type: 'charset.unsupported',
+      message: 'unsupported charset "ISO-8859-1"',
+    };
+    let nextError: unknown;
+
+    const output = await captureLogLines(async () => {
+      middleware(charsetError, req as never, res as never, (err) => {
+        nextError = err;
+      });
+      await delay(50);
+    });
+
+    assert.strictEqual(nextError, undefined);
+    assert.strictEqual(res.statusCodeValue, 415);
+    assert.deepStrictEqual(res.jsonBody, {
+      error: {
+        message: 'Unreadable request',
+        code: 'BAD_REQUEST',
+        data: { code: 'BAD_REQUEST', requestId: 'test-req-id' },
+      },
+    });
+    const [line] = linesOf(output, 'Rejected unreadable request') as [LogLine];
+    assert.strictEqual(line?.level, 'warn');
+    assert.strictEqual(line?.path, '/upload');
+    assert.strictEqual(line?.type, 'charset.unsupported');
+    assert.ok(!output.includes(charsetError.message));
+  });
+
+  await test('answers 400 to a URIError with status 400 and omits its type', async () => {
+    const middleware = createGatewayErrorMiddleware();
+    const req = makeReq({ headers: { 'x-request-id': 'test-uri' } });
+    const res = makeRes();
+    const originalMessage = 'Failed to decode param %zz';
+    const uriError = Object.assign(new URIError(originalMessage), { status: 400 });
+    let nextError: unknown;
+
+    const output = await captureLogLines(async () => {
+      middleware(uriError, req as never, res as never, (err) => {
+        nextError = err;
+      });
+      await delay(50);
+    });
+
+    assert.strictEqual(nextError, undefined);
+    assert.strictEqual(res.statusCodeValue, 400);
+    const body = res.jsonBody as { error: { message: string; code: string } };
+    assert.strictEqual(body.error.message, 'Unreadable request');
+    assert.strictEqual(body.error.code, 'BAD_REQUEST');
+    assert.ok(!output.includes(originalMessage));
+    const [line] = linesOf(output, 'Rejected unreadable request') as [LogLine];
+    assert.strictEqual(line?.level, 'warn');
+    assert.strictEqual(line?.type, undefined);
+  });
+
+  await test('keeps a statusCode 400 HTTP client error without expose as a 500', () => {
+    const middleware = createGatewayErrorMiddleware();
+    const req = makeReq();
+    const res = makeRes();
+    const clientError = Object.assign(new Error('Web push rejected'), { statusCode: 400 });
+
+    middleware(clientError, req as never, res as never, () => {});
+
+    assert.strictEqual(res.statusCodeValue, 500);
+    const body = res.jsonBody as { error: { code: string; message: string } };
+    assert.strictEqual(body.error.code, 'INTERNAL_SERVER_ERROR');
+    assert.strictEqual(body.error.message, 'Internal server error');
+  });
+
+  await test('keeps a status 400 error with expose false as a 500', () => {
+    const middleware = createGatewayErrorMiddleware();
+    const req = makeReq();
+    const res = makeRes();
+
+    middleware({ status: 400, expose: false }, req as never, res as never, () => {});
+
+    assert.strictEqual(res.statusCodeValue, 500);
   });
 });

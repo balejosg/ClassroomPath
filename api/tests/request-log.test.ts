@@ -276,10 +276,21 @@ await describe('gateway request line', { concurrency: false }, async () => {
         body,
       });
 
-    const malformed = await onlyLine(() => post('{"a":'));
+    let malformedAnswer = { status: 0, body: '' };
+    const malformedOutput = await captureLogLines(async () => {
+      malformedAnswer = await post('{"a":');
+      await delay(50);
+    });
+    const malformedLines = linesOf(malformedOutput, 'HTTP request completed');
+    assert.equal(malformedLines.length, 1);
+    const [malformed] = malformedLines as [LogLine];
+    assert.equal(malformedAnswer.status, 400);
     assert.equal(malformed['http.route'], 'unmatched');
-    assert.equal(malformed['http.response.status_code'], 500);
-    assert.equal(malformed['error.type'], 'SyntaxError');
+    assert.equal(malformed['http.response.status_code'], 400);
+    assert.equal(malformed.level, 'warn');
+    assert.equal(malformed['error.type'], undefined);
+    assert.equal(linesOf(malformedOutput, 'Unhandled gateway error').length, 0);
+    assert.equal(linesOf(malformedOutput, 'Rejected unreadable request').length, 1);
 
     const tooLarge = await onlyLine(() => post(JSON.stringify({ a: 'x'.repeat(5000) })));
     assert.equal(tooLarge['http.response.status_code'], 413);

@@ -1,7 +1,8 @@
 // gateway-hardening.ts — barrel re-export; do not add logic here.
 // Layout:
 //   gateway-errors.ts      — GatewayErrorCode, createGatewayErrorBody,
-//                            isPayloadTooLargeError, createGatewayErrorMiddleware
+//                            isPayloadTooLargeError, getUnreadableRequestStatus,
+//                            createGatewayErrorMiddleware
 //   gateway-headers.ts     — CSP builder, security headers, CORS resolver, CSRF middleware
 //   gateway-rate-limits.ts — GatewayRateLimitOptions/Rule, rate-limit rules, rate-limit middleware
 
@@ -9,6 +10,7 @@ export {
   type GatewayErrorCode,
   createGatewayErrorBody,
   createGatewayErrorMiddleware,
+  getUnreadableRequestStatus,
   isPayloadTooLargeError,
 } from './gateway-errors.js';
 
