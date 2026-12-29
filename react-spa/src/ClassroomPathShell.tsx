@@ -35,6 +35,7 @@ import { DomainRequestApprovalPage } from './views/DomainRequestApprovalPage';
 import { SettingsPage } from './views/SettingsPage';
 import {
   getClassroomNavigationOptions,
+  getDomainRequestsScopeFromSearch,
   getGroupIdFromPathname,
   getPathForClassroom,
   getPathForGroup,
@@ -75,6 +76,7 @@ function ClassroomPathShellContent({
   const pathname = normalizeShellPathname(location.pathname);
   const activeTab = getTabFromPathname(pathname);
   const isClassroomsView = activeTab === 'classrooms';
+  const domainRequestsInitialScope = getDomainRequestsScopeFromSearch(location.search);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { collapsed: sidebarCollapsed, toggleCollapsed: toggleSidebarCollapsed } =
     useSidebarCollapsed();
@@ -145,8 +147,17 @@ function ClassroomPathShellContent({
     navigate(getPathForClassroom(classroomId, tab), getClassroomNavigationOptions(location));
   };
 
-  const handleNavigateToClassroom = (classroom: { id: string; name: string }) => {
-    showClassroom(classroom.id);
+  const handleNavigateToClassroom = (
+    classroom: { id: string; name: string },
+    tab?: ClassroomDetailTab
+  ) => {
+    showClassroom(classroom.id, tab);
+  };
+
+  const handleNavigateToDomainRequests = (options?: { scope?: unknown }) => {
+    const scope = options?.scope === 'all' ? 'all' : undefined;
+    setSidebarOpen(false);
+    navigate(scope ? `${getPathForTab('domains')}?scope=${scope}` : getPathForTab('domains'));
   };
 
   const openAppRequest = (classroomId: string) => {
@@ -157,10 +168,8 @@ function ClassroomPathShellContent({
   const renderDashboard = () =>
     admin ? (
       <Dashboard
-        onNavigateToRules={handleNavigateToRules}
         onNavigateToClassroom={handleNavigateToClassroom}
-        onNavigateToGroups={() => navigateToTab('groups')}
-        onNavigateToDomainRequests={() => navigateToTab('domains')}
+        onNavigateToDomainRequests={handleNavigateToDomainRequests}
       />
     ) : (
       <TeacherDashboardWithClassroomNav
@@ -259,7 +268,12 @@ function ClassroomPathShellContent({
               />
               <Route
                 path="/domain-requests"
-                element={<DomainRequestsPage onNavigateToRules={handleNavigateToRules} />}
+                element={
+                  <DomainRequestsPage
+                    onNavigateToRules={handleNavigateToRules}
+                    initialScope={domainRequestsInitialScope ?? undefined}
+                  />
+                }
               />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="*" element={<Navigate replace to="/" />} />

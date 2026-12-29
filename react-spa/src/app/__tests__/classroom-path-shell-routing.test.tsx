@@ -5,6 +5,7 @@ import {
   getClassroomDetailTabFromSearch,
   getClassroomIdFromPathname,
   getClassroomNavigationOptions,
+  getDomainRequestsScopeFromSearch,
   getGroupIdFromPathname,
   getPathForClassroom,
   getPathForGroup,
@@ -40,6 +41,13 @@ describe('classroom-path-shell-routing', () => {
     expect(getClassroomDetailTabFromSearch('?tab=schedule')).toBe('schedule');
     expect(getClassroomDetailTabFromSearch('?tab=other')).toBeNull();
     expect(getClassroomDetailTabFromSearch('')).toBeNull();
+  });
+
+  it('reads only the exact all scope from the requests URL', () => {
+    expect(getDomainRequestsScopeFromSearch('?scope=all')).toBe('all');
+    expect(getDomainRequestsScopeFromSearch('?scope=otro')).toBeNull();
+    expect(getDomainRequestsScopeFromSearch('?scope=ALL')).toBeNull();
+    expect(getDomainRequestsScopeFromSearch('')).toBeNull();
   });
 
   it('marks the entry of a classroom opened from the list', () => {

@@ -4,7 +4,7 @@
  * Uses Playwright's screenshot comparison for visual consistency.
  */
 
-import { test, expect } from './fixtures/base-test';
+import { test, expect, type Page } from './fixtures/base-test';
 import {
   mockOnboardingPolicy,
   mockTrpcProcedures,
@@ -22,20 +22,166 @@ async function mockDashboardMobileEmptyState(page: Page): Promise<void> {
   await mockTrpcProcedures(
     page,
     {
-      'groups.stats': { groupCount: 0, whitelistCount: 0, blockedCount: 0 },
       'requests.stats': { total: 0, pending: 0, approved: 0, rejected: 0 },
-      'groups.systemStatus': {
-        enabled: false,
-        totalGroups: 0,
-        activeGroups: 0,
-        pausedGroups: 0,
-        enabledGroups: 0,
-        disabledGroups: 0,
-      },
       'groups.list': [],
       'classrooms.list': [],
+      'classrooms.listAppRequests': [],
+      'requests.list': [],
       // Keep visuals stable: waiting-room tests may create pending users in parallel.
       'pendingUsers.list': [],
+    },
+    { routeGlob: '**/trpc/**', routeMarker: '/trpc/' }
+  );
+}
+
+async function mockDashboardFixedData(page: Page): Promise<void> {
+  const now = Date.now();
+  const hoursAgo = (hours: number): string => new Date(now - hours * 3_600_000).toISOString();
+  const daysAgo = (days: number): string => new Date(now - days * 86_400_000).toISOString();
+
+  await mockTrpcProcedures(
+    page,
+    {
+      'pendingUsers.list': [],
+      'requests.list': [],
+      'auth.me': {
+        user: {
+          id: 'fixed-admin',
+          email: 'admin@example.org',
+          name: 'Admin User',
+          roles: [{ role: 'admin', groupIds: [] }],
+        },
+      },
+      'requests.stats': { total: 7, pending: 3, approved: 2, rejected: 2 },
+      'groups.list': [
+        {
+          id: 'fixed-general',
+          name: 'General',
+          displayName: 'General sites',
+          enabled: true,
+          status: 'Active',
+          whitelistCount: 10,
+          blockedSubdomainCount: 1,
+          blockedPathCount: 1,
+        },
+        {
+          id: 'fixed-off',
+          name: 'FP',
+          displayName: 'Vocational training',
+          enabled: false,
+          status: 'Inactive',
+          whitelistCount: 5,
+          blockedSubdomainCount: 0,
+          blockedPathCount: 0,
+        },
+      ],
+      'classrooms.list': [
+        {
+          id: 'fixed-library',
+          name: 'Biblioteca',
+          displayName: 'Biblioteca',
+          defaultGroupId: 'fixed-general',
+          defaultGroupDisplayName: 'General',
+          activeGroup: null,
+          activeGroupId: null,
+          currentGroupId: 'fixed-general',
+          currentGroupDisplayName: 'General',
+          currentGroupSource: 'default',
+          status: 'operational',
+          machineCount: 10,
+          onlineMachineCount: 0,
+          computerCount: 10,
+          machines: [
+            {
+              id: 'fixed-library-m1',
+              hostname: 'PC-01',
+              lastSeen: '2020-12-19T12:00:00.000Z',
+              status: 'offline',
+            },
+          ],
+        },
+        {
+          id: 'fixed-it2',
+          name: 'Informática 2',
+          displayName: 'Informática 2',
+          defaultGroupId: null,
+          defaultGroupDisplayName: null,
+          activeGroup: null,
+          activeGroupId: null,
+          currentGroupId: null,
+          currentGroupDisplayName: null,
+          currentGroupSource: 'none',
+          status: 'operational',
+          machineCount: 2,
+          onlineMachineCount: 1,
+          computerCount: 2,
+          machines: [],
+        },
+        {
+          id: 'fixed-workshop',
+          name: 'Taller',
+          displayName: 'Taller',
+          defaultGroupId: 'fixed-off',
+          defaultGroupDisplayName: 'FP',
+          activeGroup: null,
+          activeGroupId: null,
+          currentGroupId: 'fixed-off',
+          currentGroupDisplayName: 'FP',
+          currentGroupSource: 'schedule',
+          status: 'operational',
+          machineCount: 4,
+          onlineMachineCount: 3,
+          computerCount: 4,
+          machines: [
+            {
+              id: 'fixed-workshop-m1',
+              hostname: 'PC07',
+              lastSeen: daysAgo(10),
+              status: 'offline',
+            },
+            {
+              id: 'fixed-workshop-m2',
+              hostname: 'PC08',
+              lastSeen: hoursAgo(1),
+              status: 'online',
+            },
+            {
+              id: 'fixed-workshop-m3',
+              hostname: 'PC09',
+              lastSeen: hoursAgo(2),
+              status: 'online',
+            },
+            {
+              id: 'fixed-workshop-m4',
+              hostname: 'PC10',
+              lastSeen: hoursAgo(3),
+              status: 'online',
+            },
+          ],
+        },
+      ],
+      'classrooms.listAppRequests': [
+        {
+          id: 'fixed-app-request',
+          classroomId: 'fixed-library',
+          publisherName: 'O=School',
+          publisherOrganization: 'School Foundation',
+          productName: 'Math Lab',
+          displayName: 'Math Lab 2026',
+          sampleBinary: 'math-lab.exe',
+          reason: 'Needed for class',
+          clientVersion: '1.0.0',
+          status: 'pending',
+          requestCount: 1,
+          machineHostnames: ['PC-01'],
+          createdAt: hoursAgo(2),
+          updatedAt: hoursAgo(2),
+          resolvedAt: null,
+          resolvedBy: null,
+          resolutionNote: null,
+          interpreterWarning: false,
+        },
+      ],
     },
     { routeGlob: '**/trpc/**', routeMarker: '/trpc/' }
   );
@@ -82,20 +228,15 @@ async function mockStableHiddenDirectoryWaitingFlow(
 }
 
 async function maskLastVerification(page: Page): Promise<void> {
-  await page
-    .getByText(/Última comprobación:/)
-    .first()
-    .evaluate((el) => {
-      const prefix = 'Última comprobación:';
-      const text = el.textContent ?? '';
-      const idx = text.indexOf(prefix);
-      if (idx >= 0) {
-        el.textContent = `${text.slice(0, idx + prefix.length)} --`;
-      } else {
-        el.textContent = `${prefix} --`;
+  await page.evaluate(() => {
+    for (const element of document.querySelectorAll('main *')) {
+      if (element.childElementCount > 0) continue;
+      const text = element.textContent?.trim() ?? '';
+      if (text.startsWith('Última comprobación:') || text.startsWith('Last check:')) {
+        (element as HTMLElement).style.display = 'none';
       }
-    })
-    .catch(() => {});
+    }
+  });
 }
 
 async function waitForVisualStability(page: Page): Promise<void> {
@@ -235,7 +376,8 @@ test.describe('Visual Regression - Dashboard', () => {
 
   test('dashboard desktop @visual', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
-    await mockTrpcProcedures(page, { 'pendingUsers.list': [] });
+    await page.addInitScript(() => localStorage.setItem('openpath.locale', 'es'));
+    await mockDashboardFixedData(page);
     await loginAsAdmin(page);
     await waitForNetworkIdle(page);
     // OpenPath is state-driven, not URL-routed. Navigate via sidebar.
@@ -245,7 +387,7 @@ test.describe('Visual Regression - Dashboard', () => {
     await maskLastVerification(page);
 
     await expect(page).toHaveScreenshot('dashboard-desktop.png', {
-      maxDiffPixelRatio: 0.02,
+      maxDiffPixelRatio: 0.01,
       animations: 'disabled',
     });
   });
@@ -379,7 +521,8 @@ test.describe('Visual Regression - Dark Mode', () => {
   test('dashboard dark mode @visual @dark', async ({ page }) => {
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.setViewportSize({ width: 1280, height: 720 });
-    await mockTrpcProcedures(page, { 'pendingUsers.list': [] });
+    await page.addInitScript(() => localStorage.setItem('openpath.locale', 'es'));
+    await mockDashboardFixedData(page);
     await loginAsAdmin(page);
     // OpenPath is state-driven - navigate via sidebar
     await page.getByRole('button', { name: 'Vista general' }).click();
@@ -388,7 +531,7 @@ test.describe('Visual Regression - Dark Mode', () => {
     await maskLastVerification(page);
 
     await expect(page).toHaveScreenshot('dashboard-dark.png', {
-      maxDiffPixelRatio: 0.02,
+      maxDiffPixelRatio: 0.01,
       animations: 'disabled',
     });
   });

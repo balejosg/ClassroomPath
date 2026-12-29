@@ -57,6 +57,10 @@ export function getClassroomDetailTabFromSearch(search: string): ClassroomDetail
   return CLASSROOM_DETAIL_TABS.find((candidate) => candidate === tab) ?? null;
 }
 
+export function getDomainRequestsScopeFromSearch(search: string): 'all' | null {
+  return new URLSearchParams(search).get('scope') === 'all' ? 'all' : null;
+}
+
 export function getPathForClassroom(classroomId: string, tab?: ClassroomDetailTab): string {
   const path = `/classrooms/${encodeURIComponent(classroomId)}`;
   return tab ? `${path}?tab=${tab}` : path;

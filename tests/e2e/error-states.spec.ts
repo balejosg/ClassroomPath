@@ -322,11 +322,18 @@ test.describe('Empty States', () => {
     await loginAsAdmin(page);
     await waitForNetworkIdle(page);
 
-    await expect(page.getByRole('button', { name: 'Vista general' })).toBeVisible({
+    await expect(page.getByRole('button', { name: /^(Vista general|Overview)$/ })).toBeVisible({
       timeout: 10000,
     });
-    await expect(page.getByText('Solicitudes Pendientes')).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText('Sin pendientes')).toBeVisible({ timeout: 10000 });
+    await expect(page.getByTestId('dashboard-system-status')).not.toHaveText(
+      /Verificando estado|Checking status/i,
+      { timeout: 10000 }
+    );
+    await expect(
+      page.getByText(
+        /solicitudes? de páginas? pendientes?|programas? pendientes? de aprobar|pending page requests?|applications? pending approval/i
+      )
+    ).toHaveCount(0);
   });
 });
 

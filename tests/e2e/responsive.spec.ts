@@ -61,6 +61,10 @@ const WALKS: { screen: (typeof SCREENS)[number]; language: Language }[] = [
 const loaded = (content: Locator): Promise<void> =>
   expect(content.filter({ visible: true }).first()).toBeVisible({ timeout: 10_000 });
 
+/** Matches the names that start as this text does: what follows it is data. */
+const startingWith = (text: string): RegExp =>
+  new RegExp(`^${text.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`);
+
 /** The public pages show each section only once it has been scrolled to. */
 async function revealSections(page: Page): Promise<void> {
   for (const section of await page.locator('section').all()) {
@@ -292,16 +296,23 @@ for (const { screen, language } of WALKS) {
         async () => {
           await open('/', page.getByTestId('dashboard-classroom-rr-1'));
           await loaded(page.getByTestId('admin-pending-users-banner'));
-          await expect(page.getByTestId('stat-value-skeleton')).toHaveCount(0);
+          await loaded(
+            page.getByRole('region', { name: product('dashboard.overview.attention.title') })
+          );
           return undefined;
         },
-        (scope) =>
-          buttons(
-            scope,
-            product('dashboard.quickAccess.manageRules'),
-            own('billing.banner.manage'),
-            own('admin.review')
-          )
+        (scope) => ({
+          ...buttons(scope, own('billing.banner.manage'), own('admin.review')),
+          'Notice open classroom': scope.getByRole('button', {
+            name: startingWith(product('dashboard.overview.action.openClassroom')),
+          }),
+          'Notice view computers': scope.getByRole('button', {
+            name: startingWith(product('dashboard.overview.action.viewComputers')),
+          }),
+          'Notice review': scope.getByRole('button', {
+            name: startingWith(product('dashboard.overview.action.review')),
+          }),
+        })
       );
       await check(
         'classroom-list',

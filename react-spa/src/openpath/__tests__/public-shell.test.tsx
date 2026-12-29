@@ -33,7 +33,7 @@ describe('openpath public-shell adapter', () => {
       <div>
         <Sidebar activeTab="dashboard" setActiveTab={() => {}} isOpen={false} />
         <Header title="Panel" onMenuClick={() => {}} />
-        <Dashboard onNavigateToRules={() => {}} onNavigateToClassroom={() => {}} />
+        <Dashboard onNavigateToClassroom={() => {}} onNavigateToDomainRequests={() => {}} />
         <TeacherDashboard onNavigateToRules={() => {}} />
         <Classrooms />
         <Groups onNavigateToRules={() => {}} />

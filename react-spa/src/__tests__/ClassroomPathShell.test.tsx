@@ -83,26 +83,38 @@ vi.mock('../openpath/public-shell', () => ({
     </header>
   ),
   Dashboard: ({
-    onNavigateToRules,
     onNavigateToClassroom,
-    onNavigateToGroups,
     onNavigateToDomainRequests,
   }: {
-    onNavigateToGroups?: () => void;
-    onNavigateToDomainRequests?: () => void;
-    onNavigateToRules: (group: { id: string; name: string; readOnly?: boolean }) => void;
-    onNavigateToClassroom?: (classroom: { id: string; name: string }) => void;
+    onNavigateToDomainRequests?: (options?: { scope?: string }) => void;
+    onNavigateToClassroom?: (
+      classroom: { id: string; name: string },
+      tab?: 'machines' | 'apps'
+    ) => void;
   }) => (
     <div>
       <div>Dashboard View</div>
-      <button onClick={() => onNavigateToRules({ id: 'grp-1', name: 'Grupo Demo' })}>
-        Dashboard a reglas
-      </button>
       <button onClick={() => onNavigateToClassroom?.({ id: 'classroom-1', name: 'Informática 3' })}>
         Dashboard a aula
       </button>
-      <button onClick={onNavigateToGroups}>Tarjeta grupos</button>
-      <button onClick={onNavigateToDomainRequests}>Tarjeta solicitudes</button>
+      <button
+        onClick={() =>
+          onNavigateToClassroom?.({ id: 'classroom-1', name: 'Informática 3' }, 'machines')
+        }
+      >
+        Dashboard a aula máquinas
+      </button>
+      <button
+        onClick={() =>
+          onNavigateToClassroom?.({ id: 'classroom-1', name: 'Informática 3' }, 'apps')
+        }
+      >
+        Dashboard a aula apps
+      </button>
+      <button onClick={() => onNavigateToDomainRequests?.()}>Solicitudes normales</button>
+      <button onClick={() => onNavigateToDomainRequests?.({ scope: 'all' })}>
+        Solicitudes todas
+      </button>
     </div>
   ),
   TeacherDashboard: ({
@@ -176,11 +188,14 @@ vi.mock('../openpath/public-shell', () => ({
   Settings: () => <div>Settings View</div>,
   DomainRequests: ({
     onNavigateToRules,
+    initialScope,
   }: {
     onNavigateToRules?: (group: { id: string; name: string; readOnly?: boolean }) => void;
+    initialScope?: 'all';
   }) => (
     <div>
       <div>Domain Requests View</div>
+      <div>Domain Requests scope: {initialScope ?? 'normal'}</div>
       <button onClick={() => onNavigateToRules?.({ id: 'grp-4', name: 'Grupo del historial' })}>
         Historial a reglas
       </button>
@@ -744,7 +759,7 @@ describe('ClassroomPathShell', () => {
     expect(screen.queryByRole('button', { name: /global templates/i })).toBeNull();
   });
 
-  it('wires the dashboard stat cards and the sidebar pending badges', () => {
+  it('wires the sidebar pending badges', () => {
     window.history.pushState({}, '', '/');
     renderShell();
 
@@ -752,13 +767,64 @@ describe('ClassroomPathShell', () => {
       'data-badges',
       '{"domains":2,"users":1}'
     );
+  });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Tarjeta grupos' }));
-    expect(window.location.pathname).toBe('/policies');
+  it('opens a classroom from the dashboard with machines, apps or no tab', async () => {
+    window.history.pushState({}, '', '/');
+    renderShell();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dashboard a aula máquinas' }));
+    expect(window.location.pathname).toBe('/classrooms/classroom-1');
+    expect(window.location.search).toBe('?tab=machines');
+    expect(screen.getByText('Initial detail tab: machines')).toBeInTheDocument();
 
     window.history.pushState({}, '', '/');
     fireEvent.popState(window);
-    fireEvent.click(screen.getByRole('button', { name: 'Tarjeta solicitudes' }));
+    await waitFor(() => expect(screen.getByText('Dashboard View')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Dashboard a aula apps' }));
+    expect(window.location.pathname).toBe('/classrooms/classroom-1');
+    expect(window.location.search).toBe('?tab=apps');
+    expect(screen.getByText('Initial detail tab: apps')).toBeInTheDocument();
+
+    window.history.pushState({}, '', '/');
+    fireEvent.popState(window);
+    await waitFor(() => expect(screen.getByText('Dashboard View')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Dashboard a aula' }));
+    expect(window.location.pathname).toBe('/classrooms/classroom-1');
+    expect(window.location.search).toBe('');
+    expect(screen.getByText('Initial detail tab: none')).toBeInTheDocument();
+  });
+
+  it('opens Requests on all groups from the dashboard only with the exact scope', async () => {
+    window.history.pushState({}, '', '/');
+    renderShell();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Solicitudes todas' }));
     expect(window.location.pathname).toBe('/domain-requests');
+    expect(window.location.search).toBe('?scope=all');
+    expect(screen.getByText('Domain Requests scope: all')).toBeInTheDocument();
+
+    window.history.pushState({}, '', '/');
+    fireEvent.popState(window);
+    await waitFor(() => expect(screen.getByText('Dashboard View')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Solicitudes normales' }));
+    expect(window.location.pathname).toBe('/domain-requests');
+    expect(window.location.search).toBe('');
+    expect(screen.getByText('Domain Requests scope: normal')).toBeInTheDocument();
+  });
+
+  it('ignores a scope other than all and forgets it when the search goes away', () => {
+    window.history.pushState({}, '', '/domain-requests?scope=all');
+    renderShell();
+    expect(screen.getByText('Domain Requests scope: all')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Domain Requests' }));
+    expect(window.location.pathname).toBe('/domain-requests');
+    expect(window.location.search).toBe('');
+    expect(screen.getByText('Domain Requests scope: normal')).toBeInTheDocument();
+
+    window.history.pushState({}, '', '/domain-requests?scope=otro');
+    fireEvent.popState(window);
+    expect(screen.getByText('Domain Requests scope: normal')).toBeInTheDocument();
   });
 });
