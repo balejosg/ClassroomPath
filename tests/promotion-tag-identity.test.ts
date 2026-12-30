@@ -199,6 +199,7 @@ function createTagProductionFixture({
     execFileSync('git', ['clone', '--bare', projectRoot, bareRepository], { stdio: 'ignore' });
     mkdirSync(resolve(worktree, '..'), { recursive: true });
     execFileSync('git', ['clone', bareRepository, worktree], { stdio: 'ignore' });
+    execFileSync('git', ['-C', worktree, 'checkout', '--quiet', '-B', 'main']);
     execFileSync('git', ['-C', worktree, 'config', 'user.name', 'Tag fixture']);
     execFileSync('git', ['-C', worktree, 'config', 'user.email', 'fixture@example.invalid']);
 
@@ -229,7 +230,7 @@ function createTagProductionFixture({
     const operatorHeadB = execFileSync('git', ['-C', worktree, 'rev-parse', 'HEAD'], {
       encoding: 'utf8',
     }).trim();
-    execFileSync('git', ['-C', worktree, 'push', '--quiet', 'origin', 'HEAD:main']);
+    execFileSync('git', ['-C', worktree, 'push', '--quiet', 'origin', 'HEAD:refs/heads/main']);
 
     let operatorHead = operatorHeadB;
     if (nonCanonicalOperator) {
