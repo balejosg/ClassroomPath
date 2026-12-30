@@ -70,7 +70,7 @@ describe('clientTelemetryRouter', () => {
         message: 'Invalid credentials',
         code: 'UNAUTHORIZED',
       },
-      timestamp: '2026-03-11T10:00:00.000Z',
+      clientTimestamp: '2026-03-11T10:00:00.000Z',
     });
   });
 
@@ -122,7 +122,7 @@ describe('clientTelemetryRouter', () => {
       error: {
         message: 'Upstream unavailable',
       },
-      timestamp: '2026-03-11T10:05:00.000Z',
+      clientTimestamp: '2026-03-11T10:05:00.000Z',
     });
   });
 
@@ -143,5 +143,25 @@ describe('clientTelemetryRouter', () => {
 
     assert.strictEqual(typeof calls[0]?.meta, 'string');
     assert.strictEqual(String(calls[0]?.meta).length, 4_000);
+  });
+
+  it('keeps the client timestamp away from the server timestamp field', async () => {
+    const calls: Array<Record<string, unknown> | undefined> = [];
+    logger.warn = (_message, meta) => {
+      calls.push(meta);
+    };
+
+    await clientTelemetryRouter.createCaller(createContext()).report({
+      app: 'classroompath-spa',
+      message: 'Failed to load',
+      route: null,
+      meta: {},
+      error: { message: 'boom' },
+      timestamp: '2099-01-01T00:00:00.000Z',
+    });
+
+    assert.strictEqual(calls.length, 1);
+    assert.strictEqual(calls[0]?.clientTimestamp, '2099-01-01T00:00:00.000Z');
+    assert.equal(Object.hasOwn(calls[0] ?? {}, 'timestamp'), false);
   });
 });

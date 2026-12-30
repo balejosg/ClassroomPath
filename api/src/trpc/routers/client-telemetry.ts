@@ -32,13 +32,15 @@ function limitMeta(meta: Record<string, unknown>): Record<string, unknown> | str
 
 export const clientTelemetryRouter = router({
   report: publicProcedure.input(ClientTelemetryEventSchema).mutation(async ({ ctx, input }) => {
-    // `message` would be appended to the line's own message, which leaves the server.
-    const { message: clientMessage, meta, ...event } = input;
+    // `message` would be appended to the line's own message, and `timestamp`
+    // would replace the server's time; keep both as client-prefixed fields.
+    const { message: clientMessage, timestamp: clientTimestamp, meta, ...event } = input;
     logger.warn('Frontend telemetry event', {
       requestId: getRequestId(ctx.req, ctx.res),
       userId: ctx.user?.sub ?? null,
       ...event,
       clientMessage,
+      clientTimestamp,
       meta: limitMeta(meta),
     });
 
