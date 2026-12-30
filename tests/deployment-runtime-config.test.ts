@@ -114,6 +114,15 @@ void describe('Docker Compose Configuration', () => {
     );
   });
 
+  void test('API skips Drizzle migrations because its image does not ship them', () => {
+    const compose = parseYaml(readFileSync(composePath, 'utf-8')) as DockerCompose;
+
+    assert.ok(
+      compose.services['api']?.environment?.includes('SKIP_DB_MIGRATIONS=true'),
+      'API should skip Drizzle migrations; deploys apply them from their own image'
+    );
+  });
+
   void test('each API keeps its log files in its own named volume', () => {
     const compose = parseYaml(readFileSync(composePath, 'utf-8')) as DockerCompose & {
       volumes: Record<string, unknown>;
