@@ -274,6 +274,7 @@ function applyOpenPathPathClassification(flags, filePath) {
   ) {
     if (/^shared\//.test(filePath) || filePath === 'tsconfig.base.json') {
       flags.gatewayChanged = true;
+      flags.migrationsChanged = true;
       flags.spaChanged = true;
     } else if (/^api\//.test(filePath)) {
       flags.gatewayChanged = true;

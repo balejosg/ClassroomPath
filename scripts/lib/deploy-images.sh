@@ -81,7 +81,7 @@ docker_run_node_tool_with_verifier_fallback() {
   local fallback_node_image="$5"
   local tool_entrypoint="$6"
   local tool_description="$7"
-  local install_command="${8:-npm ci --silent -w @classroompath/api}"
+  local install_command="${8:-npm ci --silent -w @classroompath/api && npm run build --workspace=@openpath/shared}"
   local selected_node_image="$preferred_node_image"
 
   if [ -n "${CLASSROOMPATH_VERIFIER_IMAGE:-}" ]; then

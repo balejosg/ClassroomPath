@@ -35,8 +35,10 @@ void describe('Deploy Docker Tool Helpers', () => {
       'validate-runtime-config-docker.sh should execute the runtime config validation entrypoint through the shared helper'
     );
     assert.ok(
-      helperContent.includes('npm ci --silent -w @classroompath/api'),
-      'shared Docker tool helper should install the ClassroomPath API workspace before validating'
+      helperContent.includes(
+        'npm ci --silent -w @classroompath/api && npm run build --workspace=@openpath/shared'
+      ),
+      'shared Docker tool helper should install the ClassroomPath API workspace and build the shared package before validating'
     );
   });
 

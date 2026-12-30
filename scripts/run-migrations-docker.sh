@@ -222,7 +222,7 @@ run_cp_migrations() {
     --env-file "$ENV_FILE" \
     "${migration_confirmation_env_args[@]}" \
     "$NODE_IMAGE" \
-    sh -c "npm ci --silent -w @classroompath/api && node --import tsx api/scripts/cleanup-cp-schema.ts && node --import tsx api/scripts/baseline-cp-migrations.ts && $migration_command" \
+    sh -c "npm ci --silent -w @classroompath/api && npm run build --workspace=@openpath/shared && node --import tsx api/scripts/cleanup-cp-schema.ts && node --import tsx api/scripts/baseline-cp-migrations.ts && $migration_command" \
     >"$log" 2>&1; then
     tail -5 "$log"
   else

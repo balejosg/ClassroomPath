@@ -27,4 +27,6 @@ RUN --mount=type=cache,target=/root/.npm set -eux; \
 RUN npx playwright install --with-deps chromium && chown -R node:node /ms-playwright && chown node:node /app
 COPY --chown=node:node . .
 USER node
+RUN npm run build --workspace=@openpath/shared
+RUN node --import tsx --input-type=module -e "await import('./api/src/services/email-delivery-preflight.service.ts')"
 CMD ["node", "--version"]

@@ -141,6 +141,13 @@ describe('release candidate component classification', () => {
     );
   });
 
+  test('maps OpenPath shared source changes to the migrations and verifier images', () => {
+    const flags = classifyOpenPathChangedPaths(['shared/src/request-log.ts']);
+
+    assert.equal(flags.migrationsChanged, true);
+    assert.equal(flags.verifierChanged, true);
+  });
+
   test('maps OpenPath shared and public SPA changes to the dependent ClassroomPath families', () => {
     assert.deepEqual(
       classifyOpenPathChangedPaths([
@@ -150,7 +157,7 @@ describe('release candidate component classification', () => {
       ]),
       {
         gatewayChanged: true,
-        migrationsChanged: false,
+        migrationsChanged: true,
         openpathApiChanged: true,
         spaChanged: true,
         verifierChanged: true,

@@ -25,7 +25,7 @@ RUN --mount=type=cache,target=/root/.npm set -eux; \
 
 # Copy only the migration/runtime inputs so workflow-only changes do not
 # invalidate the release-candidate migrations cache.
-RUN chown node:node /app
+RUN chown node:node /app /app/upstream/openpath/shared
 COPY --chown=node:node api/drizzle.config.ts ./api/drizzle.config.ts
 COPY --chown=node:node api/drizzle ./api/drizzle
 COPY --chown=node:node api/tsconfig.json ./api/tsconfig.json
@@ -43,4 +43,6 @@ COPY --chown=node:node upstream/openpath/api/drizzle ./upstream/openpath/api/dri
 COPY --chown=node:node upstream/openpath/api/scripts ./upstream/openpath/api/scripts
 COPY --chown=node:node upstream/openpath/api/src ./upstream/openpath/api/src
 USER node
+RUN npm run build --workspace=@openpath/shared
+RUN node --import tsx --input-type=module -e "await import('./api/src/db/index.ts')"
 ENTRYPOINT ["sh", "scripts/run-migrations-image.sh"]
