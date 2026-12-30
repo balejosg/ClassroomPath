@@ -1,19 +1,41 @@
-import { render, screen, fireEvent, act } from '@testing-library/react';
-import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { ContactForm } from '../ContactForm';
+import { setClassroomPathTestLocale } from '../../test/locale';
+
+const CONTACT_EMAIL = 'hola@classroompath.eu';
+
+const { mockContactSubmit } = vi.hoisted(() => ({
+  mockContactSubmit: vi.fn(),
+}));
+
+vi.mock('../../lib/cp-trpc', () => ({
+  cpTrpc: {
+    contact: {
+      submit: {
+        mutate: mockContactSubmit,
+      },
+    },
+  },
+}));
+
+function fillRequiredFields() {
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Ana' } });
+  fireEvent.change(screen.getByLabelText('School'), { target: { value: 'IES Test' } });
+  fireEvent.change(screen.getByLabelText('Contact email'), {
+    target: { value: 'ana@ies.es' },
+  });
+}
+
+function submitForm() {
+  const button = screen.getByRole('button', { name: /Send request/i });
+  fireEvent.submit(button.closest('form')!);
+}
 
 describe('ContactForm', () => {
-  // Stub window.open so mailto doesn't try to navigate in jsdom
-  let openSpy: ReturnType<typeof vi.spyOn>;
-
   beforeEach(() => {
-    openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
-    vi.useFakeTimers();
-  });
-
-  afterEach(() => {
-    openSpy.mockRestore();
-    vi.useRealTimers();
+    vi.clearAllMocks();
+    setClassroomPathTestLocale('en');
   });
 
   it('renders all required fields', () => {
@@ -46,61 +68,117 @@ describe('ContactForm', () => {
     expect(emailInput.value).toBe('ana@ies.es');
   });
 
-  it('shows "Enviando…" state and then transitions to "sent" on submit', async () => {
+  it('shows the sending state and only shows sent after the mutation resolves', async () => {
+    let resolveMutation!: () => void;
+    mockContactSubmit.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveMutation = resolve;
+        })
+    );
+
     render(<ContactForm />);
-
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Ana' } });
-    fireEvent.change(screen.getByLabelText('School'), { target: { value: 'IES Test' } });
-    fireEvent.change(screen.getByLabelText('Contact email'), {
-      target: { value: 'ana@ies.es' },
+    fillRequiredFields();
+    fireEvent.change(screen.getByLabelText('Classrooms (optional)'), {
+      target: { value: '12' },
     });
-
+    fireEvent.change(screen.getByLabelText('Technical owner (optional)'), {
+      target: { value: 'Equipo TIC' },
+    });
+    fireEvent.change(screen.getByLabelText('Do you need an implementation partner?'), {
+      target: { value: 'yes' },
+    });
     fireEvent.change(screen.getByLabelText('What do you need?'), {
       target: { value: 'remoteActivation' },
     });
 
-    const form = screen.getByRole('button', { name: /Send request/i }).closest('form');
-    fireEvent.submit(form!);
+    submitForm();
 
-    // While the 400ms timeout is pending, button should be disabled
     expect(screen.getByRole('button', { name: /Sending/i })).toBeDisabled();
-
-    // Advance timers so the setTimeout fires, wrapped in act to flush React state updates
-    await act(async () => {
-      vi.runAllTimers();
+    expect(screen.queryByText('Request sent')).not.toBeInTheDocument();
+    expect(mockContactSubmit).toHaveBeenCalledWith({
+      name: 'Ana',
+      center: 'IES Test',
+      email: 'ana@ies.es',
+      classrooms: 12,
+      technicalOwner: 'Equipo TIC',
+      deploymentPartnerNeed: 'yes',
+      intent: 'remoteActivation',
     });
 
-    // After the timeout, window.open should have been called with a mailto URL
-    expect(openSpy).toHaveBeenCalledWith(
-      expect.stringContaining('subject=ClassroomPath%20request'),
-      '_self'
-    );
+    resolveMutation();
 
-    // The "sent" confirmation panel should appear
-    expect(screen.getByText('Request sent')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText('Request sent')).toBeInTheDocument();
+    });
   });
 
-  it('returns to idle when "Enviar otra solicitud" is clicked', async () => {
+  it('shows an English alert with the mailto address and keeps the fields when the request fails', async () => {
+    mockContactSubmit.mockRejectedValue(new Error('email unavailable'));
+    setClassroomPathTestLocale('en');
+
+    render(<ContactForm />);
+    fillRequiredFields();
+    fireEvent.change(screen.getByLabelText('Classrooms (optional)'), {
+      target: { value: '12' },
+    });
+    fireEvent.change(screen.getByLabelText('Technical owner (optional)'), {
+      target: { value: 'Equipo TIC' },
+    });
+
+    submitForm();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'We could not send your request. Write to us at hola@classroompath.eu and we will reply.'
+    );
+    const link = screen.getByRole('link', { name: CONTACT_EMAIL });
+    expect(link).toHaveAttribute('href', `mailto:${CONTACT_EMAIL}`);
+    expect(screen.queryByText('Request sent')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Name')).toHaveValue('Ana');
+    expect(screen.getByLabelText('School')).toHaveValue('IES Test');
+    expect(screen.getByLabelText('Contact email')).toHaveValue('ana@ies.es');
+    expect(screen.getByLabelText('Classrooms (optional)')).toHaveValue(12);
+    expect(screen.getByLabelText('Technical owner (optional)')).toHaveValue('Equipo TIC');
+  });
+
+  it('shows the Spanish alert with the mailto address when the request fails', async () => {
+    mockContactSubmit.mockRejectedValue(new Error('email unavailable'));
+    setClassroomPathTestLocale('es');
+
     render(<ContactForm />);
 
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Ana' } });
-    fireEvent.change(screen.getByLabelText('School'), { target: { value: 'IES Test' } });
-    fireEvent.change(screen.getByLabelText('Contact email'), {
+    fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Ana' } });
+    fireEvent.change(screen.getByLabelText('Centro educativo'), {
+      target: { value: 'IES Test' },
+    });
+    fireEvent.change(screen.getByLabelText('Correo electrónico de contacto'), {
       target: { value: 'ana@ies.es' },
     });
+    fireEvent.submit(screen.getByRole('button', { name: /Enviar solicitud/i }).closest('form')!);
 
-    const form = screen.getByRole('button', { name: /Send request/i }).closest('form');
-    fireEvent.submit(form!);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'No hemos podido enviar tu solicitud. Escríbenos a hola@classroompath.eu y te respondemos.'
+    );
+    const link = screen.getByRole('link', { name: CONTACT_EMAIL });
+    expect(link).toHaveAttribute('href', `mailto:${CONTACT_EMAIL}`);
+  });
 
-    await act(async () => {
-      vi.runAllTimers();
+  it('returns to idle when "Send another request" is clicked', async () => {
+    mockContactSubmit.mockResolvedValue(undefined);
+    setClassroomPathTestLocale('en');
+
+    render(<ContactForm />);
+    fillRequiredFields();
+    submitForm();
+
+    await waitFor(() => {
+      expect(screen.getByText('Request sent')).toBeInTheDocument();
     });
-
-    expect(screen.getByText('Request sent')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Send another request' }));
 
-    // Should go back to the idle form
     expect(screen.getByRole('button', { name: /Send request/i })).toBeInTheDocument();
   });
 });

@@ -88,12 +88,12 @@ export function Onboarding({ initialOrgName, onWaitClick, onLogout }: Props) {
     };
   };
 
-  const handleCheckout = (kind: 'annual' | 'pilot') => {
+  const handleCheckout = () => {
     const input = getBillingInput();
     if (!input) return;
 
     checkoutMutation.mutate(
-      { ...input, kind },
+      { ...input, kind: 'annual' },
       {
         onSuccess: (data) => {
           window.location.href = data.checkoutUrl;

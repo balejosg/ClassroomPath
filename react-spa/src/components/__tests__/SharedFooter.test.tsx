@@ -1,14 +1,18 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { SharedFooter } from '../SharedFooter';
 
+const CONTACT_EMAIL = 'hola@classroompath.eu';
+
 describe('SharedFooter', () => {
-  it('renders brand name and legal links', () => {
+  it('renders brand name without legal or privacy links', () => {
     render(<SharedFooter />);
 
     expect(screen.getByText('ClassroomPath')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Legal notice' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Privacy policy' })).toBeInTheDocument();
+    expect(document.querySelector('a[href="/legal"]')).toBeNull();
+    expect(document.querySelector('a[href="/privacidad"]')).toBeNull();
+    expect(screen.queryByText('Legal notice')).not.toBeInTheDocument();
+    expect(screen.queryByText('Privacy policy')).not.toBeInTheDocument();
   });
 
   it('renders the OpenPath link pointing to GitHub', () => {
@@ -22,6 +26,7 @@ describe('SharedFooter', () => {
   it('renders the contact email', () => {
     render(<SharedFooter />);
 
-    expect(screen.getByRole('link', { name: 'hola@classroompath.com' })).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: CONTACT_EMAIL });
+    expect(link).toHaveAttribute('href', `mailto:${CONTACT_EMAIL}`);
   });
 });

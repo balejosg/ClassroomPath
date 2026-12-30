@@ -10,6 +10,7 @@ import {
 } from '../public-spa-ssr.js';
 
 export interface GatewaySpaRoutesOptions {
+  publicOrigin: string;
   reactSpaPath: string;
 }
 
@@ -30,11 +31,10 @@ export function registerGatewaySpaRoutes(app: Express, options: GatewaySpaRoutes
 
     if (publicSpaRenderer.canRender) {
       try {
-        const origin = `${req.protocol}://${req.get('host') ?? 'localhost'}`;
         const locale = resolveProductLocaleFromAcceptLanguage(req.get('accept-language'));
         const renderedHtml = await publicSpaRenderer.render({
           locale,
-          origin,
+          origin: options.publicOrigin,
           pathname: req.path,
         });
 

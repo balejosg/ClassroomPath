@@ -58,7 +58,6 @@ export class OnboardingPage {
   readonly orgNameInput: Locator;
   readonly classroomsInput: Locator;
   readonly annualCheckoutButton: Locator;
-  readonly pilotCheckoutButton: Locator;
   readonly targetOrgSelect: Locator;
   readonly waitForInviteButton: Locator;
   readonly errorMessage: Locator;
@@ -69,7 +68,6 @@ export class OnboardingPage {
     this.orgNameInput = page.getByPlaceholder(/Ej: Colegio|organization name/i);
     this.classroomsInput = page.getByTestId('onboarding-classrooms');
     this.annualCheckoutButton = page.getByTestId('onboarding-start-annual');
-    this.pilotCheckoutButton = page.getByTestId('onboarding-start-pilot');
     this.targetOrgSelect = page.getByTestId('onboarding-target-org');
     this.waitForInviteButton = page.getByRole('button', {
       name: /Solicitar Acceso|Request Access/i,

@@ -43,7 +43,8 @@ describe('OnboardingCards', () => {
     fireEvent.click(screen.getByText('Soy un centro público'));
 
     expect(onBillingInputChange).toHaveBeenCalledWith('orgName', 'Otro');
-    expect(onCheckout).toHaveBeenCalledWith('annual');
+    expect(onCheckout).toHaveBeenCalledWith();
+    expect(screen.queryByText('Empezar piloto')).not.toBeInTheDocument();
     expect(onManualRequest).toHaveBeenCalledTimes(1);
   });
 

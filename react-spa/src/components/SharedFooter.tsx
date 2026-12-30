@@ -1,4 +1,5 @@
 import { ShieldCheck } from 'lucide-react';
+import { PUBLIC_CONTACT_EMAIL } from '@classroompath/contracts';
 
 import { useClassroomPathT } from '../i18n/classroompath-i18n';
 
@@ -26,22 +27,10 @@ export function SharedFooter() {
           </div>
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-slate-500">
             <a
-              href="/legal"
+              href={`mailto:${PUBLIC_CONTACT_EMAIL}`}
               className="transition hover:text-slate-900 touch:inline-flex touch:min-h-8 touch:items-center"
             >
-              {t('public.nav.legalNotice')}
-            </a>
-            <a
-              href="/privacidad"
-              className="transition hover:text-slate-900 touch:inline-flex touch:min-h-8 touch:items-center"
-            >
-              {t('public.nav.privacyPolicy')}
-            </a>
-            <a
-              href="mailto:hola@classroompath.com"
-              className="transition hover:text-slate-900 touch:inline-flex touch:min-h-8 touch:items-center"
-            >
-              hola@classroompath.com
+              {PUBLIC_CONTACT_EMAIL}
             </a>
             <span>© {new Date().getFullYear()} ClassroomPath</span>
           </div>

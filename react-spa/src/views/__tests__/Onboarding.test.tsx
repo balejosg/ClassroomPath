@@ -120,7 +120,7 @@ describe('Onboarding View', () => {
     fireEvent.click(screen.getByTestId('onboarding-choose-school'));
 
     expect(screen.getByText('Contratar cuota anual')).toBeInTheDocument();
-    expect(screen.getByText('Empezar piloto')).toBeInTheDocument();
+    expect(screen.queryByText('Empezar piloto')).not.toBeInTheDocument();
     expect(screen.getByText('Soy un centro público')).toBeInTheDocument();
     fireEvent.click(screen.getByText('Contratar cuota anual'));
     expect(screen.getByText('Introduce un nombre para la organización')).toBeInTheDocument();
@@ -176,26 +176,15 @@ describe('Onboarding View', () => {
     );
   });
 
-  it('starts pilot checkout with valid organization data', () => {
+  it('does not offer a pilot checkout and keeps the annual fee button', () => {
     render(<Onboarding onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />);
     fireEvent.click(screen.getByTestId('onboarding-choose-school'));
 
-    fireEvent.change(screen.getByPlaceholderText('Ej: Colegio San José'), {
-      target: { value: 'Pilot Org' },
-    });
-    fireEvent.change(screen.getByTestId('onboarding-classrooms'), {
-      target: { value: '24' },
-    });
-    fireEvent.click(screen.getByText('Empezar piloto'));
-
-    expect(mockCreateCheckout).toHaveBeenCalledWith(
-      expect.objectContaining({
-        kind: 'pilot',
-        organizationName: 'Pilot Org',
-        classrooms: 24,
-      }),
-      expect.anything()
-    );
+    expect(screen.queryByText('Empezar piloto')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('onboarding-start-pilot')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Contratar cuota anual' })).toBeInTheDocument();
+    expect(screen.getByTestId('onboarding-start-annual')).toBeInTheDocument();
+    expect(mockCreateCheckout).not.toHaveBeenCalled();
   });
 
   it('should show error if organization name is empty', () => {

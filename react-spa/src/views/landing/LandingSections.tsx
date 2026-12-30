@@ -1,4 +1,5 @@
 import { ShieldCheck } from 'lucide-react';
+import { PUBLIC_CONTACT_EMAIL } from '@classroompath/contracts';
 
 import { ContactForm } from '../../components/ContactForm';
 import { RevealSection } from '../../components/RevealSection';
@@ -257,7 +258,7 @@ export function LandingPublicCampaignSection() {
             <p>{t('landing.campaign.detail3')}</p>
           </div>
           <a
-            href="mailto:hola@classroompath.com?subject=Consulta%20disponibilidad%20centro%20p%C3%BAblico"
+            href={`mailto:${PUBLIC_CONTACT_EMAIL}?subject=Consulta%20disponibilidad%20centro%20p%C3%BAblico`}
             className="mt-8 inline-flex rounded-lg bg-emerald-700 px-6 py-3 text-sm font-semibold text-white transition hover:bg-emerald-800"
           >
             {t('landing.campaign.cta')}

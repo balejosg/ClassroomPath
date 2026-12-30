@@ -21,7 +21,7 @@ export function OnboardingBillingCard(props: {
   checkoutPending: boolean;
   manualRequestPending: boolean;
   onBillingInputChange: (field: keyof BillingInputState, value: string) => void;
-  onCheckout: (kind: 'annual' | 'pilot') => void;
+  onCheckout: () => void;
   onManualRequest: () => void;
 }) {
   const t = useClassroomPathT();
@@ -76,29 +76,17 @@ export function OnboardingBillingCard(props: {
         </div>
         <div className="grid gap-3">
           {allowsOnlineCheckout ? (
-            <>
-              <Button
-                type="button"
-                onClick={() => props.onCheckout('annual')}
-                data-testid="onboarding-start-annual"
-                className="w-full cursor-pointer py-6"
-                disabled={props.checkoutPending}
-              >
-                {props.checkoutPending
-                  ? t('onboarding.billing.preparing')
-                  : t('onboarding.billing.annual')}
-              </Button>
-              <Button
-                type="button"
-                onClick={() => props.onCheckout('pilot')}
-                data-testid="onboarding-start-pilot"
-                variant="outline"
-                className="w-full cursor-pointer border-2 py-6"
-                disabled={props.checkoutPending}
-              >
-                {t('onboarding.billing.pilot')}
-              </Button>
-            </>
+            <Button
+              type="button"
+              onClick={() => props.onCheckout()}
+              data-testid="onboarding-start-annual"
+              className="w-full cursor-pointer py-6"
+              disabled={props.checkoutPending}
+            >
+              {props.checkoutPending
+                ? t('onboarding.billing.preparing')
+                : t('onboarding.billing.annual')}
+            </Button>
           ) : null}
           <Button
             type="button"

@@ -77,4 +77,6 @@ export const NON_TENANT_ALLOWLIST: ReadonlySet<string> = new Set<string>([
   'billing.getAuditTrail',
   // push (public VAPID key fetch)
   'push.getVapidPublicKey',
+  // contact (public website contact form)
+  'contact.submit',
 ]);

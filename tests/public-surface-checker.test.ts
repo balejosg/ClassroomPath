@@ -70,6 +70,29 @@ describe('public surface checker', () => {
     assert.match(result.stderr, /local deploy path/);
   });
 
+  test('allows the published contact address', () => {
+    const result = runCheckerWithFiles({
+      'docs/contact.md': 'Write to hola@classroompath.eu for quotes.',
+    });
+
+    assert.equal(result.status, 0, result.stderr);
+  });
+
+  test('keeps every other use of the classroompath.eu domain blocked', () => {
+    const result = runCheckerWithFiles({
+      'docs/blocked-domain.md': [
+        'https://classroompath.eu',
+        'ops@classroompath.eu',
+        'Write to hola@classroompath.eu or visit https://classroompath.eu',
+      ].join('\n'),
+    });
+
+    assert.notEqual(result.status, 0, result.stdout);
+    assert.match(result.stderr, /docs\/blocked-domain\.md:1/);
+    assert.match(result.stderr, /docs\/blocked-domain\.md:2/);
+    assert.match(result.stderr, /docs\/blocked-domain\.md:3/);
+  });
+
   test('allows reserved placeholder hostnames', () => {
     const result = runCheckerWithFiles({
       'docs/placeholders.md': [

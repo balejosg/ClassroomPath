@@ -230,6 +230,38 @@ describe('email.service', () => {
     });
   });
 
+  it('includes reply_to only when replyTo is provided', async () => {
+    process.env.RESEND_API_KEY = 're_test_123';
+    process.env.RESEND_FROM_EMAIL = 'noreply@classroompath.test';
+
+    const bodies: Array<Record<string, unknown>> = [];
+    globalThis.fetch = (async (_input, init) => {
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return new Response(JSON.stringify({ id: 'email_reply' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    await sendTransactionalEmail({
+      to: 'hola@classroompath.eu',
+      subject: 'Contact',
+      html: '<p>Hello</p>',
+      text: 'Hello',
+    });
+    await sendTransactionalEmail({
+      to: 'hola@classroompath.eu',
+      replyTo: 'visitor@example.com',
+      subject: 'Contact',
+      html: '<p>Hello</p>',
+      text: 'Hello',
+    });
+
+    assert.equal(bodies.length, 2);
+    assert.equal(Object.hasOwn(bodies[0]!, 'reply_to'), false);
+    assert.equal(bodies[1]!.reply_to, 'visitor@example.com');
+  });
+
   async function captureLogs(run: () => Promise<unknown>): Promise<unknown[][]> {
     const calls: unknown[][] = [];
     for (const level of ['info', 'warn', 'error', 'debug'] as const) {

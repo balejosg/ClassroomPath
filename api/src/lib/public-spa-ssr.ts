@@ -2,6 +2,8 @@ import fs from 'fs';
 import path from 'path';
 import { pathToFileURL } from 'url';
 
+import { escapeHtml } from './html.js';
+
 type RenderedPublicPage = {
   appHtml: string;
   canonicalPath: '/' | '/pricing';
@@ -27,15 +29,6 @@ type RenderPublicSpaOptions = {
 export interface PublicSpaRenderer {
   canRender: boolean;
   render(options: RenderPublicSpaOptions): Promise<string | null>;
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 }
 
 function injectHeadMetadata(indexHtml: string, page: RenderedPublicPage, origin: string): string {

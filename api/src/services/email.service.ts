@@ -7,6 +7,7 @@ export interface SendEmailParams {
   subject: string;
   html: string;
   text?: string;
+  replyTo?: string;
 }
 
 export interface SendEmailResult {
@@ -82,6 +83,7 @@ export async function sendTransactionalEmail(params: SendEmailParams): Promise<S
       subject: params.subject,
       html: params.html,
       text: params.text,
+      ...(params.replyTo === undefined ? {} : { reply_to: params.replyTo }),
     }),
   });
 

@@ -34,20 +34,17 @@ export async function startOrganizationCheckout(
   page: Page,
   orgName: string,
   options: {
-    kind?: 'annual' | 'pilot';
     classrooms?: string;
     checkoutUrl?: string;
   } = {}
 ): Promise<void> {
-  const { kind = 'annual', classrooms = '12', checkoutUrl = '/billing/mock-checkout' } = options;
+  const { classrooms = '12', checkoutUrl = '/billing/mock-checkout' } = options;
   await mockCheckoutStart(page, checkoutUrl);
   await page.getByTestId('onboarding-choose-school').click({ timeout: 15000 });
   await page.getByTestId('onboarding-org-name').waitFor({ state: 'visible', timeout: 15000 });
   await page.getByTestId('onboarding-org-name').fill(orgName);
   await page.getByTestId('onboarding-classrooms').fill(classrooms);
-  await page
-    .getByTestId(kind === 'annual' ? 'onboarding-start-annual' : 'onboarding-start-pilot')
-    .click();
+  await page.getByTestId('onboarding-start-annual').click();
 
   await expect(page).toHaveURL(
     new RegExp(`${checkoutUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)

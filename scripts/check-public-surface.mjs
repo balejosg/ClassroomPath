@@ -41,6 +41,7 @@ const checks = [
   },
   {
     name: 'live ClassroomPath hostname',
+    // hola@classroompath.eu is allowed because it is the address the public website publishes.
     pattern: /\b(?:classroompath-staging\.duckdns\.org|classroompath\.eu)\b/i,
   },
   {
@@ -142,6 +143,13 @@ function trackedFiles() {
     .filter((file) => !ignoredPathPatterns.some((pattern) => pattern.test(file)));
 }
 
+function stripAllowedPublicContactEmail(text) {
+  return text.replace(
+    /(?<![A-Za-z0-9._%+-])hola@classroompath\.eu(?![A-Za-z0-9-]|\.[A-Za-z0-9])/gi,
+    ''
+  );
+}
+
 function isTrackedEnvLeak(file) {
   if (!/(^|\/)\.env(?:\.|$)/.test(file) && !/\/\.env(?:\.|$)/.test(file)) {
     return false;
@@ -173,8 +181,9 @@ for (const file of trackedFiles()) {
   const lines = content.split(/\r?\n/);
 
   for (const [index, line] of lines.entries()) {
+    const checkedLine = stripAllowedPublicContactEmail(line);
     for (const check of checks) {
-      if (check.pattern.test(line)) {
+      if (check.pattern.test(checkedLine)) {
         findings.push({
           file,
           line: index + 1,
@@ -184,8 +193,9 @@ for (const file of trackedFiles()) {
       }
     }
     for (const candidate of reconstructedCandidates(line)) {
+      const checkedCandidate = stripAllowedPublicContactEmail(candidate);
       for (const check of checks) {
-        if (check.pattern.test(candidate)) {
+        if (check.pattern.test(checkedCandidate)) {
           findings.push({
             file,
             line: index + 1,

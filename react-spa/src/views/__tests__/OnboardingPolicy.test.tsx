@@ -105,7 +105,7 @@ describe('Onboarding policy UI', () => {
     fireEvent.click(screen.getByTestId('onboarding-choose-school'));
 
     expect(screen.getByText('Contratar cuota anual')).toBeInTheDocument();
-    expect(screen.getByText('Empezar piloto')).toBeInTheDocument();
+    expect(screen.queryByText('Empezar piloto')).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('onboarding-switch-path'));
     expect(screen.getByTestId('onboarding-target-org')).toBeInTheDocument();
     expect(screen.getByText('Org 1')).toBeInTheDocument();

@@ -4,6 +4,7 @@
  */
 export const REASONS = {
   rate_limited: 'A rate limit ran out; openpath.rate_limit.bucket says which.',
+  email_unavailable: 'The email could not be sent because the delivery service is unavailable.',
   upstream_refused: 'OpenPath refused what the gateway asked of it.',
   upstream_unavailable: 'OpenPath did not answer, failed or answered something unreadable.',
   not_signed_in: 'No session was sent with the request.',

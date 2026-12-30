@@ -1,7 +1,9 @@
 import React from 'react';
 import { Send, CheckCircle } from 'lucide-react';
+import { PUBLIC_CONTACT_EMAIL } from '@classroompath/contracts';
 
 import { useClassroomPathT } from '../i18n/classroompath-i18n';
+import { cpTrpc } from '../lib/cp-trpc';
 
 type FormState = 'idle' | 'sending' | 'sent' | 'error';
 type ContactIntent = 'quote' | 'remoteActivation' | 'demo';
@@ -19,41 +21,24 @@ export function ContactForm() {
   const [deploymentPartnerNeed, setDeploymentPartnerNeed] =
     React.useState<DeploymentPartnerNeed>('no');
 
-  const intentLabel = {
-    quote: t('contact.intent.quote'),
-    remoteActivation: t('contact.intent.remoteActivation'),
-    demo: t('contact.intent.demo'),
-  }[intent];
-  const partnerNeedLabel = {
-    no: t('contact.no'),
-    yes: t('contact.yes'),
-    notSure: t('contact.notSure'),
-  }[deploymentPartnerNeed];
-
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setState('sending');
 
-    // Build mailto as fallback (in production this should hit an API endpoint)
-    const subject = encodeURIComponent(t('contact.email.subject'));
-    const body = encodeURIComponent(
-      t('contact.email.body', {
-        center,
-        classrooms: classrooms || t('contact.notProvided'),
-        deploymentPartnerNeed: partnerNeedLabel,
-        email,
-        intent: intentLabel,
+    try {
+      await cpTrpc.contact.submit.mutate({
         name,
-        technicalOwner: technicalOwner || t('contact.notProvided'),
-      })
-    );
-    const mailtoUrl = `mailto:hola@classroompath.com?subject=${subject}&body=${body}`;
-
-    // Brief delay so the user sees the sending state
-    setTimeout(() => {
-      window.open(mailtoUrl, '_self');
+        center,
+        email,
+        classrooms: classrooms.trim() === '' ? undefined : Number(classrooms),
+        technicalOwner: technicalOwner.trim() === '' ? undefined : technicalOwner.trim(),
+        deploymentPartnerNeed,
+        intent,
+      });
       setState('sent');
-    }, 400);
+    } catch {
+      setState('error');
+    }
   };
 
   if (state === 'sent') {
@@ -75,6 +60,18 @@ export function ContactForm() {
 
   return (
     <form onSubmit={handleSubmit} className="grid gap-5">
+      {state === 'error' ? (
+        <p
+          role="alert"
+          className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+        >
+          {t('contact.error.before')}
+          <a href={`mailto:${PUBLIC_CONTACT_EMAIL}`} className="font-medium underline">
+            {PUBLIC_CONTACT_EMAIL}
+          </a>
+          {t('contact.error.after')}
+        </p>
+      ) : null}
       <div className="grid gap-5 sm:grid-cols-2">
         <div>
           <label htmlFor="contact-name" className="block text-sm font-medium text-slate-700">

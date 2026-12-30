@@ -328,7 +328,7 @@ export const classroomPathI18nEn = {
   'onboarding.billing.contract': 'Subscribe school',
   'onboarding.billing.activate': 'Activate school',
   'onboarding.billing.contractBody':
-    'Activate the school with a secure payment before creating the organization. The annual fee includes taxes and onboarding appears separately on the first invoice.',
+    'Activate the school with a secure payment before creating the organization. Prices do not include VAT, which is added at checkout. Onboarding appears separately on the first invoice.',
   'onboarding.billing.publicBody':
     'Public schools can request activation without online payment. We will review the request before enabling the organization.',
   'onboarding.billing.orgName': 'Organization name',
@@ -336,7 +336,6 @@ export const classroomPathI18nEn = {
   'onboarding.billing.classrooms': 'Number of classrooms',
   'onboarding.billing.preparing': 'Preparing...',
   'onboarding.billing.annual': 'Subscribe annual fee',
-  'onboarding.billing.pilot': 'Start pilot',
   'onboarding.billing.publicCenter': 'I am a public school',
   'onboarding.invitation.body':
     'You can also request access. An administrator will review your request and add you.',
@@ -600,8 +599,6 @@ export const classroomPathI18nEn = {
   'public.nav.calculatePrice': 'Calculate price',
   'public.nav.requestActivation': 'Request activation',
   'public.nav.footerManaged': 'Managed service on',
-  'public.nav.legalNotice': 'Legal notice',
-  'public.nav.privacyPolicy': 'Privacy policy',
   'public.faq.label': 'FAQ',
   'public.faq.landingTitle': 'What schools usually ask',
   'public.faq.pricingTitle': 'Direct answers for institutional evaluation',
@@ -855,10 +852,8 @@ export const classroomPathI18nEn = {
   'contact.notSure': 'Not sure',
   'contact.sending': 'Sending...',
   'contact.submit': 'Send request',
-  'contact.email.subject': 'ClassroomPath request',
-  'contact.email.body':
-    'Need: {intent}\nName: {name}\nSchool: {center}\nEmail: {email}\nClassrooms (approx.): {classrooms}\nTechnical owner: {technicalOwner}\nNeeds implementation partner?: {deploymentPartnerNeed}',
-  'contact.notProvided': 'Not provided',
+  'contact.error.before': 'We could not send your request. Write to us at ',
+  'contact.error.after': ' and we will reply.',
   // --- Section: faq (frequently asked questions: landing and pricing) ---
   'faq.landing.screenTime.q': 'Does ClassroomPath promote more screen use?',
   'faq.landing.screenTime.a':
@@ -1221,7 +1216,7 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'onboarding.billing.contract': 'Contratar centro',
   'onboarding.billing.activate': 'Activar centro',
   'onboarding.billing.contractBody':
-    'Activa el centro con un pago seguro antes de crear la organización. La cuota anual incluye los impuestos y la puesta en marcha aparece aparte en la primera factura.',
+    'Activa el centro con un pago seguro antes de crear la organización. Los precios no incluyen IVA, que se suma en el pago. La puesta en marcha aparece aparte en la primera factura.',
   'onboarding.billing.publicBody':
     'Los centros públicos pueden solicitar activación sin pago online. Revisaremos la solicitud antes de habilitar la organización.',
   'onboarding.billing.orgName': 'Nombre de la organización',
@@ -1229,7 +1224,6 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'onboarding.billing.classrooms': 'Número de aulas',
   'onboarding.billing.preparing': 'Preparando...',
   'onboarding.billing.annual': 'Contratar cuota anual',
-  'onboarding.billing.pilot': 'Empezar piloto',
   'onboarding.billing.publicCenter': 'Soy un centro público',
   'onboarding.invitation.body':
     'También puedes solicitar acceso. Un administrador revisará tu solicitud y te añadirá.',
@@ -1493,8 +1487,6 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'public.nav.calculatePrice': 'Calcular precio',
   'public.nav.requestActivation': 'Solicitar activación',
   'public.nav.footerManaged': 'Servicio gestionado sobre',
-  'public.nav.legalNotice': 'Aviso legal',
-  'public.nav.privacyPolicy': 'Política de privacidad',
   'public.faq.label': 'Preguntas frecuentes',
   'public.faq.landingTitle': 'Lo que suelen preguntar los centros',
   // --- Section (es): landing (public landing / home page content) ---
@@ -1750,10 +1742,8 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   // --- Section (es): faq (frequently asked questions: landing and pricing) ---
   'contact.sending': 'Enviando...',
   'contact.submit': 'Enviar solicitud',
-  'contact.email.subject': 'Solicitud ClassroomPath',
-  'contact.email.body':
-    'Qué necesitas: {intent}\nNombre: {name}\nCentro: {center}\nEmail: {email}\nN.º de aulas (aprox.): {classrooms}\nResponsable técnico: {technicalOwner}\n¿Necesita socio de implantación?: {deploymentPartnerNeed}',
-  'contact.notProvided': 'No indicado',
+  'contact.error.before': 'No hemos podido enviar tu solicitud. Escríbenos a ',
+  'contact.error.after': ' y te respondemos.',
   'faq.landing.screenTime.q': '¿ClassroomPath promueve más uso de pantallas?',
   'faq.landing.screenTime.a':
     'No. ClassroomPath está pensado para centros que quieren usar tecnología con más criterio. No vende más exposición digital; ayuda a limitar Internet a contextos y recursos que sí tienen sentido pedagógico.',

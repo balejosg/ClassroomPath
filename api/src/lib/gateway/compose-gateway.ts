@@ -56,6 +56,7 @@ export function composeGatewayApp(options: ComposeGatewayAppOptions): Express {
 
   if (options.serveSpa) {
     registerGatewaySpaRoutes(options.app, {
+      publicOrigin: options.publicOrigin,
       reactSpaPath: options.reactSpaPath,
     });
   }

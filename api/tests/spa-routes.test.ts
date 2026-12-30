@@ -30,7 +30,10 @@ afterEach(async () => {
 
 async function startApp(reactSpaPath: string) {
   const app = express();
-  registerGatewaySpaRoutes(app, { reactSpaPath });
+  registerGatewaySpaRoutes(app, {
+    reactSpaPath,
+    publicOrigin: 'https://classroompath.test',
+  });
 
   const server = app.listen(0);
   servers.push(server);

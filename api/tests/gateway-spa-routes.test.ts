@@ -28,9 +28,9 @@ afterEach(async () => {
   );
 });
 
-async function startApp(reactSpaPath: string) {
+async function startApp(reactSpaPath: string, publicOrigin = 'https://classroompath.test') {
   const app = express();
-  registerGatewaySpaRoutes(app, { reactSpaPath });
+  registerGatewaySpaRoutes(app, { reactSpaPath, publicOrigin });
 
   const server = app.listen(0);
   servers.push(server);
@@ -141,4 +141,23 @@ test('static assets still come from the gateway SPA handler', async () => {
 
   assert.equal(response.status, 200);
   assert.match(await response.text(), /hydrated/);
+});
+
+test('SSR canonical and og:url use the configured publicOrigin regardless of Host and proto', async () => {
+  const reactSpaPath = await createReactSpaFixture();
+  const baseUrl = await startApp(reactSpaPath, 'https://public.example.test');
+
+  const response = await fetch(baseUrl, {
+    headers: {
+      'Accept-Language': 'en',
+      Host: 'attacker.example.invalid',
+      'X-Forwarded-Proto': 'http',
+    },
+  });
+  const html = await response.text();
+
+  assert.equal(response.status, 200);
+  assert.match(html, /<link rel="canonical" href="https:\/\/public\.example\.test\/" \/>/);
+  assert.match(html, /<meta property="og:url" content="https:\/\/public\.example\.test\/" \/>/);
+  assert.doesNotMatch(html, /attacker\.example\.invalid/);
 });
