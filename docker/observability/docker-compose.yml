@@ -1,0 +1,61 @@
+# Separate Compose project for the observability Collector so a failure to pull
+# or start it can never take down the application stack or its rollbacks.
+name: classroompath-observability
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '3'
+
+services:
+  collector:
+    image: otel/opentelemetry-collector-contrib@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0
+    restart: unless-stopped
+    stop_grace_period: 30s
+    user: '10001:10001'
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    memswap_limit: 256m
+    pids_limit: 128
+    logging: *default-logging
+    # stanza.synchronousLogEmitter is required: without it, a restart with a
+    # full sending queue can lose lines whose read offset already advanced.
+    # Check that the gate still exists before bumping the pinned image.
+    command:
+      - --config=/etc/otelcol-contrib/collector.yaml
+      - --config=/etc/otelcol-contrib/log-filter.generated.yaml
+      - --feature-gates=stanza.synchronousLogEmitter
+    environment:
+      OBSERVABILITY_OTLP_ENDPOINT: ${OBSERVABILITY_OTLP_ENDPOINT:?OBSERVABILITY_OTLP_ENDPOINT is required}
+      OBSERVABILITY_OTLP_USER: ${OBSERVABILITY_OTLP_USER:?OBSERVABILITY_OTLP_USER is required}
+      OBSERVABILITY_OTLP_TOKEN: ${OBSERVABILITY_OTLP_TOKEN:?OBSERVABILITY_OTLP_TOKEN is required}
+      OBSERVABILITY_ENVIRONMENT: ${OBSERVABILITY_ENVIRONMENT:?OBSERVABILITY_ENVIRONMENT is required}
+    volumes:
+      - ./collector.yaml:/etc/otelcol-contrib/collector.yaml:ro
+      - ./log-filter.generated.yaml:/etc/otelcol-contrib/log-filter.generated.yaml:ro
+      - gateway-logs:/logs/gateway:ro
+      - api-logs:/logs/api:ro
+      - collector-state:/state
+    networks:
+      - observability
+
+volumes:
+  gateway-logs:
+    external: true
+    name: classroompath-${OBSERVABILITY_ENVIRONMENT}_gateway-logs
+  api-logs:
+    external: true
+    name: classroompath-${OBSERVABILITY_ENVIRONMENT}_api-logs
+  collector-state:
+    name: classroompath-observability-state
+
+networks:
+  observability:
+    driver: bridge

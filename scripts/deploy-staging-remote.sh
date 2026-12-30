@@ -1028,6 +1028,20 @@ deploy_runtime_adapter_recover() {
   return $?
 }
 
+start_observability_after_deploy() {
+  local observability_script="$APP_DIR/scripts/start-observability.sh"
+
+  if [ ! -f "$observability_script" ]; then
+    log_info "Observability start script not found; skipping"
+    return 0
+  fi
+
+  if ! bash "$observability_script" </dev/null; then
+    log_warn "Observability startup failed; the application deployment remains successful"
+  fi
+  return 0
+}
+
 execute_staging_runtime() {
   if [ "${STAGING_USE_RELEASE_CANDIDATE:-0}" = "1" ]; then
     cd "$APP_DIR/docker"
@@ -1143,4 +1157,5 @@ run_remote_deploy_phases \
   prepare_staging_checkout \
   run_staging_preflight_checks \
   cleanup_staging_disk_if_needed \
-  execute_staging_runtime
+  execute_staging_runtime \
+  start_observability_after_deploy

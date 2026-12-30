@@ -164,6 +164,9 @@ jobs:
       - name: Run fresh named-volume installer smoke
         run: npm run test:windows-offline-installer:volumes
 
+      - name: Run observability leak smoke
+        run: npm run test:observability-leak
+
       - name: Run ops regression tests
         run: |
           export VERIFY_REPORT_FILE="$RUNNER_TEMP/classroompath-ops-regression-report.json"
@@ -233,6 +236,9 @@ jobs:
       - name: Install ClassroomPath dependencies
         run: npm ci
 
+      - name: Run observability leak smoke
+        run: npm run test:observability-leak
+
       - name: Run release automation regression tests
         run: |
           export VERIFY_REPORT_FILE="$RUNNER_TEMP/classroompath-release-automation-report.json"
@@ -279,6 +285,9 @@ jobs:
 
       - name: Install ClassroomPath dependencies
         run: npm ci
+
+      - name: Check observability filter
+        run: npm run observability:filter:check
 
       - name: Run typecheck ratchet
         run: npm run verify:scripts-types

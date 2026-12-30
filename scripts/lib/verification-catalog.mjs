@@ -139,6 +139,16 @@ export const VERIFY_DOMAIN_POLICY_DEFINITIONS = [
     ...releasePolicy(),
   },
   {
+    name: 'observability-ops',
+    patterns: [
+      '^docker/observability/.+$',
+      '^scripts/(?:generate-observability-filter|start-observability|observability-leak-smoke)\\.(?:mjs|sh)$',
+      '^tests/observability-.+\\.test\\.ts$',
+    ],
+    capabilities: { ciRelevant: true, verificationScope: 'ops-regression' },
+    ...releasePolicy(),
+  },
+  {
     name: 'maintained-docs',
     patterns: [
       '^README\\.md$',
@@ -461,6 +471,9 @@ export const REGRESSION_PLAN_DEFINITIONS = {
       'tests/wait-for-release-candidate.test.ts',
       'tests/windows-offline-installer-legacy-retirement.test.ts',
       'tests/windows-offline-installer-volume-runtime.test.ts',
+      'tests/observability-filter.test.ts',
+      'tests/observability-compose.test.ts',
+      'tests/observability-start.test.ts',
     ],
   },
   'workflow-config': {

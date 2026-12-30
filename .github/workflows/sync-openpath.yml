@@ -197,6 +197,15 @@ jobs:
             git diff --stat -- package-lock.json
           fi
           git add package-lock.json
+          npm run observability:filter
+          npm run observability:filter:check
+          if git diff --quiet -- docker/observability/log-filter.generated.yaml; then
+            echo "Observability filter already matches the OpenPath workspaces."
+          else
+            echo "Observability filter updated for the OpenPath workspaces:"
+            git diff --stat -- docker/observability/log-filter.generated.yaml
+          fi
+          git add docker/observability/log-filter.generated.yaml
 
       - name: Commit and push direct sync
         if: steps.lock.outputs.locked != 'true' && steps.verify.outcome == 'success' && steps.mode.outputs.mode == 'direct-main' && (steps.check.outputs.has_updates == 'true' || github.event_name == 'workflow_dispatch')

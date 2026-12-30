@@ -1,0 +1,96 @@
+# OpenTelemetry Collector for ClassroomPath logs.
+# Used together with log-filter.generated.yaml (generated allow-lists).
+# Credentials come from observability.env passed with --env-file.
+
+receivers:
+  file_log/gateway:
+    include:
+      - /logs/gateway/combined*.log
+    start_at: beginning
+    storage: file_storage
+    include_file_name: false
+    include_file_path: false
+    retry_on_failure:
+      enabled: true
+      initial_interval: 1s
+      max_interval: 30s
+      max_elapsed_time: 0
+    operators:
+      - type: add
+        field: resource["service.name"]
+        value: classroompath-gateway
+      - type: add
+        field: resource["deployment.environment.name"]
+        value: ${env:OBSERVABILITY_ENVIRONMENT}
+
+  file_log/openpath:
+    include:
+      - /logs/api/combined*.log
+    start_at: beginning
+    storage: file_storage
+    include_file_name: false
+    include_file_path: false
+    retry_on_failure:
+      enabled: true
+      initial_interval: 1s
+      max_interval: 30s
+      max_elapsed_time: 0
+    operators:
+      - type: add
+        field: resource["service.name"]
+        value: openpath-api
+      - type: add
+        field: resource["deployment.environment.name"]
+        value: ${env:OBSERVABILITY_ENVIRONMENT}
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 200
+    spike_limit_mib: 50
+
+exporters:
+  otlp_http:
+    endpoint: ${env:OBSERVABILITY_OTLP_ENDPOINT}
+    auth:
+      authenticator: basic_auth/otlp
+    # Keep the queue on disk. The limit is in bytes (50 MiB) and the collector
+    # blocks reading rather than dropping lines when the queue is full.
+    sending_queue:
+      enabled: true
+      storage: file_storage
+      sizer: bytes
+      queue_size: 52428800
+      block_on_overflow: true
+    retry_on_failure:
+      enabled: true
+      initial_interval: 1s
+      max_interval: 30s
+      max_elapsed_time: 0
+
+extensions:
+  file_storage:
+    directory: /state
+    create_directory: true
+    fsync: true
+    compaction:
+      directory: /state/compaction
+      on_start: true
+      on_rebound: true
+  basic_auth/otlp:
+    client_auth:
+      username: ${env:OBSERVABILITY_OTLP_USER}
+      password: ${env:OBSERVABILITY_OTLP_TOKEN}
+
+service:
+  extensions: [file_storage, basic_auth/otlp]
+  telemetry:
+    logs:
+      level: warn
+    metrics:
+      level: none
+  pipelines:
+    logs:
+      receivers: [file_log/gateway, file_log/openpath]
+      processors: [memory_limiter, transform, filter]
+      exporters: [otlp_http]

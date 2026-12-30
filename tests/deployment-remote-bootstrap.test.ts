@@ -543,6 +543,7 @@ void describe('Remote Deploy Bootstrap', () => {
           'run_staging_preflight_checks',
           'cleanup_staging_disk_if_needed',
           'execute_staging_runtime',
+          'start_observability_after_deploy',
         ],
       ],
       [
@@ -558,6 +559,7 @@ void describe('Remote Deploy Bootstrap', () => {
           'ensure_production_recovery_host_capacity',
           'production_recovery_artifact_prepare',
           'execute_production_runtime',
+          'start_observability_after_deploy',
         ],
       ],
     ] as const) {

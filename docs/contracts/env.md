@@ -180,6 +180,24 @@ the Docker-backed `Ops Regression` CI job through
 `npm run test:windows-offline-installer:volumes`; machines without Docker may
 run the static contract but must not claim physical volume evidence.
 
+## Observability Collector File (`observability.env`)
+
+The optional log Collector uses its own file, not `config/.env`, so the APIs never receive its
+credential. Place it at `<deploy root>/observability.env` (staging:
+`/srv/classroompath/observability.env`) with mode `0600`, outside `app/` so deploy resets and image
+builds do not include or remove it.
+
+Variables (no values are committed):
+
+- `OBSERVABILITY_OTLP_ENDPOINT`: OTLP/HTTP endpoint
+- `OBSERVABILITY_OTLP_USER`: OTLP basic-auth user
+- `OBSERVABILITY_OTLP_TOKEN`: OTLP basic-auth token
+- `OBSERVABILITY_ENVIRONMENT`: `staging` or `production` (also selects the
+  `classroompath-<environment>_gateway-logs` and `_api-logs` volumes)
+
+If the file is missing or any variable is empty, `scripts/start-observability.sh` exits 0 without
+starting anything. See `docs/DOCKER.md` for start, inspection and stop commands.
+
 ## Local Staging Deploy File (`.env.local`)
 
 Source of truth: `.env.local.example`.

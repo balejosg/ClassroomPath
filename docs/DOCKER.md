@@ -57,6 +57,45 @@ docker compose -f docker/docker-compose.yml ps
   on a manual recreate pass `--env-file config/.env`, which holds the values last persisted
   by a deploy or rollback. Without them in the shell or that file, both show `unknown`.
 
+## Observability Collector
+
+The log volumes can be read by a separate OpenTelemetry Collector that filters each JSON line to a
+small allow-list and sends it over OTLP/HTTP. It lives in its own Compose project
+(`docker/observability/docker-compose.yml`) so it never affects the application stack, deploys or
+rollbacks. The generated allow-lists are in `docker/observability/log-filter.generated.yaml`
+(`npm run observability:filter` rewrites them, `npm run observability:filter:check` checks them).
+
+Configuration is a file owned by the deploying user outside the checkout,
+`<deploy root>/observability.env` (for staging `/srv/classroompath/observability.env`), with mode
+`0600` and these four variables (no values committed):
+
+- `OBSERVABILITY_OTLP_ENDPOINT`
+- `OBSERVABILITY_OTLP_USER`
+- `OBSERVABILITY_OTLP_TOKEN`
+- `OBSERVABILITY_ENVIRONMENT` (`staging` or `production`)
+
+Without that file, or if any variable is empty, `scripts/start-observability.sh` prints that
+observability is not configured and exits 0 without starting anything. With it configured, the
+script checks the log volumes and disk, validates the Collector configuration, starts the project
+and checks that the container stays running. Deploys call it as a best-effort last phase.
+
+Start, inspect and stop it manually:
+
+```bash
+bash scripts/start-observability.sh
+docker compose --env-file /srv/classroompath/observability.env \
+  -f docker/observability/docker-compose.yml ps
+docker compose --env-file /srv/classroompath/observability.env \
+  -f docker/observability/docker-compose.yml logs --tail 100
+docker compose --env-file /srv/classroompath/observability.env \
+  -f docker/observability/docker-compose.yml down
+```
+
+The last command stops the Collector without removing its state volume (`classroompath-observability-state`)
+or the API log volumes. The leak smoke test is `npm run test:observability-leak`; before bumping the Collector image version,
+repeat that test and its small-queue restart phase because the feature gate and filter behavior must
+still hold.
+
 ## Nginx Proxy Manager Setup
 
 Proxy Host details:

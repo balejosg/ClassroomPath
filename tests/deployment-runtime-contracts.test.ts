@@ -900,7 +900,8 @@ describe('Deployment runtime contracts', () => {
       '  classify_production_migration_risk \\',
       '  ensure_production_recovery_host_capacity \\',
       '  production_recovery_artifact_prepare \\',
-      '  execute_production_runtime',
+      '  execute_production_runtime \\',
+      '  start_observability_after_deploy',
     ].join('\n');
 
     assert.ok(existsSync(deployHostPreflightHelperPath));

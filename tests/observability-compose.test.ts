@@ -1,0 +1,236 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { parse as parseYaml } from 'yaml';
+
+const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const COMPOSE_PATH = join(PROJECT_ROOT, 'docker/observability/docker-compose.yml');
+const COLLECTOR_PATH = join(PROJECT_ROOT, 'docker/observability/collector.yaml');
+const GENERATED_PATH = join(PROJECT_ROOT, 'docker/observability/log-filter.generated.yaml');
+const IMAGE =
+  'otel/opentelemetry-collector-contrib@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0';
+
+test('observability Compose project is separate, pinned and hardened', () => {
+  const composeText = readFileSync(COMPOSE_PATH, 'utf8');
+  const compose = parseYaml(composeText);
+  assert.equal(compose.name, 'classroompath-observability');
+
+  const collector = compose.services.collector;
+  assert.equal(collector.image, IMAGE);
+  assert.equal(String(collector.user), '10001:10001');
+  assert.equal(collector.read_only, true);
+  assert.ok(Array.isArray(collector.cap_drop) && collector.cap_drop.includes('ALL'));
+  assert.ok(collector.security_opt.includes('no-new-privileges:true'));
+  assert.equal(collector.exec?.length ?? 0, 0);
+  assert.equal(collector.restart, 'unless-stopped');
+  assert.equal(String(collector.stop_grace_period), '30s');
+  assert.equal(String(collector.mem_limit), '256m');
+  assert.ok(Number(collector.pids_limit) > 0);
+  assert.equal(collector.ports, undefined);
+  assert.equal(String(collector.logging?.options?.['max-size']), '10m');
+  assert.equal(String(collector.logging?.options?.['max-file']), '3');
+  assert.ok(collector.tmpfs?.some((entry: string) => entry.startsWith('/tmp:')));
+  assert.ok(Array.isArray(collector.networks) && collector.networks.length === 1);
+
+  const command: string[] = collector.command;
+  assert.ok(command.includes('--config=/etc/otelcol-contrib/collector.yaml'));
+  assert.ok(command.includes('--config=/etc/otelcol-contrib/log-filter.generated.yaml'));
+  assert.ok(command.includes('--feature-gates=stanza.synchronousLogEmitter'));
+  assert.match(composeText, /stanza\.synchronousLogEmitter is required/u);
+
+  const volumes: string[] = collector.volumes;
+  assert.ok(volumes.includes('./collector.yaml:/etc/otelcol-contrib/collector.yaml:ro'));
+  assert.ok(
+    volumes.includes(
+      './log-filter.generated.yaml:/etc/otelcol-contrib/log-filter.generated.yaml:ro'
+    )
+  );
+  assert.ok(volumes.includes('gateway-logs:/logs/gateway:ro'));
+  assert.ok(volumes.includes('api-logs:/logs/api:ro'));
+  assert.ok(volumes.includes('collector-state:/state'));
+
+  assert.equal(compose.volumes['gateway-logs'].external, true);
+  assert.equal(
+    compose.volumes['gateway-logs'].name,
+    'classroompath-${OBSERVABILITY_ENVIRONMENT}_gateway-logs'
+  );
+  assert.equal(compose.volumes['api-logs'].external, true);
+  assert.equal(
+    compose.volumes['api-logs'].name,
+    'classroompath-${OBSERVABILITY_ENVIRONMENT}_api-logs'
+  );
+  assert.equal(compose.volumes['collector-state'].external, undefined);
+  assert.equal(compose.volumes['collector-state'].name, 'classroompath-observability-state');
+});
+
+test('collector configuration keeps the reading, queue and privacy settings', () => {
+  const text = readFileSync(COLLECTOR_PATH, 'utf8');
+  const config = parseYaml(text);
+
+  for (const [receiverName, logPath, serviceName] of [
+    ['file_log/gateway', '/logs/gateway/combined*.log', 'classroompath-gateway'],
+    ['file_log/openpath', '/logs/api/combined*.log', 'openpath-api'],
+  ] as const) {
+    const receiver = config.receivers[receiverName];
+    assert.ok(receiver, `missing ${receiverName}`);
+    assert.deepEqual(receiver.include, [logPath]);
+    assert.equal(receiver.start_at, 'beginning');
+    assert.equal(receiver.storage, 'file_storage');
+    assert.equal(receiver.include_file_name, false);
+    assert.equal(receiver.include_file_path, false);
+    assert.equal(receiver.retry_on_failure.max_elapsed_time, 0);
+    assert.equal(receiver.retry_on_failure.enabled, true);
+    assert.ok(
+      receiver.operators.some(
+        (operator: { field?: string; value?: string }) =>
+          operator.field === 'resource["service.name"]' && operator.value === serviceName
+      )
+    );
+    assert.ok(
+      receiver.operators.some(
+        (operator: { field?: string; value?: string }) =>
+          operator.field === 'resource["deployment.environment.name"]' &&
+          operator.value === '${env:OBSERVABILITY_ENVIRONMENT}'
+      )
+    );
+  }
+
+  assert.equal(config.processors.memory_limiter.limit_mib, 200);
+  assert.equal(config.processors.memory_limiter.spike_limit_mib, 50);
+  assert.equal(config.processors.filter, undefined);
+
+  const exporter = config.exporters.otlp_http;
+  assert.equal(exporter.endpoint, '${env:OBSERVABILITY_OTLP_ENDPOINT}');
+  assert.equal(exporter.auth.authenticator, 'basic_auth/otlp');
+  assert.equal(exporter.sending_queue.enabled, true);
+  assert.equal(exporter.sending_queue.storage, 'file_storage');
+  assert.equal(exporter.sending_queue.sizer, 'bytes');
+  assert.equal(exporter.sending_queue.queue_size, 52428800);
+  assert.equal(exporter.sending_queue.block_on_overflow, true);
+  assert.equal(exporter.retry_on_failure.max_elapsed_time, 0);
+  assert.equal(exporter.retry_on_failure.enabled, true);
+
+  const storage = config.extensions.file_storage;
+  assert.equal(storage.directory, '/state');
+  assert.equal(storage.fsync, true);
+  assert.equal(storage.compaction.on_start, true);
+  assert.equal(storage.compaction.on_rebound, true);
+  assert.equal(
+    config.extensions['basic_auth/otlp'].client_auth.username,
+    '${env:OBSERVABILITY_OTLP_USER}'
+  );
+  assert.equal(
+    config.extensions['basic_auth/otlp'].client_auth.password,
+    '${env:OBSERVABILITY_OTLP_TOKEN}'
+  );
+  assert.doesNotMatch(text, /\bbasicauth\b/u);
+
+  assert.ok(config.service.extensions.includes('file_storage'));
+  assert.ok(config.service.extensions.includes('basic_auth/otlp'));
+  assert.equal(config.service.telemetry.logs.level, 'warn');
+  assert.equal(config.service.telemetry.metrics.level, 'none');
+  const pipeline = config.service.pipelines.logs;
+  assert.deepEqual(pipeline.receivers, ['file_log/gateway', 'file_log/openpath']);
+  assert.deepEqual(pipeline.processors, ['memory_limiter', 'transform', 'filter']);
+  assert.deepEqual(pipeline.exporters, ['otlp_http']);
+
+  const generated = parseYaml(readFileSync(GENERATED_PATH, 'utf8'));
+  assert.equal(generated.processors.transform.error_mode, 'silent');
+  assert.ok(generated.processors.transform.log_statements[0].statements.length > 20);
+  const statements: string[] = generated.processors.transform.log_statements[0].statements;
+  const emptySeverity = statements.indexOf('set(severity_text, "")');
+  const firstSeverity = statements.findIndex((statement) =>
+    statement.startsWith('set(severity_text, "error")')
+  );
+  assert.ok(emptySeverity >= 0 && emptySeverity < firstSeverity);
+  assert.equal(generated.processors.filter.error_mode, 'silent');
+  const conditions: string[] = generated.processors.filter.logs.log_record;
+  assert.equal(conditions.length, 3);
+  assert.match(conditions[0], /IsString\(body\) == false/u);
+  assert.match(conditions[1], /unlisted message/u);
+  assert.match(conditions[2], /severity_text/u);
+  for (const condition of conditions) assert.ok(!condition.includes(' or '));
+});
+
+test('the internal OpenPath API service does not publish host ports', () => {
+  const compose = parseYaml(readFileSync(join(PROJECT_ROOT, 'docker/docker-compose.yml'), 'utf8'));
+  const api = compose.services.api;
+  assert.ok(api.expose?.includes('3000'));
+  assert.equal(api.ports, undefined);
+});
+
+test('the Collector image digest is defined only in the Compose file', () => {
+  const composeText = readFileSync(COMPOSE_PATH, 'utf8');
+  const startText = readFileSync(join(PROJECT_ROOT, 'scripts/start-observability.sh'), 'utf8');
+  const smokeText = readFileSync(
+    join(PROJECT_ROOT, 'scripts/observability-leak-smoke.mjs'),
+    'utf8'
+  );
+  const digestPattern = /@sha256:[0-9a-f]{64}/gu;
+  assert.deepEqual(composeText.match(digestPattern), [IMAGE.match(digestPattern)?.[0]]);
+  assert.equal((startText.match(digestPattern) ?? []).length, 0);
+  assert.equal((smokeText.match(digestPattern) ?? []).length, 0);
+  assert.match(startText, /config --images/u);
+  assert.match(smokeText, /config --images/u);
+});
+
+test('CI checks the generated filter and runs the leak smoke, and sync regenerates it', () => {
+  const ci = parseYaml(readFileSync(join(PROJECT_ROOT, '.github/workflows/ci.yml'), 'utf8'));
+  const typecheckRuns: string = ci.jobs['typecheck-ratchet'].steps
+    .map((step: { run?: string }) => step.run ?? '')
+    .join('\n');
+  assert.match(typecheckRuns, /npm run observability:filter:check/u);
+
+  const opsRuns: string = ci.jobs['ops-regression'].steps
+    .map((step: { run?: string }) => step.run ?? '')
+    .join('\n');
+  assert.match(opsRuns, /npm run test:observability-leak/u);
+
+  const releaseAutomationRuns: string = ci.jobs['release-automation'].steps
+    .map((step: { run?: string }) => step.run ?? '')
+    .join('\n');
+  assert.match(releaseAutomationRuns, /npm run test:observability-leak/u);
+
+  const syncText = readFileSync(join(PROJECT_ROOT, '.github/workflows/sync-openpath.yml'), 'utf8');
+  assert.doesNotMatch(
+    syncText,
+    /observability-leak-smoke|test:observability-leak/u,
+    'sync-openpath must not run the Docker leak smoke'
+  );
+  const sync = parseYaml(syncText);
+  const lockStep = sync.jobs.sync.steps.find((step: { name?: string }) =>
+    String(step.name).includes('Sync ClassroomPath lockfile')
+  );
+  assert.ok(lockStep);
+  const run = String(lockStep.run);
+  assert.ok(run.indexOf('npm ci') < run.indexOf('npm run observability:filter'));
+  assert.match(run, /npm run observability:filter:check/u);
+  assert.match(run, /git add docker\/observability\/log-filter\.generated\.yaml/u);
+  assert.ok(!String(lockStep.if).includes('mode.outputs.mode'));
+
+  const pkg = JSON.parse(readFileSync(join(PROJECT_ROOT, 'package.json'), 'utf8'));
+  assert.equal(
+    pkg.scripts['observability:filter'],
+    'node scripts/generate-observability-filter.mjs'
+  );
+  assert.equal(
+    pkg.scripts['observability:filter:check'],
+    'node scripts/generate-observability-filter.mjs --check'
+  );
+  assert.equal(pkg.scripts['test:observability-leak'], 'node scripts/observability-leak-smoke.mjs');
+
+  const dockerDocs = readFileSync(join(PROJECT_ROOT, 'docs/DOCKER.md'), 'utf8');
+  const envDocs = readFileSync(join(PROJECT_ROOT, 'docs/contracts/env.md'), 'utf8');
+  for (const docs of [dockerDocs, envDocs]) {
+    for (const variable of [
+      'OBSERVABILITY_OTLP_ENDPOINT',
+      'OBSERVABILITY_OTLP_USER',
+      'OBSERVABILITY_OTLP_TOKEN',
+      'OBSERVABILITY_ENVIRONMENT',
+    ]) {
+      assert.ok(docs.includes(variable), `docs missing ${variable}`);
+    }
+  }
+});
