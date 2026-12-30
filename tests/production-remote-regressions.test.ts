@@ -111,6 +111,9 @@ case "\${1:-}" in
     exit 0
     ;;
   login)
+    if [[ " $* " == *" --password-stdin "* ]]; then
+      cat >/dev/null
+    fi
     exit ${loginExit}
     ;;
   logout|pull|rm)
@@ -142,6 +145,12 @@ case "\${1:-}" in
     exit 0
     ;;
   run)
+    for argument in "$@"; do
+      if [ "$argument" = "-i" ]; then
+        cat >/dev/null
+        break
+      fi
+    done
     state_root=""
     output_dir=""
     for argument in "$@"; do

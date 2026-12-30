@@ -581,6 +581,20 @@ export PRODUCTION_RECOVERY_EXECUTOR_SHA256="$7"
 docker() {
   printf 'docker %s\n' "$*" >>"$CALLS_FILE"
   case "$1" in
+    login)
+      if [[ " $* " == *" --password-stdin "* ]]; then
+        cat >/dev/null
+      fi
+      ;;
+    run)
+      local argument
+      for argument in "$@"; do
+        if [ "$argument" = "-i" ]; then
+          cat >/dev/null
+          break
+        fi
+      done
+      ;;
     create)
       printf 'fake-container\n'
       ;;

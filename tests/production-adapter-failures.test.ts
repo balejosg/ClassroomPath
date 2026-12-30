@@ -259,7 +259,12 @@ test('real registry login failure cannot authorize preparation', () => {
     ${login}
     GHCR_TOKEN=fixture
     GHCR_USERNAME=fixture
-    docker() { return 1; }
+    docker() {
+      if [ "$1" = login ] && [[ " $* " == *" --password-stdin "* ]]; then
+        cat >/dev/null
+      fi
+      return 1
+    }
     if login_production_registry; then echo accepted; else echo rejected; fi
     printf 'logged=%s\\n' "\${PRODUCTION_REGISTRY_LOGGED_IN:-0}"
   `,
