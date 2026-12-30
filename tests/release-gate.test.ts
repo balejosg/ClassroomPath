@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { CURRENT_TERMS_VERSION } from '../api/src/services/legal-consent.service.js';
+import { CURRENT_TERMS_VERSION } from '../api/src/lib/terms-version.js';
 import { createReleaseGateClient, getVerificationToken } from './helpers/release-gate-client.js';
 import { assertVerificationDeliveryPolicy } from './release-gate-policy.js';
 

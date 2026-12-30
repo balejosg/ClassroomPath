@@ -11,7 +11,7 @@
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert';
 
-import { CURRENT_TERMS_VERSION } from '../api/src/services/legal-consent.service.js';
+import { CURRENT_TERMS_VERSION } from '../api/src/lib/terms-version.js';
 import { resolvedFetch } from './helpers/resolved-fetch.js';
 import { parseTrpcEnvelope } from './helpers/trpc-envelope.js';
 

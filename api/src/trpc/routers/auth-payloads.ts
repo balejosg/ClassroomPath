@@ -9,7 +9,7 @@ import {
   type OpenPathSessionPayload,
 } from '../../lib/openpath-auth-schema.js';
 import { apiCopy } from '../../lib/api-content.js';
-import { CURRENT_TERMS_VERSION } from '../../services/legal-consent.service.js';
+import { CURRENT_TERMS_VERSION } from '../../lib/terms-version.js';
 
 function invalidUpstreamPayload(message: string): never {
   throw new TRPCError({

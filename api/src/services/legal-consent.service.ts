@@ -1,8 +1,6 @@
 import { db } from '../db/index.js';
 import * as schema from '../db/schema.js';
 
-export const CURRENT_TERMS_VERSION = '2026-03-09';
-
 export async function recordTermsAcceptance(params: {
   userId: string;
   termsVersion: string;

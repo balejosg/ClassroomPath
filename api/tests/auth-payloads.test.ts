@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { CURRENT_TERMS_VERSION } from '../src/services/legal-consent.service.js';
+import { CURRENT_TERMS_VERSION } from '../src/lib/terms-version.js';
 import {
   assertCurrentTermsVersion,
   normalizeDisplayName,

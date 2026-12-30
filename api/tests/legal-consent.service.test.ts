@@ -3,10 +3,8 @@ import assert from 'node:assert/strict';
 import { eq } from 'drizzle-orm';
 
 import { db, schema } from '../src/db/index.js';
-import {
-  CURRENT_TERMS_VERSION,
-  recordTermsAcceptance,
-} from '../src/services/legal-consent.service.js';
+import { CURRENT_TERMS_VERSION } from '../src/lib/terms-version.js';
+import { recordTermsAcceptance } from '../src/services/legal-consent.service.js';
 import { resetDb } from './test-utils.js';
 
 describe('legal-consent.service', () => {

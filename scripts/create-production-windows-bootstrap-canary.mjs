@@ -59,10 +59,10 @@ const REQUIRED_WINDOWS_BOOTSTRAP_RUNTIME_FILES = Object.freeze([
 ]);
 
 function readCurrentTermsVersion() {
-  const sourcePath = resolve('api/src/services/legal-consent.service.ts');
+  const sourcePath = resolve('api/src/lib/terms-version.ts');
   const source = readFileSync(sourcePath, 'utf8');
   const match = source.match(/CURRENT_TERMS_VERSION\s*=\s*'([^']+)'/);
-  assert.ok(match, 'CURRENT_TERMS_VERSION should be declared in legal-consent.service.ts');
+  assert.ok(match, 'CURRENT_TERMS_VERSION should be declared in terms-version.ts');
   return match[1];
 }
 

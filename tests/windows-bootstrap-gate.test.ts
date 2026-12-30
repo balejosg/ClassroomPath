@@ -3,7 +3,7 @@ import { createHash, createHmac } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 
-import { CURRENT_TERMS_VERSION } from '../api/src/services/legal-consent.service.js';
+import { CURRENT_TERMS_VERSION } from '../api/src/lib/terms-version.js';
 import { runEnrollmentDownloadCanary } from '../scripts/enrollment-download-canary.mjs';
 import { resolvedFetch } from './helpers/resolved-fetch.js';
 
