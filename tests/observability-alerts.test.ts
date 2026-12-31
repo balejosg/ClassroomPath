@@ -90,6 +90,18 @@ test('alert rules keep the agreed contract, states, thresholds and queries', () 
     ['classroompath-reinicios-repetidos', 'Reinicios repetidos', '0s', 'OK', 'KeepLast', 'gte', 3],
     ['classroompath-rechazos-equipos', 'Rechazos a equipos', '0s', 'OK', 'KeepLast', 'gte', 5],
     ['classroompath-limite-gratuito', 'Límite gratuito', '1h', 'OK', 'KeepLast', 'gte', 80],
+    ['classroompath-web-caida', 'Web caída', '0s', 'OK', 'KeepLast', 'gt', 0],
+    ['classroompath-extension-caida', 'Extensión no disponible', '0s', 'OK', 'KeepLast', 'gt', 0],
+    [
+      'classroompath-certificado',
+      'Certificado a punto de caducar',
+      '1h',
+      'OK',
+      'KeepLast',
+      'lt',
+      14,
+    ],
+    ['classroompath-sondas-paradas', 'Sondas paradas', '2m', 'OK', 'Alerting', 'gt', 0],
   ] as const;
   assert.equal(group.rules.length, expected.length);
   assert.equal(new Set(group.rules.map((rule) => rule.uid)).size, group.rules.length);
@@ -130,12 +142,18 @@ test('alert rules keep the agreed contract, states, thresholds and queries', () 
     assert.equal(rule.notification_settings.group_interval, '1m');
     assert.equal(
       rule.notification_settings.repeat_interval,
-      uid === 'classroompath-limite-gratuito' ? '24h' : '4h'
+      uid === 'classroompath-limite-gratuito' || uid === 'classroompath-certificado' ? '24h' : '4h'
     );
   }
   const freeTier = group.rules.find((rule) => rule.uid === 'classroompath-limite-gratuito');
   assert.deepEqual(freeTier?.notification_settings.active_time_intervals, ['classroompath-diurno']);
   assert.deepEqual(freeTier?.notification_settings.mute_time_intervals, undefined);
+  const certificate = group.rules.find((rule) => rule.uid === 'classroompath-certificado');
+  assert.deepEqual(certificate?.notification_settings.active_time_intervals, [
+    'classroompath-diurno',
+  ]);
+  assert.deepEqual(certificate?.notification_settings.mute_time_intervals, undefined);
+  assert.equal(certificate?.annotations.unit, 'días');
 
   const byUid = new Map(group.rules.map((rule) => [rule.uid, rule]));
   const expr = (uid: string): string => String(byUid.get(uid)?.data[0]?.model.expr ?? '');
@@ -204,9 +222,12 @@ test('alert rules keep the agreed contract, states, thresholds and queries', () 
     'grafanacloud_org_logs_included_usage',
     'grafanacloud_org_metrics_billable_series',
     'grafanacloud_org_metrics_included_series',
+    'grafanacloud_org_sm_billable_check_executions',
+    'grafanacloud_org_sm_included_check_executions',
   ]) {
     assert.ok(usage.includes(metric), `missing usage metric ${metric}`);
   }
+  assert.match(usage, /"usage_source", "sondas"/u);
   assert.doesNotMatch(usage, /hour\(/u);
   assert.match(
     String(byUid.get('classroompath-disco-lleno')?.annotations.description),
@@ -215,6 +236,53 @@ test('alert rules keep the agreed contract, states, thresholds and queries', () 
   assert.match(
     String(byUid.get('classroompath-limite-gratuito')?.annotations.description),
     /Mira qué se está enviando más de lo normal y redúcelo antes de llegar al 100 %\./u
+  );
+
+  const webDown = expr('classroompath-web-caida');
+  assert.match(webDown, /1 - max by \(deployment_environment_name\)/u);
+  assert.match(webDown, /max_over_time\(probe_success\{/u);
+  assert.match(webDown, /job="classroompath-web"/u);
+  assert.match(webDown, /deployment_environment_name="staging"[^\]]*\[11m\]/u);
+  assert.match(webDown, /deployment_environment_name="production"[^\]]*\[5m\]/u);
+  assert.match(webDown, /\)\s+or\s+\(1 - max by \(deployment_environment_name\)/u);
+  assert.match(
+    String(byUid.get('classroompath-web-caida')?.annotations.description),
+    /Si a la vez llega «Sin datos», es el servidor entero; si no, mira la conexión, el certificado y el proxy\./u
+  );
+
+  const extensionDown = expr('classroompath-extension-caida');
+  assert.match(extensionDown, /1 - max by \(deployment_environment_name\)/u);
+  assert.match(extensionDown, /job="classroompath-extension"/u);
+  assert.match(extensionDown, /\[21m\]/u);
+  assert.match(
+    String(byUid.get('classroompath-extension-caida')?.annotations.description),
+    /Los equipos nuevos no podrán instalarla\./u
+  );
+
+  const certificateExpr = expr('classroompath-certificado');
+  assert.match(certificateExpr, /probe_ssl_earliest_cert_expiry/u);
+  assert.match(certificateExpr, /min by \(deployment_environment_name\)/u);
+  assert.doesNotMatch(certificateExpr, /min by \(deployment_environment_name, job/u);
+  assert.match(certificateExpr, /\/ 86400/u);
+  assert.match(certificateExpr, /floor\(/u);
+  assert.match(
+    String(byUid.get('classroompath-certificado')?.annotations.description),
+    /Quedan menos de 14 días/u
+  );
+
+  const probesStopped = expr('classroompath-sondas-paradas');
+  assert.match(probesStopped, /absent_over_time\(probe_success\{/u);
+  assert.match(probesStopped, /job="classroompath-web"/u);
+  assert.match(probesStopped, /__SINGLE_ENVIRONMENT__/u);
+  assert.match(probesStopped, /\[30m\]/u);
+  assert.doesNotMatch(probesStopped, /__ENVIRONMENTS__/u);
+  assert.match(
+    String(byUid.get('classroompath-sondas-paradas')?.annotations.description),
+    /La web puede funcionar bien; quien ha dejado de mirar es Grafana\./u
+  );
+  assert.match(
+    String(byUid.get('classroompath-sondas-paradas')?.annotations.description),
+    /Mira en Grafana, en Testing & synthetics, si siguen activas\./u
   );
 });
 
@@ -330,6 +398,12 @@ async function createFakeGrafana(t: { after: (fn: () => void) => void }) {
   const state: any = {
     contactMissing: false,
     rejectRuleGroup: false,
+    folderVisibility403s: 0,
+    folderVisibility404s: 0,
+    folderGetCount: 0,
+    ruleGroup403Count: 0,
+    ruleGroup403Forever: false,
+    ruleGroupPutCount: 0,
     folders: [] as any[],
     groups: {} as Record<string, any>,
     templates: [] as any[],
@@ -434,6 +508,25 @@ async function createFakeGrafana(t: { after: (fn: () => void) => void }) {
       send(response, 200, folder);
       return;
     }
+    const folderMatch = /^\/api\/folders\/([^/]+)$/u.exec(path);
+    if (folderMatch && method === 'GET') {
+      state.folderGetCount += 1;
+      if (state.folderVisibility403s > 0) {
+        state.folderVisibility403s -= 1;
+        send(response, 403, { message: 'folder permission not visible yet' });
+        return;
+      }
+      if (state.folderVisibility404s > 0) {
+        state.folderVisibility404s -= 1;
+        send(response, 404, { message: 'folder not found' });
+        return;
+      }
+      const uid = decodeURIComponent(folderMatch[1] ?? '');
+      const folder = state.folders.find((entry: any) => entry.uid === uid);
+      if (folder) send(response, 200, folder);
+      else send(response, 404, { message: 'folder not found' });
+      return;
+    }
 
     const groupMatch = /^\/api\/v1\/provisioning\/folder\/([^/]+)\/rule-groups\/([^/]+)$/u.exec(
       path
@@ -449,6 +542,12 @@ async function createFakeGrafana(t: { after: (fn: () => void) => void }) {
       }
       if (method === 'PUT') {
         state.writes.push(`PUT ${path}`);
+        state.ruleGroupPutCount += 1;
+        if (state.ruleGroup403Forever || state.ruleGroup403Count > 0) {
+          if (state.ruleGroup403Count > 0) state.ruleGroup403Count -= 1;
+          send(response, 403, { message: 'folder not found for rule group' });
+          return;
+        }
         if (state.rejectRuleGroup) {
           send(response, 400, { message: 'invalid alert rule: test rejection' });
           return;
@@ -600,4 +699,40 @@ test('apply script fails with the rule name when Grafana rejects a rule and refu
   assert.notEqual(insecure.status, 0);
   assert.match(`${insecure.stdout}${insecure.stderr}`, /https unless it is a local server/u);
   assert.ok(!`${insecure.stdout}${insecure.stderr}`.includes(SECRET_TOKEN));
+});
+
+test('apply script waits for a new folder and retries a rule-group 403 inside that window', async (t) => {
+  const fake = await createFakeGrafana(t);
+  const root = createTemp(t);
+  const envFile = join(root, 'grafana.env');
+  writeEnvFile(envFile, fake.url);
+  fake.state.folderVisibility403s = 1;
+  fake.state.folderVisibility404s = 1;
+  fake.state.ruleGroup403Count = 1;
+
+  const first = await runApply(['--env-file', envFile, '--apply', '--time-scale', '120']);
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, /Applied/u);
+  assert.ok(fake.state.folderGetCount >= 3, 'folder was not polled until visible');
+  assert.equal(fake.state.ruleGroupPutCount, 2, 'rule group was not retried after the 403');
+  assert.ok(!`${first.stdout}${first.stderr}`.includes(SECRET_TOKEN));
+
+  const second = await runApply(['--env-file', envFile, '--apply', '--time-scale', '120']);
+  assert.equal(second.status, 0, second.stderr);
+  assert.match(second.stdout, /No changes\./u);
+
+  const groupKey = 'classroompath-avisos/classroompath-avisos';
+  fake.state.groups[groupKey].rules[0].annotations.summary = 'drift for the 403 test';
+  fake.state.ruleGroup403Forever = true;
+  const putsBefore = fake.state.ruleGroupPutCount;
+  const rejected = await runApply(['--env-file', envFile, '--apply', '--time-scale', '120']);
+  assert.notEqual(rejected.status, 0);
+  assert.match(rejected.stderr, /Grafana rejected/u);
+  assert.match(rejected.stderr, /403/u);
+  assert.equal(
+    fake.state.ruleGroupPutCount,
+    putsBefore + 1,
+    'a 403 on an existing folder must fail immediately without retrying'
+  );
+  assert.ok(!`${rejected.stdout}${rejected.stderr}`.includes(SECRET_TOKEN));
 });

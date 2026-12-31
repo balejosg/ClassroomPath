@@ -9,6 +9,21 @@
 # default notification policy never receives these alerts.
 environments: [staging]
 
+# External Synthetic Monitoring queries are defined once here and reused by
+# both the query and the annotation of the probe rules below. Adjust the metric
+# or label names here if the real probe metrics differ.
+x-probe-queries:
+  web-down: &probe-web-down >-
+    (1 - max by (deployment_environment_name) (max_over_time(probe_success{job="classroompath-web", deployment_environment_name=~"__ENVIRONMENTS__", deployment_environment_name="staging"}[11m])))
+    or
+    (1 - max by (deployment_environment_name) (max_over_time(probe_success{job="classroompath-web", deployment_environment_name=~"__ENVIRONMENTS__", deployment_environment_name="production"}[5m])))
+  extension-down: &probe-extension-down >-
+    1 - max by (deployment_environment_name) (max_over_time(probe_success{job="classroompath-extension", deployment_environment_name=~"__ENVIRONMENTS__"}[21m]))
+  certificate-expiring: &probe-certificate-expiring >-
+    min by (deployment_environment_name) (floor((probe_ssl_earliest_cert_expiry{job=~"classroompath-.*", deployment_environment_name=~"__ENVIRONMENTS__"} - time()) / 86400))
+  probes-stopped: &probe-probes-stopped >-
+    absent_over_time(probe_success{job="classroompath-web", deployment_environment_name="__SINGLE_ENVIRONMENT__"}[30m])
+
 muteTimes:
   - orgId: 1
     name: classroompath-diurno
@@ -569,7 +584,7 @@ groups:
                 uid: grafanacloud-usage
               editorMode: code
               expr: >-
-                max by (usage_source, deployment_environment_name) (label_replace((grafanacloud_org_logs_usage / grafanacloud_org_logs_included_usage) * 100, "usage_source", "logs", "", "") or label_replace((grafanacloud_org_metrics_billable_series / grafanacloud_org_metrics_included_series) * 100, "usage_source", "series", "", ""))
+                max by (usage_source, deployment_environment_name) (label_replace((grafanacloud_org_logs_usage / grafanacloud_org_logs_included_usage) * 100, "usage_source", "logs", "", "") or label_replace((grafanacloud_org_metrics_billable_series / grafanacloud_org_metrics_included_series) * 100, "usage_source", "series", "", "") or label_replace((grafanacloud_org_sm_billable_check_executions / grafanacloud_org_sm_included_check_executions) * 100, "usage_source", "sondas", "", ""))
               instant: true
               range: false
               refId: A
@@ -622,7 +637,7 @@ groups:
           description: >-
             Mira qué se está enviando más de lo normal y redúcelo antes de llegar al 100 %.
           query: >-
-            max by (usage_source, deployment_environment_name) (label_replace((grafanacloud_org_logs_usage / grafanacloud_org_logs_included_usage) * 100, "usage_source", "logs", "", "") or label_replace((grafanacloud_org_metrics_billable_series / grafanacloud_org_metrics_included_series) * 100, "usage_source", "series", "", ""))
+            max by (usage_source, deployment_environment_name) (label_replace((grafanacloud_org_logs_usage / grafanacloud_org_logs_included_usage) * 100, "usage_source", "logs", "", "") or label_replace((grafanacloud_org_metrics_billable_series / grafanacloud_org_metrics_included_series) * 100, "usage_source", "series", "", "") or label_replace((grafanacloud_org_sm_billable_check_executions / grafanacloud_org_sm_included_check_executions) * 100, "usage_source", "sondas", "", ""))
           unit: '%'
         labels: {}
         notification_settings:
@@ -640,3 +655,345 @@ groups:
           group_wait: 30s
           group_interval: 1m
           repeat_interval: 24h
+
+      - uid: classroompath-web-caida
+        title: Web caída
+        condition: C
+        data:
+          - refId: A
+            queryType: ''
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: grafanacloud-prom
+            model:
+              datasource:
+                type: prometheus
+                uid: grafanacloud-prom
+              editorMode: code
+              expr: *probe-web-down
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            queryType: ''
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              reducer: last
+              refId: B
+              settings:
+                mode: dropNN
+              type: reduce
+          - refId: C
+            queryType: ''
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params: [0]
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: []
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: B
+              refId: C
+              type: threshold
+        noDataState: OK
+        execErrState: KeepLast
+        for: 0s
+        annotations:
+          summary: La web no responde desde ninguna ciudad.
+          description: >-
+            Si a la vez llega «Sin datos», es el servidor entero; si no, mira la conexión, el
+            certificado y el proxy.
+          query: *probe-web-down
+        labels: {}
+        notification_settings:
+          receiver: telegram-avisos
+          group_by:
+            [
+              alertname,
+              grafana_folder,
+              deployment_environment_name,
+              service_name,
+              service_version,
+              usage_source,
+            ]
+          group_wait: 30s
+          group_interval: 1m
+          repeat_interval: 4h
+
+      - uid: classroompath-extension-caida
+        title: Extensión no disponible
+        condition: C
+        data:
+          - refId: A
+            queryType: ''
+            relativeTimeRange:
+              from: 1320
+              to: 0
+            datasourceUid: grafanacloud-prom
+            model:
+              datasource:
+                type: prometheus
+                uid: grafanacloud-prom
+              editorMode: code
+              expr: *probe-extension-down
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            queryType: ''
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              reducer: last
+              refId: B
+              settings:
+                mode: dropNN
+              type: reduce
+          - refId: C
+            queryType: ''
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params: [0]
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: []
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: B
+              refId: C
+              type: threshold
+        noDataState: OK
+        execErrState: KeepLast
+        for: 0s
+        annotations:
+          summary: La extensión no se puede descargar desde fuera.
+          description: >-
+            Los equipos nuevos no podrán instalarla. Mira si el archivo de la extensión existe, si
+            el servidor responde y si la ruta es correcta.
+          query: *probe-extension-down
+        labels: {}
+        notification_settings:
+          receiver: telegram-avisos
+          group_by:
+            [
+              alertname,
+              grafana_folder,
+              deployment_environment_name,
+              service_name,
+              service_version,
+              usage_source,
+            ]
+          group_wait: 30s
+          group_interval: 1m
+          repeat_interval: 4h
+
+      - uid: classroompath-certificado
+        title: Certificado a punto de caducar
+        condition: C
+        data:
+          - refId: A
+            queryType: ''
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: grafanacloud-prom
+            model:
+              datasource:
+                type: prometheus
+                uid: grafanacloud-prom
+              editorMode: code
+              expr: *probe-certificate-expiring
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            queryType: ''
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              reducer: last
+              refId: B
+              settings:
+                mode: dropNN
+              type: reduce
+          - refId: C
+            queryType: ''
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params: [14]
+                    type: lt
+                  operator:
+                    type: and
+                  query:
+                    params: []
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: B
+              refId: C
+              type: threshold
+        noDataState: OK
+        execErrState: KeepLast
+        for: 1h
+        annotations:
+          summary: El certificado está a punto de caducar.
+          description: >-
+            Quedan menos de 14 días para que caduque. Mira el certificado del dominio y renuévalo
+            antes de que venza.
+          query: *probe-certificate-expiring
+          unit: días
+        labels: {}
+        notification_settings:
+          receiver: telegram-avisos
+          group_by:
+            [
+              alertname,
+              grafana_folder,
+              deployment_environment_name,
+              service_name,
+              service_version,
+              usage_source,
+            ]
+          active_time_intervals: [classroompath-diurno]
+          group_wait: 30s
+          group_interval: 1m
+          repeat_interval: 24h
+
+      - uid: classroompath-sondas-paradas
+        title: Sondas paradas
+        condition: C
+        data:
+          - refId: A
+            queryType: ''
+            relativeTimeRange:
+              from: 1860
+              to: 0
+            datasourceUid: grafanacloud-prom
+            model:
+              datasource:
+                type: prometheus
+                uid: grafanacloud-prom
+              editorMode: code
+              expr: *probe-probes-stopped
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            queryType: ''
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              reducer: last
+              refId: B
+              settings:
+                mode: dropNN
+              type: reduce
+          - refId: C
+            queryType: ''
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params: [0]
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: []
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: B
+              refId: C
+              type: threshold
+        noDataState: OK
+        execErrState: Alerting
+        for: 2m
+        annotations:
+          summary: Las sondas externas han dejado de enviar datos.
+          description: >-
+            La web puede funcionar bien; quien ha dejado de mirar es Grafana. Mira en Grafana, en
+            Testing & synthetics, si siguen activas.
+          query: *probe-probes-stopped
+        labels: {}
+        notification_settings:
+          receiver: telegram-avisos
+          group_by:
+            [
+              alertname,
+              grafana_folder,
+              deployment_environment_name,
+              service_name,
+              service_version,
+              usage_source,
+            ]
+          group_wait: 30s
+          group_interval: 1m
+          repeat_interval: 4h

@@ -1,0 +1,42 @@
+# External synthetic probes for ClassroomPath, applied with scripts/apply-grafana-probes.mjs.
+#
+# `environments` lists the deployments that get Synthetic Monitoring checks. The
+# script resolves the datasource uid, probe city ids and target origins at apply
+# time; the cities below are names, not numeric ids. Every check carries the
+# label deployment_environment_name with its environment.
+#
+# Production is described here (its frequency) but kept out of `environments`
+# until its target and owner permission exist.
+
+environments: [staging]
+
+defaults:
+  timeout: 10s
+  followRedirects: false
+  basicMetricsOnly: true
+  alertSensitivity: none
+
+checks:
+  - job: classroompath-web
+    path: /cp/ready
+    probes: [Spain, Paris]
+    frequency:
+      staging: 5m
+      production: 2m
+    expect:
+      status: 200
+      requireHttps: true
+      bodyContains: '"ready":true'
+
+  - job: classroompath-extension
+    path: /api/extensions/firefox/openpath.xpi
+    probes: [Spain]
+    frequency:
+      staging: 10m
+      production: 10m
+    expect:
+      status: 200
+      requireHttps: true
+      headerContains:
+        name: Content-Type
+        value: application/x-xpinstall

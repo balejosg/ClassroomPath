@@ -48,6 +48,13 @@ const ENV_LIMITE = 'env-limite';
 const ENV_NEG_DEPLOY = 'env-neg-deploy';
 const ENV_NEG_CUATRO = 'env-neg-cuatro';
 const ENV_NEG_LOGIN = 'env-neg-login';
+const ENV_WEB_CAIDA = 'staging';
+const ENV_EXTENSION_CAIDA = 'env-extension-caida';
+const ENV_CERTIFICADO = 'env-certificado';
+const ENV_CERTIFICADO_OK = 'env-certificado-ok';
+const ENV_SONDAS_PARADAS = 'env-sondas-paradas';
+const ENV_NEG_WEB_CIUDAD = 'env-neg-web-ciudad';
+const ENV_NEG_WEB_VISITA = 'env-neg-web-visita';
 const ENVS = [
   ENV_SIN_DATOS,
   ENV_BASE_DATOS,
@@ -59,8 +66,22 @@ const ENVS = [
   ENV_NEG_DEPLOY,
   ENV_NEG_CUATRO,
   ENV_NEG_LOGIN,
+  ENV_WEB_CAIDA,
+  ENV_EXTENSION_CAIDA,
+  ENV_CERTIFICADO,
+  ENV_CERTIFICADO_OK,
+  ENV_SONDAS_PARADAS,
+  ENV_NEG_WEB_CIUDAD,
+  ENV_NEG_WEB_VISITA,
 ];
-const NEGATIVE_ENVS = [ENV_NEG_DEPLOY, ENV_NEG_CUATRO, ENV_NEG_LOGIN];
+const NEGATIVE_ENVS = [
+  ENV_NEG_DEPLOY,
+  ENV_NEG_CUATRO,
+  ENV_NEG_LOGIN,
+  ENV_CERTIFICADO_OK,
+  ENV_NEG_WEB_CIUDAD,
+  ENV_NEG_WEB_VISITA,
+];
 
 function sleep(ms) {
   return new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
@@ -282,6 +303,67 @@ async function sendMetrics(otlpUrl, env, serviceName, metrics) {
       },
     ],
   });
+}
+
+function gaugeMetric(name, points) {
+  return {
+    name,
+    unit: '',
+    gauge: {
+      dataPoints: points.map((point) => ({
+        timeUnixNano: nowNano(),
+        asDouble: point.value,
+        attributes: point.attributes ?? [],
+      })),
+    },
+  };
+}
+
+function probeAttributes(instance, probe) {
+  return [
+    stringAttr('instance', instance),
+    stringAttr('probe', probe),
+    stringAttr('config_version', '1'),
+  ];
+}
+
+async function sendProbeMetrics(otlpUrl, env, state, forceFailure = false) {
+  const webInstance = 'https://probes.example.invalid/cp/ready';
+  if (state.web) {
+    const webMetrics = [
+      gaugeMetric('probe_success', [
+        {
+          value: forceFailure ? 0 : state.web.spain,
+          attributes: probeAttributes(webInstance, 'Spain'),
+        },
+        {
+          value: forceFailure ? 0 : state.web.paris,
+          attributes: probeAttributes(webInstance, 'Paris'),
+        },
+      ]),
+    ];
+    if (typeof state.certDays === 'number') {
+      const expiry = Math.floor(Date.now() / 1000 + state.certDays * 86_400);
+      webMetrics.push(
+        gaugeMetric('probe_ssl_earliest_cert_expiry', [
+          { value: expiry, attributes: probeAttributes(webInstance, 'Spain') },
+          { value: expiry, attributes: probeAttributes(webInstance, 'Paris') },
+        ])
+      );
+    }
+    await sendMetrics(otlpUrl, env, 'classroompath-web', webMetrics);
+  }
+  if (typeof state.extension === 'number') {
+    const extensionInstance = 'https://probes.example.invalid/api/extensions/firefox/openpath.xpi';
+    await sendMetrics(otlpUrl, env, 'classroompath-extension', [
+      gaugeMetric('probe_success', [
+        {
+          value: state.extension,
+          attributes: probeAttributes(extensionInstance, 'Spain'),
+        },
+      ]),
+    ]);
+  }
 }
 
 async function sendLogs(otlpUrl, env, serviceName, records) {
@@ -591,6 +673,22 @@ async function main() {
 
     const rulesDocument = parseYaml(readFileSync(RULES_FILE, 'utf8'));
     rulesDocument.environments = ENVS;
+    const webDownRule = rulesDocument.groups[0].rules.find(
+      (rule) => rule.uid === 'classroompath-web-caida'
+    );
+    if (!webDownRule) throw new Error('classroompath-web-caida rule missing from rules.yaml');
+    const productionSelector = 'deployment_environment_name="production"';
+    const expandedProductionSelector = `deployment_environment_name=~"production|${ENV_NEG_WEB_CIUDAD}|${ENV_NEG_WEB_VISITA}"`;
+    for (const text of [webDownRule.data[0].model, webDownRule.annotations]) {
+      const key = text.expr === undefined ? 'query' : 'expr';
+      text[key] = String(text[key] ?? '').replaceAll(
+        productionSelector,
+        expandedProductionSelector
+      );
+      if (!text[key].includes(ENV_NEG_WEB_CIUDAD)) {
+        throw new Error('web-caida query did not expand the production window branch');
+      }
+    }
     let expectedStart = '09:00';
     let expectedEnd = '21:00';
     const localHour = madridHour(new Date());
@@ -743,6 +841,18 @@ async function main() {
       [ENV_NEG_DEPLOY]: { host: true, pg: true, disk: { used: 40, free: 60 }, usage: false },
       [ENV_NEG_CUATRO]: { host: true, pg: true, disk: { used: 40, free: 60 }, usage: false },
       [ENV_NEG_LOGIN]: { host: true, pg: true, disk: { used: 40, free: 60 }, usage: false },
+      [ENV_WEB_CAIDA]: { host: true, pg: true, disk: { used: 40, free: 60 }, usage: false },
+      [ENV_EXTENSION_CAIDA]: {
+        host: true,
+        pg: true,
+        disk: { used: 40, free: 60 },
+        usage: false,
+      },
+      [ENV_CERTIFICADO]: { host: true, pg: true, disk: { used: 40, free: 60 }, usage: false },
+      [ENV_CERTIFICADO_OK]: { host: true, pg: true, disk: { used: 40, free: 60 }, usage: false },
+      [ENV_SONDAS_PARADAS]: { host: true, pg: true, disk: { used: 40, free: 60 }, usage: false },
+      [ENV_NEG_WEB_CIUDAD]: { host: true, pg: true, disk: { used: 40, free: 60 }, usage: false },
+      [ENV_NEG_WEB_VISITA]: { host: true, pg: true, disk: { used: 40, free: 60 }, usage: false },
     };
     const hostMetricsFor = (env) => {
       const state = baseline[env];
@@ -785,6 +895,29 @@ async function main() {
       [ENV_NEG_CUATRO]: { four5xx: true },
       [ENV_NEG_LOGIN]: { login429: true },
     };
+    const probeState = {
+      [ENV_WEB_CAIDA]: { web: { spain: 0, paris: 0 } },
+      [ENV_EXTENSION_CAIDA]: { web: { spain: 1, paris: 1 }, extension: 0 },
+      [ENV_CERTIFICADO]: { web: { spain: 1, paris: 1 }, extension: 1, certDays: 5.5 },
+      [ENV_CERTIFICADO_OK]: { web: { spain: 1, paris: 1 }, extension: 1, certDays: 30 },
+      [ENV_NEG_WEB_CIUDAD]: { web: { spain: 0, paris: 1 } },
+      [ENV_NEG_WEB_VISITA]: { web: { spain: 1, paris: 1 }, isolatedFailures: true },
+    };
+    for (const env of [
+      ENV_SIN_DATOS,
+      ENV_BASE_DATOS,
+      ENV_DISCO,
+      ENV_ERRORES,
+      ENV_REINICIOS,
+      ENV_RECHAZOS,
+      ENV_LIMITE,
+      ENV_NEG_DEPLOY,
+      ENV_NEG_CUATRO,
+      ENV_NEG_LOGIN,
+    ]) {
+      probeState[env] = { web: { spain: 1, paris: 1 } };
+    }
+    const probeTicks = new Map();
 
     let running = true;
     const nextSend = new Map();
@@ -864,6 +997,16 @@ async function main() {
               )
             );
           }
+          if (probeState[env] && due(`${env}:probes`, 1000)) {
+            const state = probeState[env];
+            let forceFailure = false;
+            if (state.isolatedFailures) {
+              const tick = (probeTicks.get(env) ?? 0) + 1;
+              probeTicks.set(env, tick);
+              forceFailure = tick % 5 === 0;
+            }
+            tasks.push(sendProbeMetrics(otlpUrl, env, state, forceFailure));
+          }
         }
         await Promise.allSettled(tasks);
         await sleep(100);
@@ -882,6 +1025,10 @@ async function main() {
       { env: ENV_REINICIOS, title: 'Reinicios repetidos', service: 'openpath-api' },
       { env: ENV_RECHAZOS, title: 'Rechazos a equipos' },
       { env: ENV_LIMITE, title: 'Límite gratuito' },
+      { env: ENV_WEB_CAIDA, title: 'Web caída' },
+      { env: ENV_EXTENSION_CAIDA, title: 'Extensión no disponible' },
+      { env: ENV_CERTIFICADO, title: 'Certificado a punto de caducar' },
+      { env: ENV_SONDAS_PARADAS, title: 'Sondas paradas' },
     ];
     const firingMatches = (messages, entry) =>
       firingMessages(messages, entry.env, entry.title, entry.service).length > 0;
@@ -967,6 +1114,34 @@ async function main() {
     if (!limiteText.includes('Afecta a: registros') || !limiteText.includes('Valor: 85 %')) {
       throw new Error(`Límite gratuito message is missing source or rounded value: ${limiteText}`);
     }
+    const webDownText = messageText(firingMessages(firingSnapshot, ENV_WEB_CAIDA, 'Web caída')[0]);
+    if (!webDownText.includes('mira la conexión, el certificado y el proxy')) {
+      throw new Error(`Web caída message does not say what to check: ${webDownText}`);
+    }
+    const extensionText = messageText(
+      firingMessages(firingSnapshot, ENV_EXTENSION_CAIDA, 'Extensión no disponible')[0]
+    );
+    if (!extensionText.includes('Los equipos nuevos no podrán instalarla')) {
+      throw new Error(`Extensión no disponible message is missing the impact: ${extensionText}`);
+    }
+    const certificateText = messageText(
+      firingMessages(firingSnapshot, ENV_CERTIFICADO, 'Certificado a punto de caducar')[0]
+    );
+    if (!certificateText.includes('Valor: 5 días')) {
+      throw new Error(`Certificado message is missing days remaining: ${certificateText}`);
+    }
+    const probesStoppedText = messageText(
+      firingMessages(firingSnapshot, ENV_SONDAS_PARADAS, 'Sondas paradas')[0]
+    );
+    if (!probesStoppedText.includes('quien ha dejado de mirar es Grafana')) {
+      throw new Error(`Sondas paradas message is missing its wording: ${probesStoppedText}`);
+    }
+    if (
+      !probesStoppedText.includes('Testing &amp; synthetics') ||
+      probesStoppedText.includes('Testing & synthetics')
+    ) {
+      throw new Error(`Sondas paradas message did not escape the ampersand: ${probesStoppedText}`);
+    }
     const allAnomalyTexts = firingSnapshot.map((entry) => messageText(entry)).join('\n');
     if (!allAnomalyTexts.includes('&gt;=') || !allAnomalyTexts.includes('&#34;')) {
       throw new Error('Telegram HTML escaping was not applied to the query');
@@ -979,6 +1154,10 @@ async function main() {
     baseline[ENV_BASE_DATOS].pg = true;
     baseline[ENV_DISCO].disk = { used: 40, free: 60 };
     limiteHigh = false;
+    probeState[ENV_WEB_CAIDA].web = { spain: 1, paris: 1 };
+    probeState[ENV_EXTENSION_CAIDA].extension = 1;
+    probeState[ENV_CERTIFICADO].certDays = 30;
+    probeState[ENV_SONDAS_PARADAS] = { web: { spain: 1, paris: 1 } };
 
     let afterResolved;
     try {

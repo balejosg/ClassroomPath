@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
+import { LOCAL_HOSTS, createClient, parseEnvFile } from './lib/grafana-api.mjs';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = resolve(SCRIPT_DIR, '..');
@@ -20,7 +21,12 @@ const FOLDER = 'classroompath-avisos';
 const TEMPLATE_NAME = 'classroompath.telegram';
 const MUTE_TIMING_NAME = 'classroompath-diurno';
 const RECEIVER = 'telegram-avisos';
-const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+const FOLDER_POLL_INTERVAL_MS = 5000;
+const FOLDER_WAIT_TIMEOUT_MS = 120_000;
+
+function sleep(ms) {
+  return new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
+}
 
 function usage() {
   return [
@@ -67,45 +73,6 @@ function parseArgs(argv) {
     }
   }
   return options;
-}
-
-function parseEnvFile(filePath) {
-  const values = {};
-  for (const rawLine of readFileSync(filePath, 'utf8').split(/\r?\n/u)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('#')) continue;
-    const withoutExport = line.replace(/^export\s+/u, '');
-    const separator = withoutExport.indexOf('=');
-    if (separator <= 0) continue;
-    const key = withoutExport.slice(0, separator).trim();
-    let value = withoutExport.slice(separator + 1).trim();
-    if (
-      (value.startsWith('"') && value.endsWith('"')) ||
-      (value.startsWith("'") && value.endsWith("'"))
-    ) {
-      value = value.slice(1, -1);
-    }
-    values[key] = value;
-  }
-  const server = String(values.GRAFANA_SERVER ?? '')
-    .trim()
-    .replace(/\/+$/u, '');
-  const token = String(values.GRAFANA_TOKEN ?? '').trim();
-  if (!server) throw new Error('GRAFANA_SERVER is missing from the env file');
-  if (!token) throw new Error('GRAFANA_TOKEN is missing from the env file');
-  let parsed;
-  try {
-    parsed = new URL(server);
-  } catch {
-    throw new Error('GRAFANA_SERVER is not a valid URL');
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error('GRAFANA_SERVER must be an http or https URL');
-  }
-  if (parsed.protocol === 'http:' && !LOCAL_HOSTS.has(parsed.hostname)) {
-    throw new Error('GRAFANA_SERVER must use https unless it is a local server');
-  }
-  return { server, token, hostname: parsed.hostname };
 }
 
 function escapeRegex(value) {
@@ -399,48 +366,6 @@ function groupsEqual(left, right) {
   return JSON.stringify(canonicalGroup(left)) === JSON.stringify(canonicalGroup(right));
 }
 
-function createClient({ server, token }) {
-  async function request(method, path, body) {
-    let response;
-    try {
-      response = await fetch(`${server}${path}`, {
-        method,
-        headers: {
-          Authorization: `Bearer ${token}`,
-          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-        },
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(30_000),
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      throw new Error(`${method} ${path} failed: ${message.replaceAll(token, '[REDACTED]')}`);
-    }
-    const text = await response.text();
-    let data = null;
-    if (text.trim()) {
-      try {
-        data = JSON.parse(text);
-      } catch {
-        data = text;
-      }
-    }
-    if (!response.ok) {
-      const detail =
-        data && typeof data === 'object' && 'message' in data ? String(data.message) : text.trim();
-      const safeDetail = detail.replaceAll(token, '[REDACTED]').slice(0, 1000);
-      /** @type {any} */
-      const error = new Error(
-        `${method} ${path} returned HTTP ${String(response.status)}: ${safeDetail}`
-      );
-      error.status = response.status;
-      throw error;
-    }
-    return { status: response.status, data };
-  }
-  return { request };
-}
-
 async function listFolders(client) {
   const folders = [];
   for (let page = 1; page <= 20; page += 1) {
@@ -461,6 +386,22 @@ async function getRuleGroup(client, folderUid, groupName) {
     if (error && error.status === 404) return null;
     throw error;
   }
+}
+
+async function waitForFolder(client, folderUid, deadline, intervalMs) {
+  const path = `/api/folders/${encodeURIComponent(folderUid)}`;
+  for (;;) {
+    try {
+      await client.request('GET', path);
+      return;
+    } catch (error) {
+      if (!error || (error.status !== 404 && error.status !== 403)) throw error;
+    }
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    await sleep(Math.min(intervalMs, remaining));
+  }
+  throw new Error(`Folder "${folderUid}" did not become visible before the wait deadline`);
 }
 
 function ruleNames(rules) {
@@ -487,6 +428,9 @@ async function run(options) {
     timeScale: options.timeScale,
   });
   const client = createClient({ server, token });
+  const waitScale = options.timeScale ?? 1;
+  const folderIntervalMs = Math.max(1, Math.ceil(FOLDER_POLL_INTERVAL_MS / waitScale));
+  const folderTimeoutMs = Math.max(1, Math.ceil(FOLDER_WAIT_TIMEOUT_MS / waitScale));
   const changes = [];
 
   const { data: contactPoints } = await client.request(
@@ -608,12 +552,17 @@ async function run(options) {
   }
 
   let resolvedFolderUid = folderUid;
+  let folderCreatedThisRun = false;
+  let folderDeadline = 0;
   if (folderAction === 'create') {
     const { data: createdFolder } = await client.request('POST', '/api/folders', {
       uid: FOLDER,
       title: FOLDER,
     });
     if (createdFolder && createdFolder.uid) resolvedFolderUid = String(createdFolder.uid);
+    folderCreatedThisRun = true;
+    folderDeadline = Date.now() + folderTimeoutMs;
+    await waitForFolder(client, resolvedFolderUid, folderDeadline, folderIntervalMs);
   }
 
   if (templateAction !== 'unchanged') {
@@ -659,16 +608,23 @@ async function run(options) {
             })),
           };
     const path = `/api/v1/provisioning/folder/${encodeURIComponent(resolvedFolderUid)}/rule-groups/${encodeURIComponent(planned.groupName)}`;
-    try {
-      await client.request('PUT', path, payload);
-    } catch (error) {
-      const rule = payload.rules.length === 1 ? payload.rules[0] : null;
-      const subject = rule
-        ? `rule "${String(rule.title)}" (${String(rule.uid)})`
-        : `rules ${ruleNames(payload.rules)}`;
-      throw new Error(
-        `Grafana rejected group "${planned.groupName}" (${subject}): ${error.message}`
-      );
+    for (;;) {
+      try {
+        await client.request('PUT', path, payload);
+        break;
+      } catch (error) {
+        if (folderCreatedThisRun && error && error.status === 403 && Date.now() < folderDeadline) {
+          await sleep(Math.min(folderIntervalMs, folderDeadline - Date.now()));
+          continue;
+        }
+        const rule = payload.rules.length === 1 ? payload.rules[0] : null;
+        const subject = rule
+          ? `rule "${String(rule.title)}" (${String(rule.uid)})`
+          : `rules ${ruleNames(payload.rules)}`;
+        throw new Error(
+          `Grafana rejected group "${planned.groupName}" (${subject}): ${error.message}`
+        );
+      }
     }
   }
 
