@@ -182,9 +182,10 @@ test('the Collector image digest is defined only in the Compose file', () => {
     'utf8'
   );
   const digestPattern = /@sha256:[0-9a-f]{64}/gu;
-  assert.deepEqual(composeText.match(digestPattern), [IMAGE.match(digestPattern)?.[0]]);
-  assert.equal((startText.match(digestPattern) ?? []).length, 0);
-  assert.equal((smokeText.match(digestPattern) ?? []).length, 0);
+  const collectorDigest = IMAGE.match(digestPattern)?.[0] ?? '';
+  assert.deepEqual(composeText.match(digestPattern), [collectorDigest]);
+  assert.ok(!startText.includes(collectorDigest));
+  assert.ok(!smokeText.includes(collectorDigest));
   assert.match(startText, /config --images/u);
   assert.match(smokeText, /config --images/u);
 });

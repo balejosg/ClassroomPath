@@ -1,0 +1,642 @@
+# Grafana alert rules for ClassroomPath, applied with scripts/apply-grafana-alerts.mjs.
+#
+# Add an environment to `environments` when its Collector starts sending data;
+# the apply script expands the placeholders in the queries:
+#   __ENVIRONMENTS__        regex matching the environments in the list
+#   __SINGLE_ENVIRONMENT__  one copy of the expression per environment (absence checks)
+#
+# Every rule names its contact point in notification_settings.receiver, so the
+# default notification policy never receives these alerts.
+environments: [staging]
+
+muteTimes:
+  - orgId: 1
+    name: classroompath-diurno
+    time_intervals:
+      - times:
+          - start_time: '09:00'
+            end_time: '21:00'
+        location: Europe/Madrid
+
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: classroompath-avisos
+    folder: classroompath-avisos
+    interval: 1m
+    rules:
+      - uid: classroompath-sin-datos
+        title: Sin datos
+        condition: C
+        data:
+          - refId: A
+            queryType: ''
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: grafanacloud-prom
+            model:
+              datasource:
+                type: prometheus
+                uid: grafanacloud-prom
+              editorMode: code
+              expr: >-
+                absent_over_time(system_uptime_seconds{deployment_environment_name="__SINGLE_ENVIRONMENT__"}[8m])
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            queryType: ''
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              reducer: last
+              refId: B
+              settings:
+                mode: dropNN
+              type: reduce
+          - refId: C
+            queryType: ''
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params: [0]
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: []
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: B
+              refId: C
+              type: threshold
+        noDataState: OK
+        execErrState: Alerting
+        for: 2m
+        annotations:
+          summary: No llegan datos de los servidores.
+          description: >-
+            Comprueba primero si el servidor o el colector están encendidos. Si no llega nada,
+            no podemos vigilar el resto; revisa también el último despliegue.
+          query: >-
+            absent_over_time(system_uptime_seconds{deployment_environment_name="__SINGLE_ENVIRONMENT__"}[8m])
+        labels: {}
+        notification_settings:
+          receiver: telegram-avisos
+          group_by:
+            [
+              alertname,
+              grafana_folder,
+              deployment_environment_name,
+              service_name,
+              service_version,
+              usage_source,
+            ]
+          group_wait: 30s
+          group_interval: 1m
+          repeat_interval: 4h
+
+      - uid: classroompath-base-datos-caida
+        title: Base de datos caída
+        condition: C
+        data:
+          - refId: A
+            queryType: ''
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: grafanacloud-prom
+            model:
+              datasource:
+                type: prometheus
+                uid: grafanacloud-prom
+              editorMode: code
+              expr: >-
+                max by (deployment_environment_name) (present_over_time(system_uptime_seconds{deployment_environment_name=~"__ENVIRONMENTS__"}[3m])) unless on (deployment_environment_name) max by (deployment_environment_name) (present_over_time(postgresql_connection_max{deployment_environment_name=~"__ENVIRONMENTS__"}[3m]))
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            queryType: ''
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              reducer: last
+              refId: B
+              settings:
+                mode: dropNN
+              type: reduce
+          - refId: C
+            queryType: ''
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params: [0]
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: []
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: B
+              refId: C
+              type: threshold
+        noDataState: OK
+        execErrState: KeepLast
+        for: 2m
+        annotations:
+          summary: La base de datos ha dejado de responder.
+          description: >-
+            Mira si la base de datos está arrancada y si el servidor responde. Si el servidor
+            también calla, el aviso es el de Sin datos.
+          query: >-
+            max by (deployment_environment_name) (present_over_time(system_uptime_seconds{deployment_environment_name=~"__ENVIRONMENTS__"}[3m])) unless on (deployment_environment_name) max by (deployment_environment_name) (present_over_time(postgresql_connection_max{deployment_environment_name=~"__ENVIRONMENTS__"}[3m]))
+        labels: {}
+        notification_settings:
+          receiver: telegram-avisos
+          group_by:
+            [
+              alertname,
+              grafana_folder,
+              deployment_environment_name,
+              service_name,
+              service_version,
+              usage_source,
+            ]
+          group_wait: 30s
+          group_interval: 1m
+          repeat_interval: 4h
+
+      - uid: classroompath-disco-lleno
+        title: Disco lleno
+        condition: C
+        data:
+          - refId: A
+            queryType: ''
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: grafanacloud-prom
+            model:
+              datasource:
+                type: prometheus
+                uid: grafanacloud-prom
+              editorMode: code
+              expr: >-
+                100 * (sum by (deployment_environment_name) (system_filesystem_usage_bytes{deployment_environment_name=~"__ENVIRONMENTS__", job="host", state="used"}) / (sum by (deployment_environment_name) (system_filesystem_usage_bytes{deployment_environment_name=~"__ENVIRONMENTS__", job="host", state="used"}) + sum by (deployment_environment_name) (system_filesystem_usage_bytes{deployment_environment_name=~"__ENVIRONMENTS__", job="host", state="free"})))
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            queryType: ''
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              reducer: last
+              refId: B
+              settings:
+                mode: dropNN
+              type: reduce
+          - refId: C
+            queryType: ''
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params: [85]
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: []
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: B
+              refId: C
+              type: threshold
+        noDataState: OK
+        execErrState: KeepLast
+        for: 10m
+        annotations:
+          summary: El disco del servidor está casi lleno.
+          description: >-
+            Mira qué carpeta ha crecido. Si el disco se llena, la base de datos se para.
+          query: >-
+            100 * (sum by (deployment_environment_name) (system_filesystem_usage_bytes{deployment_environment_name=~"__ENVIRONMENTS__", job="host", state="used"}) / (sum by (deployment_environment_name) (system_filesystem_usage_bytes{deployment_environment_name=~"__ENVIRONMENTS__", job="host", state="used"}) + sum by (deployment_environment_name) (system_filesystem_usage_bytes{deployment_environment_name=~"__ENVIRONMENTS__", job="host", state="free"})))
+          unit: '%'
+        labels: {}
+        notification_settings:
+          receiver: telegram-avisos
+          group_by:
+            [
+              alertname,
+              grafana_folder,
+              deployment_environment_name,
+              service_name,
+              service_version,
+              usage_source,
+            ]
+          group_wait: 30s
+          group_interval: 1m
+          repeat_interval: 4h
+
+      - uid: classroompath-errores-nuestros
+        title: Errores nuestros
+        condition: C
+        data:
+          - refId: A
+            queryType: ''
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: grafanacloud-logs
+            model:
+              datasource:
+                type: loki
+                uid: grafanacloud-logs
+              editorMode: code
+              expr: >-
+                sum by (deployment_environment_name, service_version) (count_over_time({service_name="classroompath-gateway", deployment_environment_name=~"__ENVIRONMENTS__"} | http_response_status_code >= 500 [10m])) unless on (deployment_environment_name) sum by (deployment_environment_name) (count_over_time({deployment_environment_name=~"__ENVIRONMENTS__"} |= "Service started" [10m]))
+              instant: true
+              queryType: instant
+              range: false
+              refId: A
+          - refId: B
+            queryType: ''
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              reducer: last
+              refId: B
+              settings:
+                mode: dropNN
+              type: reduce
+          - refId: C
+            queryType: ''
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params: [5]
+                    type: gte
+                  operator:
+                    type: and
+                  query:
+                    params: []
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: B
+              refId: C
+              type: threshold
+        noDataState: OK
+        execErrState: KeepLast
+        for: 2m
+        annotations:
+          summary: Nuestro servicio está devolviendo errores.
+          description: >-
+            Mira los últimos errores del servicio y si acaba de desplegarse una versión nueva.
+          query: >-
+            sum by (deployment_environment_name, service_version) (count_over_time({service_name="classroompath-gateway", deployment_environment_name=~"__ENVIRONMENTS__"} | http_response_status_code >= 500 [10m])) unless on (deployment_environment_name) sum by (deployment_environment_name) (count_over_time({deployment_environment_name=~"__ENVIRONMENTS__"} |= "Service started" [10m]))
+          unit: errores
+        labels: {}
+        notification_settings:
+          receiver: telegram-avisos
+          group_by:
+            [
+              alertname,
+              grafana_folder,
+              deployment_environment_name,
+              service_name,
+              service_version,
+              usage_source,
+            ]
+          group_wait: 30s
+          group_interval: 1m
+          repeat_interval: 4h
+
+      - uid: classroompath-reinicios-repetidos
+        title: Reinicios repetidos
+        condition: C
+        data:
+          - refId: A
+            queryType: ''
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: grafanacloud-logs
+            model:
+              datasource:
+                type: loki
+                uid: grafanacloud-logs
+              editorMode: code
+              expr: >-
+                sum by (deployment_environment_name, service_name) (count_over_time({deployment_environment_name=~"__ENVIRONMENTS__"} |= "Service started" [15m]))
+              instant: true
+              queryType: instant
+              range: false
+              refId: A
+          - refId: B
+            queryType: ''
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              reducer: last
+              refId: B
+              settings:
+                mode: dropNN
+              type: reduce
+          - refId: C
+            queryType: ''
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params: [3]
+                    type: gte
+                  operator:
+                    type: and
+                  query:
+                    params: []
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: B
+              refId: C
+              type: threshold
+        noDataState: OK
+        execErrState: KeepLast
+        for: 0s
+        annotations:
+          summary: Un servicio se está reiniciando en bucle.
+          description: >-
+            Mira los registros del servicio: se cae y se vuelve a arrancar. Revisa memoria,
+            disco y el último despliegue.
+          query: >-
+            sum by (deployment_environment_name, service_name) (count_over_time({deployment_environment_name=~"__ENVIRONMENTS__"} |= "Service started" [15m]))
+          unit: reinicios
+        labels: {}
+        notification_settings:
+          receiver: telegram-avisos
+          group_by:
+            [
+              alertname,
+              grafana_folder,
+              deployment_environment_name,
+              service_name,
+              service_version,
+              usage_source,
+            ]
+          group_wait: 30s
+          group_interval: 1m
+          repeat_interval: 4h
+
+      - uid: classroompath-rechazos-equipos
+        title: Rechazos a equipos
+        condition: C
+        data:
+          - refId: A
+            queryType: ''
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: grafanacloud-logs
+            model:
+              datasource:
+                type: loki
+                uid: grafanacloud-logs
+              editorMode: code
+              expr: >-
+                sum by (deployment_environment_name) (count_over_time({service_name="classroompath-gateway", deployment_environment_name=~"__ENVIRONMENTS__"} | http_response_status_code = 429 | (openpath_rate_limit_bucket =~ "global|agent_delivery" or http_route =~ "^(/w|/api/machines/events|/api/requests/submit|/api/machines/app-requests|/api/machines/app-requests/:id)$") [10m]))
+              instant: true
+              queryType: instant
+              range: false
+              refId: A
+          - refId: B
+            queryType: ''
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              reducer: last
+              refId: B
+              settings:
+                mode: dropNN
+              type: reduce
+          - refId: C
+            queryType: ''
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params: [5]
+                    type: gte
+                  operator:
+                    type: and
+                  query:
+                    params: []
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: B
+              refId: C
+              type: threshold
+        noDataState: OK
+        execErrState: KeepLast
+        for: 0s
+        annotations:
+          summary: Los equipos o el panel están recibiendo demasiados rechazos.
+          description: >-
+            Son peticiones de equipos o del panel rechazadas por ir demasiado rápido. Mira si
+            hay muchos equipos, una versión antigua reintentando o alguien usando el panel muy
+            rápido; no suele ser un fallo grave.
+          query: >-
+            sum by (deployment_environment_name) (count_over_time({service_name="classroompath-gateway", deployment_environment_name=~"__ENVIRONMENTS__"} | http_response_status_code = 429 | (openpath_rate_limit_bucket =~ "global|agent_delivery" or http_route =~ "^(/w|/api/machines/events|/api/requests/submit|/api/machines/app-requests|/api/machines/app-requests/:id)$") [10m]))
+          unit: rechazos
+        labels: {}
+        notification_settings:
+          receiver: telegram-avisos
+          group_by:
+            [
+              alertname,
+              grafana_folder,
+              deployment_environment_name,
+              service_name,
+              service_version,
+              usage_source,
+            ]
+          group_wait: 30s
+          group_interval: 1m
+          repeat_interval: 4h
+
+      - uid: classroompath-limite-gratuito
+        title: Límite gratuito
+        condition: C
+        data:
+          - refId: A
+            queryType: ''
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: grafanacloud-usage
+            model:
+              datasource:
+                type: prometheus
+                uid: grafanacloud-usage
+              editorMode: code
+              expr: >-
+                max by (usage_source, deployment_environment_name) (label_replace((grafanacloud_org_logs_usage / grafanacloud_org_logs_included_usage) * 100, "usage_source", "logs", "", "") or label_replace((grafanacloud_org_metrics_billable_series / grafanacloud_org_metrics_included_series) * 100, "usage_source", "series", "", ""))
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            queryType: ''
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              reducer: last
+              refId: B
+              settings:
+                mode: dropNN
+              type: reduce
+          - refId: C
+            queryType: ''
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params: [80]
+                    type: gte
+                  operator:
+                    type: and
+                  query:
+                    params: []
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: B
+              refId: C
+              type: threshold
+        noDataState: OK
+        execErrState: KeepLast
+        for: 1h
+        annotations:
+          summary: Estamos cerca del límite gratuito de la cuenta.
+          description: >-
+            Mira qué se está enviando más de lo normal y redúcelo antes de llegar al 100 %.
+          query: >-
+            max by (usage_source, deployment_environment_name) (label_replace((grafanacloud_org_logs_usage / grafanacloud_org_logs_included_usage) * 100, "usage_source", "logs", "", "") or label_replace((grafanacloud_org_metrics_billable_series / grafanacloud_org_metrics_included_series) * 100, "usage_source", "series", "", ""))
+          unit: '%'
+        labels: {}
+        notification_settings:
+          receiver: telegram-avisos
+          group_by:
+            [
+              alertname,
+              grafana_folder,
+              deployment_environment_name,
+              service_name,
+              service_version,
+              usage_source,
+            ]
+          active_time_intervals: [classroompath-diurno]
+          group_wait: 30s
+          group_interval: 1m
+          repeat_interval: 24h

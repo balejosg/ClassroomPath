@@ -147,7 +147,7 @@ export const VERIFY_DOMAIN_POLICY_DEFINITIONS = [
     name: 'observability-ops',
     patterns: [
       '^docker/observability/.+$',
-      '^scripts/(?:generate-observability-filter|start-observability|observability-leak-smoke)\\.(?:mjs|sh)$',
+      '^scripts/(?:generate-observability-filter|start-observability|observability-leak-smoke|apply-grafana-alerts|observability-alerts-smoke)\\.(?:mjs|sh)$',
       '^tests/observability-.+\\.test\\.ts$',
     ],
     capabilities: { ciRelevant: true, verificationScope: 'ops-regression' },
@@ -482,6 +482,7 @@ export const REGRESSION_PLAN_DEFINITIONS = {
       'tests/windows-offline-installer-volume-runtime.test.ts',
       'tests/observability-filter.test.ts',
       'tests/observability-compose.test.ts',
+      'tests/observability-alerts.test.ts',
       'tests/observability-start.test.ts',
       'tests/observability-provision.test.ts',
     ],

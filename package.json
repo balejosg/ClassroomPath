@@ -107,7 +107,8 @@
     "prepare": "husky || true",
     "observability:filter": "node scripts/generate-observability-filter.mjs",
     "observability:filter:check": "node scripts/generate-observability-filter.mjs --check",
-    "test:observability-leak": "node scripts/observability-leak-smoke.mjs"
+    "test:observability-leak": "node scripts/observability-leak-smoke.mjs",
+    "test:observability-alerts": "node scripts/observability-alerts-smoke.mjs"
   },
   "type": "module",
   "lint-staged": {

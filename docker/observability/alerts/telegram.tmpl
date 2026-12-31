@@ -1,0 +1,40 @@
+{{ define "classroompath.telegram" -}}
+{{- $alert := index .Alerts 0 -}}
+{{- $resolved := eq .Status "resolved" -}}
+{{- $title := index $alert.Labels "alertname" -}}
+{{- $env := index $alert.Labels "deployment_environment_name" -}}
+{{- $unit := index $alert.Annotations "unit" -}}
+{{- $since := $alert.StartsAt | tz "Europe/Madrid" | date "02/01/2006 15:04" -}}
+{{- if $resolved -}}
+✅ <b>{{ $title | html }}</b> se ha recuperado
+{{- else -}}
+🔴 <b>{{ $title | html }}</b>
+{{- end }}
+Entorno: {{ if $env }}{{ $env | html }}{{ else }}cuenta{{ end }}
+{{- with index $alert.Labels "service_name" }}
+Servicio: {{ . | html }}
+{{- end }}
+{{- with index $alert.Labels "usage_source" }}
+Afecta a: {{ if eq . "logs" }}registros{{ else if eq . "series" }}series{{ else }}{{ . | html }}{{ end }}
+{{- end }}
+{{- if $resolved -}}
+{{- $until := $alert.EndsAt | tz "Europe/Madrid" | date "02/01/2006 15:04" }}
+Desde: {{ $since }} hasta {{ $until }} (hora de Madrid)
+{{- else }}
+Desde: {{ $since }} (hora de Madrid)
+{{- with index $alert.Labels "service_version" }}
+Versión: {{ . | html }}
+{{- end }}
+{{- if $unit }}
+{{- with index $alert.Values "B" }}
+Valor: {{ printf "%.0f" . }} {{ $unit | html }}
+{{- end }}
+{{- end }}
+
+{{ index $alert.Annotations "summary" | html }}
+{{ index $alert.Annotations "description" | html }}
+
+Consulta:
+<code>{{ index $alert.Annotations "query" | html }}</code>
+{{- end }}
+{{- end }}

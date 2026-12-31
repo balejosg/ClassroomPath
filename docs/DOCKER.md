@@ -2,7 +2,7 @@
 
 > Status: maintained
 > Applies to: local and server Docker Compose deployment shape
-> Last verified: 2026-12-27
+> Last verified: 2026-12-31
 > Source of truth: `docs/DOCKER.md`
 
 Source files:
@@ -119,6 +119,80 @@ or the API log volumes. When metrics are enabled, pass both Compose files to the
 The leak smoke test is `npm run test:observability-leak`; it includes the log, queue, metrics and
 PostgreSQL session phases. Before bumping the Collector image version, repeat that test because the
 feature gate, filter and session receiver behavior must still hold.
+
+## Grafana Alerts And Telegram Notices
+
+Grafana Cloud evaluates the rules in `docker/observability/alerts/rules.yaml` and sends Telegram
+messages from `docker/observability/alerts/telegram.tmpl` (template `classroompath.telegram`). They
+live in the Grafana folder `classroompath-avisos` and all use the contact point `telegram-avisos`.
+The `environments` list at the top of `rules.yaml` controls which deployments receive alerts; it
+currently contains only `staging`, so adding `production` there later is enough when its Collector
+starts sending data.
+
+The seven rules are:
+
+- `Sin datos`: no `system_uptime_seconds` in an 8-minute window, kept for 2 minutes before
+  notifying (10 minutes in total).
+- Database down (`classroompath-base-datos-caida`): `postgresql_connection_max` missing for 3
+  minutes while the server still reports metrics; when the server is silent too, only `Sin datos`
+  fires.
+- `Disco lleno`: filesystem used space above 85 % for 10 minutes.
+- `Errores nuestros`: five or more gateway 5xx responses in 10 minutes, kept for 2 minutes before
+  notifying (so errors that appear before `Service started` during a deployment are covered),
+  suppressed when a `Service started` log appears in the same window and environment; the message
+  includes the service version when present.
+- `Reinicios repetidos`: three or more `Service started` logs for the same service in 15 minutes.
+- `Rechazos a equipos`: five or more gateway 429 responses in 10 minutes from the `global` or
+  `agent_delivery` rate-limit buckets (equipment and panel traffic) or on whitelist download,
+  event stream, domain unblock request or application unblock request routes; `auth` and
+  `onboarding` rejections are excluded.
+- Free tier limit (`classroompath-limite-gratuito`): 80 % of included logs or metrics series,
+  evaluated every minute and kept for 1 hour before notifying, repeated every 24 hours when still
+  firing. Notifications are active only during the `classroompath-diurno` time interval
+  (09:00-21:00 Europe/Madrid), so it does not send a false recovery at night.
+
+Rules are evaluated every minute. Log queries use instant mode. Count-style query results treat
+no data as OK, query errors keep the last state (`KeepLast`) and `Sin datos` alerts on missing data
+or query errors. Notifications are grouped by environment, alert, `service_name`,
+`service_version` and `usage_source`, repeated every 4 hours (24 hours for the free tier limit).
+Firing messages include what to check and the query; recovery messages only show the title,
+environment, service or usage source when present and the start/end time in Europe/Madrid.
+
+Apply them from the repository with a local, untracked env file containing `GRAFANA_SERVER` and
+`GRAFANA_TOKEN` (mode `0600`):
+
+```bash
+node scripts/apply-grafana-alerts.mjs --env-file /path/to/grafana-alerts.env
+node scripts/apply-grafana-alerts.mjs --env-file /path/to/grafana-alerts.env --apply
+```
+
+`GRAFANA_SERVER` must use HTTPS except for a local test server. Without `--apply` the script only
+prints what would change. It writes the group as a whole, so a rule removed from `rules.yaml`
+disappears, and repeating it with no file changes reports `No changes.` It only updates the
+`classroompath-avisos` folder, its rule group, the `classroompath.telegram` template and the
+`classroompath-diurno` time interval; it refuses to run when the contact point `telegram-avisos`
+is missing and never writes contact points, notification policies or datasources. The minimum
+Grafana role it needs is Editor (a Viewer token cannot apply changes).
+
+Once, in Grafana, open the `telegram-avisos` contact point and paste this in its Message field
+(with Parse mode HTML):
+
+```text
+{{ template "classroompath.telegram" . }}
+```
+
+The Telegram API token stays in Grafana and must not be copied to this repository. The template
+escapes HTML for Telegram and formats alert start times in Europe/Madrid.
+
+To silence one alert during maintenance, use Grafana's Alerting > Silences screen and match the
+`alertname` label (for example `Errores nuestros`) plus `deployment_environment_name` if only one
+environment should be silenced. Remove the silence when maintenance ends. Do not edit the rule to
+disable it permanently unless that is intended: the next apply would restore it.
+
+The static checks for the rules, template and apply script run in CI. The full Docker smoke test is
+`npm run test:observability-alerts`; it starts a pinned Grafana 13.4.0 with Prometheus and Loki, a
+fake Telegram server and short-lived test-only durations, and takes about a minute. It downloads
+an image of about 1 GB and is not part of CI.
 
 ## Nginx Proxy Manager Setup
 
