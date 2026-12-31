@@ -301,10 +301,12 @@ The shared workspace wrapper selects the maintained first pass. During developme
   `--post-production-windows-canary` remains an explicit opt-in for an additional
   local diagnostic after production health.
 - Staging deploy GHCR preflight classifies auth, missing manifest, and network
-  failures before remote mutation. For private GHCR access failures, rerun the
-  same deploy command with `STAGING_GHCR_USERNAME=<user>` and
-  `STAGING_GHCR_TOKEN="$(gh auth token)"` so the staging host can inspect the
-  release-candidate images.
+  failures before remote mutation. Release-candidate images are public, so
+  anonymous access is expected; limited `github_pat_...` tokens from `gh auth token`
+  are ignored automatically. For private GHCR access failures, rerun the same
+  deploy command with explicit `STAGING_GHCR_USERNAME=<user>` and
+  `STAGING_GHCR_TOKEN=<manual-token>` so the staging host can inspect the
+  release-candidate images. A manually supplied token is always respected.
 - Production-targeted direct diagnostics require explicit confirmation. Use
   staging by default; only pass `--environment production --confirm-production`
   for a deliberate production diagnostic, with `--base-url` only when the

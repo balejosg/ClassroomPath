@@ -1424,21 +1424,19 @@ warn_if_other_release_candidate_run_in_progress target-sha
       promotionReadyScript.includes(
         'node "$SCRIPT_DIR/deploy-targets.mjs" get production publicUrl'
       ) &&
-        promotionReadyScript.includes('DEFAULT_DEPLOY_SSH_KEY="$HOME/.ssh/classroompath_deploy"') &&
+        !promotionReadyScript.includes('DEFAULT_DEPLOY_SSH_KEY') &&
+        !promotionReadyScript.includes('classroompath_deploy') &&
         !promotionReadyScript.includes('DEPLOY_HOST must be set before production promotion'),
-      'promotion-ready should derive production host and SSH key defaults from canonical local config'
+      'promotion-ready should derive the production host default from canonical local config without a key fallback'
     );
     assert.ok(
-      productionHostReadinessScript.includes('verify_host_arch_matches_target_platform') &&
-        productionHostReadinessScript.includes('linux/arm64') &&
+      productionHostReadinessScript.includes('classroompath-read host-readiness') &&
+        productionHostReadinessScript.includes('$CLASSROOMPATH_CONTAINER_PLATFORM') &&
         productionHostReadinessScript.includes(
-          ': "${CLASSROOMPATH_DEPLOY_ROOT:?Set CLASSROOMPATH_DEPLOY_ROOT to the private production deploy root.}"'
+          'Production host readiness failed: the SSH key or server does not allow the classroompath-read host-readiness command'
         ) &&
-        productionHostReadinessScript.includes('app_dir="${deploy_root%/}/app"') &&
-        productionHostReadinessScript.includes('test -d "$app_dir/.git"') &&
-        productionHostReadinessScript.includes('docker compose version') &&
-        productionHostReadinessScript.includes('docker info') &&
-        productionHostReadinessScript.includes('current-images.env') &&
+        !productionHostReadinessScript.includes('REMOTE_CHECK') &&
+        !productionHostReadinessScript.includes('CLASSROOMPATH_DEPLOY_ROOT') &&
         !productionHostReadinessScript.includes('qemu-x86_64')
     );
     assert.ok(
@@ -1508,10 +1506,9 @@ warn_if_other_release_candidate_run_in_progress target-sha
       productionHostReadinessScript.includes(
         'DEPLOY_HOST="${1:-${DEPLOY_HOST:-$(resolve_default_deploy_host)}}"'
       ) &&
-        productionHostReadinessScript.includes(
-          'DEFAULT_DEPLOY_SSH_KEY="$HOME/.ssh/classroompath_deploy"'
-        ),
-      'production host readiness should default to canonical production host and key when available'
+        !productionHostReadinessScript.includes('DEFAULT_DEPLOY_SSH_KEY') &&
+        !productionHostReadinessScript.includes('classroompath_deploy'),
+      'production host readiness should default only the canonical production host, never a local key path'
     );
     assert.ok(
       promotionReadyScript.includes('STAGING_SSH_CONFIG="${STAGING_SSH_CONFIG:-/dev/null}"') &&

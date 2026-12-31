@@ -77,12 +77,12 @@ export function createSshRemoteFileReader({ env, run = execFileAsync }) {
       .replace(/^https?:\/\//, '')
       .split('/')[0];
   const user = env.DEPLOY_USER;
-  const keyPath = (env.DEPLOY_SSH_KEY || join(homedir(), '.ssh', 'classroompath_deploy')).replace(
-    /^~(?=\/)/,
-    homedir()
-  );
+  const keyPath = String(env.DEPLOY_SSH_KEY ?? '').replace(/^~(?=\/)/, homedir());
   if (!host || !user) {
     throw new Error('DEPLOY_HOST (or production publicUrl) and DEPLOY_USER must be configured');
+  }
+  if (!keyPath) {
+    throw new Error('DEPLOY_SSH_KEY must be set for production host state verification');
   }
   if (!existsSync(keyPath)) {
     throw new Error('Production SSH key not found (set DEPLOY_SSH_KEY)');

@@ -824,6 +824,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [deploy-production, resolve-release-images, prepare-production-recovery]
     if: always() && needs.deploy-production.result == 'failure'
+    environment: production
     permissions:
       contents: read
 
@@ -1320,6 +1321,8 @@ jobs:
         prepare-production-recovery,
       ]
     if: always() && needs.prepare-production-recovery.result == 'success' && ((needs.deploy-production.result == 'failure' && (needs.deploy-production.outputs.durable_phase != 'COMMITTED' || needs.deploy-production.outputs.durable_candidate_sha != github.sha || needs.deploy-production.outputs.durable_release_id != needs.resolve-release-images.outputs.release_id || needs.deploy-production.outputs.durable_transaction_id != needs.deploy-production.outputs.transaction_id)) || needs.smoke-test-production.result == 'failure' || (needs.windows-production-bootstrap-canary.result == 'failure' && (needs.windows-production-bootstrap-canary.outputs.failure_class != 'infra' || needs.windows-production-bootstrap-canary-retry.result == 'failure')))
+    # No approval gate: rollback stays immediate while the full key lives only in this environment.
+    environment: production
     permissions:
       contents: read
       packages: read

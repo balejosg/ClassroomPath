@@ -57,11 +57,6 @@ DEPLOY_SSH_STRICT_HOSTKEY="${DEPLOY_SSH_STRICT_HOSTKEY:-accept-new}"
 : "${CLASSROOMPATH_DEPLOY_ROOT:?Set CLASSROOMPATH_DEPLOY_ROOT to the private production deploy root.}"
 PRODUCTION_DEPLOY_ROOT="$CLASSROOMPATH_DEPLOY_ROOT"
 PRODUCTION_CURRENT_STATE_PATH="${PRODUCTION_DEPLOY_ROOT%/}/release-state/current-images.env"
-DEFAULT_DEPLOY_SSH_KEY="$HOME/.ssh/classroompath_deploy"
-
-if [ -z "${DEPLOY_SSH_KEY:-}" ] && [ -f "$DEFAULT_DEPLOY_SSH_KEY" ]; then
-  DEPLOY_SSH_KEY="$DEFAULT_DEPLOY_SSH_KEY"
-fi
 
 if [ -z "${STAGING_SSH_KEY:-}" ]; then
   die "STAGING_SSH_KEY not set (set it in .env.local or export it)" 1

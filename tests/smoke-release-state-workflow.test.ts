@@ -84,7 +84,19 @@ function runProductionWorkflowReader(deployRoot: string) {
   symlinkSync(join(process.cwd(), 'scripts'), join(workingRoot, 'scripts'));
   writeFileSync(
     join(fakeBin, 'ssh'),
-    ['#!/usr/bin/env bash', 'remote_command="${!#}"', 'bash -c "$remote_command"', ''].join('\n'),
+    [
+      '#!/usr/bin/env bash',
+      'set -euo pipefail',
+      'remote_command="${!#}"',
+      'if [ "$remote_command" = "classroompath-read smoke-release-state" ]; then',
+      `  rendered="$(bash "$(pwd)/scripts/lib/smoke-release-state-reader.sh" render ${JSON.stringify(join(deployRoot, 'release-state'))})"`,
+      '  bash -c "$rendered"',
+      '  exit $?',
+      'fi',
+      'echo "unexpected remote command: $remote_command" >&2',
+      'exit 2',
+      '',
+    ].join('\n'),
     { mode: 0o700 }
   );
   writeFileSync(outputFile, '', 'utf8');
@@ -94,7 +106,6 @@ function runProductionWorkflowReader(deployRoot: string) {
     cwd: workingRoot,
     encoding: 'utf8',
     env: sanitizeGitEnv({
-      CLASSROOMPATH_DEPLOY_ROOT: deployRoot,
       GITHUB_OUTPUT: outputFile,
       PATH: `${fakeBin}:${process.env.PATH ?? ''}`,
     }),
@@ -110,24 +121,26 @@ afterEach(() => {
 });
 
 describe('Smoke Tests exact deployed release reader', () => {
-  test('both workflow readers invoke the shared real command generator', () => {
+  test('staging renders the shared reader while production sends the fixed read order', () => {
     const workflow = readProjectWorkflow('.github/workflows/smoke-tests.yml');
-    const cases = [
-      ['resolve-staging-release', 'Read exact current staging Release Bundle state'],
-      ['resolve-production-release', 'Read exact current production Release Bundle state'],
-    ] as const;
+    const stagingStep = findWorkflowStepByName(
+      findWorkflowJob(workflow, 'resolve-staging-release'),
+      'Read exact current staging Release Bundle state'
+    );
+    const productionStep = findWorkflowStepByName(
+      findWorkflowJob(workflow, 'resolve-production-release'),
+      'Read exact current production Release Bundle state'
+    );
+    const stagingScript = String(stagingStep.run ?? '');
+    const productionScript = String(productionStep.run ?? '');
 
-    for (const [jobName, stepName] of cases) {
-      const step = findWorkflowStepByName(findWorkflowJob(workflow, jobName), stepName);
-      const script = String(step.run ?? '');
-      assert.match(script, /smoke-release-state-reader\.sh\s+\\?\s*render/);
-      assert.doesNotMatch(script, /\\\$state_root/);
-      if (jobName === 'resolve-staging-release') {
-        assert.match(script, /render\s+\\?\s*\/srv\/classroompath\/release-state/);
-      } else {
-        assert.match(script, /render "\$state_root"/);
-      }
-    }
+    assert.match(stagingScript, /smoke-release-state-reader\.sh\s+\\?\s*render/);
+    assert.doesNotMatch(stagingScript, /\\\$state_root/);
+    assert.match(stagingScript, /render\s+\\?\s*\/srv\/classroompath\/release-state/);
+
+    assert.match(productionScript, /"classroompath-read smoke-release-state"/);
+    assert.doesNotMatch(productionScript, /smoke-release-state-reader\.sh/);
+    assert.doesNotMatch(productionScript, /CLASSROOMPATH_DEPLOY_ROOT/);
   });
 
   test('jobs that hand the release identity to other jobs do not read the SSH port as a secret', () => {

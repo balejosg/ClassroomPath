@@ -28,7 +28,6 @@ Environment:
   DEPLOY_SSH_KEY              Private key path
   DEPLOY_SSH_CONFIG           SSH client config file (default: /dev/null)
   DEPLOY_SSH_STRICT_HOSTKEY   StrictHostKeyChecking value (default: accept-new)
-  CLASSROOMPATH_DEPLOY_ROOT   Production deploy root from private config
 EOF
 }
 
@@ -50,12 +49,6 @@ DEPLOY_PORT="${DEPLOY_PORT:-22}"
 DEPLOY_USER="${DEPLOY_USER:-}"
 DEPLOY_SSH_CONFIG="${DEPLOY_SSH_CONFIG:-/dev/null}"
 DEPLOY_SSH_STRICT_HOSTKEY="${DEPLOY_SSH_STRICT_HOSTKEY:-accept-new}"
-: "${CLASSROOMPATH_DEPLOY_ROOT:?Set CLASSROOMPATH_DEPLOY_ROOT to the private production deploy root.}"
-DEFAULT_DEPLOY_SSH_KEY="$HOME/.ssh/classroompath_deploy"
-
-if [ -z "${DEPLOY_SSH_KEY:-}" ] && [ -f "$DEFAULT_DEPLOY_SSH_KEY" ]; then
-  DEPLOY_SSH_KEY="$DEFAULT_DEPLOY_SSH_KEY"
-fi
 
 if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
   usage
@@ -97,66 +90,16 @@ SSH_CMD=(
 
 log_info "Checking production host candidate: ${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PORT}"
 
-"${SSH_CMD[@]}" "TARGET_CONTAINER_PLATFORM=$CLASSROOMPATH_CONTAINER_PLATFORM CLASSROOMPATH_DEPLOY_ROOT='$CLASSROOMPATH_DEPLOY_ROOT' bash -s" <<'REMOTE_CHECK'
-set -euo pipefail
+set +e
+"${SSH_CMD[@]}" "classroompath-read host-readiness ${CLASSROOMPATH_CONTAINER_PLATFORM}"
+readiness_status="$?"
+set -e
 
-fail() {
-  printf '[ERROR] %s\n' "$*" >&2
-  exit 1
-}
-
-info() {
-  printf '[INFO] %s\n' "$*"
-}
-
-verify_host_arch_matches_target_platform() {
-  local target_platform="${TARGET_CONTAINER_PLATFORM:-}"
-  local host_arch=""
-
-  host_arch="$(uname -m 2>/dev/null || true)"
-  case "$target_platform:$host_arch" in
-    linux/amd64:x86_64|linux/amd64:amd64)
-      info "Host architecture matches $target_platform ($host_arch)"
-      return 0
-      ;;
-    linux/arm64:aarch64|linux/arm64:arm64)
-      info "Host architecture matches $target_platform ($host_arch)"
-      return 0
-      ;;
-  esac
-
-  fail "Host architecture $host_arch does not match target container platform $target_platform"
-}
-
-verify_host_arch_matches_target_platform
-
-deploy_root="$CLASSROOMPATH_DEPLOY_ROOT"
-app_dir="${deploy_root%/}/app"
-state_dir="${deploy_root%/}/release-state"
-
-for required_cmd in bash git docker; do
-  command -v "$required_cmd" >/dev/null 2>&1 || fail "Missing required command: $required_cmd"
-done
-
-docker compose version >/dev/null 2>&1 || fail "Missing required Docker Compose plugin"
-
-test -d "$deploy_root" || fail "Missing $deploy_root"
-test -d "$app_dir/.git" || fail "Missing git checkout at $app_dir"
-test -d "$app_dir/docker" || fail "Missing compose directory at $app_dir/docker"
-test -r "$app_dir/config/.env" || fail "Missing readable runtime env file at $app_dir/config/.env"
-
-if [ -f "$state_dir/current-images.env" ]; then
-  grep -q '^APP_SHA=' "$state_dir/current-images.env" \
-    || fail "Production current-images.env exists but does not include APP_SHA"
-  info "Production release state is present"
-else
-  info "Production current-images.env is absent; first promotion will use git diff risk detection without a production-state base"
+if [ "$readiness_status" -eq 126 ] || [ "$readiness_status" -eq 127 ]; then
+  die "Production host readiness failed: the SSH key or server does not allow the classroompath-read host-readiness command (exit $readiness_status)" "$readiness_status"
 fi
-
-git -C "$app_dir" rev-parse --is-inside-work-tree >/dev/null
-docker info >/dev/null 2>&1 || fail "Docker daemon is not reachable by this SSH user"
-
-info "Production host candidate passed read-only readiness checks"
-REMOTE_CHECK
+if [ "$readiness_status" -ne 0 ]; then
+  die "Production host readiness failed (exit $readiness_status)" "$readiness_status"
+fi
 
 log_success "Production host candidate is ready for $CLASSROOMPATH_CONTAINER_PLATFORM promotion gates"

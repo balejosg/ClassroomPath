@@ -52,11 +52,6 @@ DEPLOY_SSH_CONFIG="${DEPLOY_SSH_CONFIG:-/dev/null}"
 DEPLOY_SSH_STRICT_HOSTKEY="${DEPLOY_SSH_STRICT_HOSTKEY:-accept-new}"
 : "${CLASSROOMPATH_DEPLOY_ROOT:?Set CLASSROOMPATH_DEPLOY_ROOT to the private production deploy root.}"
 PRODUCTION_CURRENT_STATE_PATH="${CLASSROOMPATH_DEPLOY_ROOT%/}/release-state/current-images.env"
-DEFAULT_DEPLOY_SSH_KEY="$HOME/.ssh/classroompath_deploy"
-
-if [ -z "${DEPLOY_SSH_KEY:-}" ] && [ -f "$DEFAULT_DEPLOY_SSH_KEY" ]; then
-  DEPLOY_SSH_KEY="$DEFAULT_DEPLOY_SSH_KEY"
-fi
 
 if [ -z "$DEPLOY_USER" ]; then
   die "DEPLOY_USER must be set before production target preflight" 1

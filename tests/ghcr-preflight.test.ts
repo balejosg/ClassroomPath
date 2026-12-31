@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -247,3 +248,154 @@ async function runCommand(args: string[], dependencies = {}) {
 
   return { ...result, stdout, stderr };
 }
+
+describe('shared staging GHCR auth resolution', () => {
+  const helperPath = join(process.cwd(), 'scripts/lib/staging-ghcr-auth.sh');
+  const runtimeHelperPath = join(process.cwd(), 'scripts/lib/staging-deploy-local-runtime.sh');
+  const commonHelperPath = join(process.cwd(), 'scripts/lib/common.sh');
+
+  function cleanStagingGhcrEnv(overrides: Record<string, string> = {}) {
+    const env: Record<string, string | undefined> = { ...process.env };
+    delete env.STAGING_GHCR_USERNAME;
+    delete env.STAGING_GHCR_TOKEN;
+    return { ...env, ...overrides } as NodeJS.ProcessEnv;
+  }
+
+  function runResolver({
+    ghOutput,
+    ghPresent = true,
+    env = {},
+  }: {
+    ghOutput?: string;
+    ghPresent?: boolean;
+    env?: Record<string, string>;
+  }) {
+    const dir = mkdtempSync(join(tmpdir(), 'classroompath-staging-ghcr-auth-'));
+    if (ghPresent) {
+      const fakeGh = join(dir, 'gh');
+      writeFileSync(
+        fakeGh,
+        ghOutput === undefined
+          ? '#!/usr/bin/env bash\nexit 0\n'
+          : `#!/usr/bin/env bash\nprintf '%s\\n' ${JSON.stringify(ghOutput)}\n`
+      );
+      chmodSync(fakeGh, 0o755);
+    }
+    const path = ghPresent ? `${dir}:${process.env.PATH ?? ''}` : dir;
+    return spawnSync(
+      '/bin/bash',
+      [
+        '-c',
+        [
+          'set -euo pipefail',
+          'source "$1"',
+          'resolve_staging_ghcr_auth',
+          'printf "%s\\n%s\\n" "$STAGING_GHCR_USERNAME" "$STAGING_GHCR_TOKEN"',
+        ].join('\n'),
+        'ghcr-auth-fixture',
+        helperPath,
+      ],
+      {
+        encoding: 'utf8',
+        env: cleanStagingGhcrEnv({ PATH: path, ...env }),
+      }
+    );
+  }
+
+  function expectCredentials(
+    result: ReturnType<typeof spawnSync>,
+    username: string,
+    token: string
+  ) {
+    assert.equal(result.status, 0, String(result.stderr ?? ''));
+    assert.deepEqual(
+      String(result.stdout ?? '')
+        .split('\n')
+        .slice(0, 2),
+      [username, token]
+    );
+  }
+
+  it('leaves both variables defined and empty for a limited github_pat_ token from gh', () => {
+    expectCredentials(runResolver({ ghOutput: 'github_pat_fixture' }), '', '');
+  });
+
+  it('leaves both variables defined and empty when gh is not installed', () => {
+    expectCredentials(runResolver({ ghPresent: false }), '', '');
+  });
+
+  it('leaves both variables defined and empty when gh returns no token', () => {
+    expectCredentials(runResolver({ ghOutput: undefined }), '', '');
+  });
+
+  it('uses a classic gh token with the default GHCR username', () => {
+    expectCredentials(runResolver({ ghOutput: 'gho_classic' }), 'balejosg', 'gho_classic');
+  });
+
+  it('respects a manual token and username together', () => {
+    expectCredentials(
+      runResolver({
+        ghOutput: 'github_pat_fixture',
+        env: {
+          STAGING_GHCR_USERNAME: 'manual-user',
+          STAGING_GHCR_TOKEN: 'manual-token',
+        },
+      }),
+      'manual-user',
+      'manual-token'
+    );
+  });
+
+  it('defaults the username for a manual token without touching the token', () => {
+    expectCredentials(
+      runResolver({
+        ghOutput: 'github_pat_fixture',
+        env: { STAGING_GHCR_TOKEN: 'manual-token' },
+      }),
+      'balejosg',
+      'manual-token'
+    );
+  });
+
+  it('keeps staging local runtime env rendering working under set -u after a limited gh token', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'classroompath-staging-ghcr-runtime-'));
+    const fakeGh = join(dir, 'gh');
+    writeFileSync(fakeGh, "#!/usr/bin/env bash\nprintf '%s\\n' 'github_pat_fixture'\n");
+    chmodSync(fakeGh, 0o755);
+    const result = spawnSync(
+      '/bin/bash',
+      [
+        '-c',
+        [
+          'set -euo pipefail',
+          'source "$1"',
+          'source "$2"',
+          'source "$3"',
+          'runtime_policy() { return 0; }',
+          'STAGING_IMAGE_MODE=release-candidate',
+          'STAGING_USE_RELEASE_CANDIDATE=1',
+          'STAGING_RELEASE_SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+          'STAGING_RELEASE_RUN_ID=123',
+          'STAGING_RELEASE_REPOSITORY=example/repo',
+          'STAGING_RELEASE_MANIFEST_B64=fixture',
+          'STAGING_DEPLOY_PAYLOAD_B64=fixture',
+          'CANONICAL_STAGING_URL=https://staging.example.test',
+          'resolve_staging_ghcr_auth',
+          'build_staging_remote_env_cmd >/dev/null',
+          'test -z "$STAGING_GHCR_USERNAME"',
+          'test -z "$STAGING_GHCR_TOKEN"',
+        ].join('\n'),
+        'ghcr-runtime-fixture',
+        helperPath,
+        runtimeHelperPath,
+        commonHelperPath,
+      ],
+      {
+        encoding: 'utf8',
+        env: cleanStagingGhcrEnv({ PATH: `${dir}:${process.env.PATH ?? ''}` }),
+      }
+    );
+    assert.equal(result.status, 0, String(result.stderr ?? ''));
+    assert.equal(result.stdout, '');
+  });
+});

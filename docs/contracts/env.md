@@ -214,7 +214,7 @@ Optional:
 - `STAGING_SMOKE_URL`
 - `STAGING_IMAGE_MODE`: `release-candidate` or `source-build`
 - `STAGING_GHCR_USERNAME`
-- `STAGING_GHCR_TOKEN`
+- `STAGING_GHCR_TOKEN`: public images need no token; limited `github_pat_...` tokens obtained from `gh` are ignored and a manually supplied token is respected
 - `CP_BILLING_MODE`
 - `CP_PLATFORM_ADMIN_EMAILS`
 

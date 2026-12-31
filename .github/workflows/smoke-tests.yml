@@ -144,20 +144,15 @@ jobs:
       - name: Read exact current production Release Bundle state
         id: state
         shell: bash
-        env:
-          CLASSROOMPATH_DEPLOY_ROOT: ${{ vars.CLASSROOMPATH_DEPLOY_ROOT }}
         run: |
           set -euo pipefail
-          test -n "$CLASSROOMPATH_DEPLOY_ROOT"
-          state_root="${CLASSROOMPATH_DEPLOY_ROOT%/}/release-state"
           source scripts/lib/github-actions-remote.sh
-          state_command="$(bash scripts/lib/smoke-release-state-reader.sh render "$state_root")"
           github_actions_remote_ssh \
             ~/.ssh/classroompath-production-smoke \
             "${{ steps.resolve.outputs.port }}" \
             "${{ steps.resolve.outputs.user }}" \
             "${{ steps.resolve.outputs.ip }}" \
-            "$state_command" \
+            "classroompath-read smoke-release-state" \
             > deployed-release-state.env
           pointer_release_id="$(sed -n 's/^POINTER_RELEASE_ID=//p' deployed-release-state.env | head -n 1)"
           test -n "$pointer_release_id"

@@ -55,6 +55,16 @@ the operator-private config below.
 Run `npm run verify:operator-config` first to check `.env.local` for missing or placeholder
 operator vars in one pass, before starting a promotion attempt.
 
+### Deployment SSH key scopes
+
+`DEPLOY_SSH_KEY` exists twice. The repository secret is a read-only key restricted on the server to
+the fixed commands in `config/production-readonly-commands.json`; read-only workflows, status
+scripts, preflights, and canaries use it. The `production` environment defines its own
+`DEPLOY_SSH_KEY` secret, which overrides the repository secret inside `deploy-production`,
+`rollback-production`, and `production-deploy-diagnostics`. Only those three jobs write to the
+server or run recovery diagnostics. The environment requires no approval, so rollback remains
+immediate.
+
 **Private config files (untracked, never committed):**
 
 - `.env.local` -- operator-private environment variables. Required keys:

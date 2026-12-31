@@ -33,7 +33,7 @@ How to write new integration tests: see [`docs/runbooks/write-integration-tests.
 
 Tests that read `.github/workflows/*.yml` YAML or promotion-related shell scripts. Expect breakage on any workflow or deploy-script edit.
 
-**Files in this category: 20**
+**Files in this category: 21**
 
 | Test file                                                | Lines | Guards                                                                                                                                                                                                                                                                                           | Breaks when                                                                           |
 | -------------------------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
@@ -57,6 +57,7 @@ Tests that read `.github/workflows/*.yml` YAML or promotion-related shell script
 | release-promote-resume.test.ts                           | 1001  | release:promote --resume/--from-step/--only parsing, skip sets and gate enforcement                                                                                                                                                                                                              | release-promote.mjs flag handling changes                                             |
 | smoke-release-state-workflow.test.ts                     | 233   | Smoke Tests workflow reads exact deployed release state through shared command generator                                                                                                                                                                                                         | smoke-tests workflow or release-state reader changes                                  |
 | production-durable-state-workflow.test.ts                | 326   | production rollback workflow requires exact durable COMMITTED identity and recovery transport                                                                                                                                                                                                    | deploy workflow or rollback scripts change                                            |
+| production-readonly-key.test.ts [ops-contract]           | 1219  | `config/production-readonly-commands.json`: only three production jobs use `environment: production`; other `DEPLOY_SSH_KEY` jobs send only closed read-only commands and env keys; scripts run against fake SSH; no retired default key fallback                                                | Read-only contract, workflows, SSH helpers, or operator scripts change                |
 
 ---
 

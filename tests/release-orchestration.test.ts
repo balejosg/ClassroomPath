@@ -1135,7 +1135,10 @@ describe('deploy-staging exact-release skip', () => {
         script
           .replace(/^test -s [^&]+&& set -a && \. [^&]+&& set \+a/u, 'true')
           .replace(/npm run --silent verify:staging-exact[^;]*;/u, 'false;')
-          .replace(/STAGING_GHCR_USERNAME=[^;]*;/u, '(exit 7);'),
+          .replace(
+            /source scripts\/lib\/staging-ghcr-auth\.sh && resolve_staging_ghcr_auth && npm run deploy:staging[^;]*;/u,
+            '(exit 7);'
+          ),
       ],
       {
         encoding: 'utf8',

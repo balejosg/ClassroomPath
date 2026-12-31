@@ -1,0 +1,24 @@
+{
+  "commands": [
+    "true",
+    "uname -m",
+    "cat '{root}/release-state/current-images.env'",
+    "cat '{root}/release-state/deployment-phase.env'",
+    "cat \"{root}/release-state/current-images.env\"",
+    "cat \"{root}/release-state/deployment-phase.env\"",
+    "test -f {root}/release-state/current-images.env && cat {root}/release-state/current-images.env",
+    "test -r '{root}/release-state/current-images.env' && grep -q '^APP_SHA=' '{root}/release-state/current-images.env'",
+    "test -f '{root}/release-state/current-images.env'",
+    "classroompath-read smoke-release-state",
+    "classroompath-read host-readiness linux/amd64",
+    "classroompath-read host-readiness linux/arm64"
+  ],
+  "envKeys": [
+    "CP_BILLING_MODE",
+    "CP_CLIENT_CANARY_ADMIN_TOKEN",
+    "STRIPE_WEBHOOK_SECRET",
+    "OPENPATH_LINUX_AGENT_VERSION",
+    "OPENPATH_LINUX_AGENT_APT_SUITE"
+  ],
+  "envCommand": "grep '^{key}=' '{root}/app/config/.env' | sed 's/^{key}=//' | head -n1"
+}

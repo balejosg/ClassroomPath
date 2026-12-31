@@ -8,8 +8,9 @@
  *
  * Covers the full set of operator vars read by:
  *   - `scripts/deploy-staging-local.sh` (STAGING_*)
- *   - `scripts/deploy-production-remote.sh`, `scripts/preflight-production-promotion-target.sh`,
- *     `scripts/verify-production-host-readiness.sh` (CLASSROOMPATH_DEPLOY_ROOT, DEPLOY_*)
+ *   - `scripts/deploy-production-remote.sh`, `scripts/preflight-production-promotion-target.sh`
+ *     (CLASSROOMPATH_DEPLOY_ROOT, DEPLOY_*)
+ *   - `scripts/verify-production-host-readiness.sh` (DEPLOY_*)
  *   - `scripts/run-windows-ajax-direct.mjs`, `scripts/prepromotion-windows-evidence.mjs`,
  *     `scripts/lib/release-status-collector.mjs` (PROXMOX_*, WINDOWS_RUNNER_*)
  *
@@ -94,7 +95,7 @@ export const OPERATOR_CONFIG_VARS = [
     stage: 'production',
     required: false,
     purpose:
-      'Path to the SSH private key for production (defaults to ~/.ssh/classroompath_deploy).',
+      'Path to the SSH private key for production. A read-only key is sufficient except for run-windows-ajax-direct.mjs.',
   },
   {
     name: 'DEPLOY_PORT',

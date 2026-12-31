@@ -75,7 +75,7 @@ export async function runStep({ id, command, env = {}, cwd = process.cwd() }) {
 
 /** @param {any} options */
 const STAGING_DEPLOY_COMMAND =
-  'STAGING_GHCR_USERNAME="${STAGING_GHCR_USERNAME:-balejosg}" STAGING_GHCR_TOKEN="${STAGING_GHCR_TOKEN:-$(gh auth token)}" npm run deploy:staging -- --rc-run-id "$STAGING_RELEASE_RUN_ID"';
+  'source scripts/lib/staging-ghcr-auth.sh && resolve_staging_ghcr_auth && npm run deploy:staging -- --rc-run-id "$STAGING_RELEASE_RUN_ID"';
 
 // The GitHub promotion and the nightly share one concurrency group, which a workstation
 // cannot join: refuse to deploy staging from here while either of them is active.

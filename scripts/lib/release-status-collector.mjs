@@ -462,10 +462,7 @@ function resolveStagingAccess(env) {
 }
 
 function resolveProductionAccess(env) {
-  const key =
-    env.RELEASE_STATUS_PRODUCTION_SSH_KEY ||
-    env.DEPLOY_SSH_KEY ||
-    `${env.HOME}/.ssh/classroompath_deploy`;
+  const key = env.RELEASE_STATUS_PRODUCTION_SSH_KEY || env.DEPLOY_SSH_KEY || '';
   return {
     host: env.DEPLOY_HOST || PLACEHOLDER_HOSTS.DEPLOY,
     user: env.DEPLOY_USER || 'deploy',

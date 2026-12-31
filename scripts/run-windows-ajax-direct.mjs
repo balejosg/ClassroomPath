@@ -660,7 +660,7 @@ function resolveRemoteAccess(environment, env) {
     host: assertRealOperatorHost(deployHost, { source: 'DEPLOY_HOST' }),
     user: env.DEPLOY_USER ?? 'deploy',
     port: env.DEPLOY_PORT ?? '22',
-    key: expandTilde(env.DEPLOY_SSH_KEY ?? `${process.env.HOME}/.ssh/classroompath_deploy`),
+    key: expandTilde(env.DEPLOY_SSH_KEY ?? ''),
   };
 }
 
