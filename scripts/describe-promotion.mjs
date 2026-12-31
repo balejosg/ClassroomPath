@@ -106,7 +106,25 @@ function cleanTelegramSecret(name, value) {
   return cleaned;
 }
 
-async function sendTelegramNotice({ message, env, fetchImpl, log }) {
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+}
+
+function buildPromotionApprovalReplyMarkup({ runUrl, expectedRepo }) {
+  const repo = String(expectedRepo ?? '').trim();
+  if (!repo) return '';
+  const candidate = String(runUrl ?? '');
+  const expectedPattern = new RegExp(
+    `^https://github\\.com/${escapeRegExp(repo)}/actions/runs/\\d+$`,
+    'u'
+  );
+  if (!expectedPattern.test(candidate)) return '';
+  return JSON.stringify({
+    inline_keyboard: [[{ text: 'Revisar y aprobar', url: candidate }]],
+  });
+}
+
+export async function sendTelegramNotice({ message, runUrl = '', repo = '', env, fetchImpl, log }) {
   let token;
   let chatId;
   let apiBase;
@@ -130,13 +148,28 @@ async function sendTelegramNotice({ message, env, fetchImpl, log }) {
     return { sent: false, error: reason };
   }
 
-  try {
+  const expectedRepo = String(repo || env.GITHUB_REPOSITORY || '').trim();
+  const replyMarkup = buildPromotionApprovalReplyMarkup({ runUrl, expectedRepo });
+  if (!replyMarkup) {
+    log('Telegram notice sent without approval button: run URL is not valid for this repository');
+  }
+
+  const sendMessage = async (markup) => {
     const body = new URLSearchParams({ chat_id: chatId, text: message });
-    const response = await fetchImpl(`${apiBase.replace(/\/+$/u, '')}/bot${token}/sendMessage`, {
+    if (markup) body.set('reply_markup', markup);
+    return fetchImpl(`${apiBase.replace(/\/+$/u, '')}/bot${token}/sendMessage`, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: body.toString(),
     });
+  };
+
+  try {
+    let response = await sendMessage(replyMarkup);
+    if (replyMarkup && response.status === 400) {
+      log('Telegram promotion approval button rejected (HTTP 400); retrying without button');
+      response = await sendMessage('');
+    }
     if (!response.ok) {
       throw new Error(`Telegram sendMessage failed (HTTP ${response.status})`);
     }
@@ -252,7 +285,7 @@ function readRequiredOpenpathSha(runGit, ref, label) {
 
 export async function describePromotion({
   rcRunId = '',
-  repo = DEFAULT_REPO,
+  repo = '',
   stateFile = '',
   promotedSha = '',
   runUrl = '',
@@ -279,8 +312,9 @@ export async function describePromotion({
   if (!stateFile) {
     throw new Error('--state-file is required');
   }
+  const targetRepo = String(repo || env.GITHUB_REPOSITORY || DEFAULT_REPO).trim();
 
-  const run = viewRun({ repo, runId: normalizedRcRunId });
+  const run = viewRun({ repo: targetRepo, runId: normalizedRcRunId });
   assertSuccessfulReleaseCandidateRun(run, normalizedRcRunId);
   const candidateSha = String(run?.headSha ?? run?.head_sha ?? '').trim();
   if (!/^[0-9a-f]{40}$/u.test(candidateSha)) {
@@ -322,7 +356,7 @@ export async function describePromotion({
     const resultFile = join(checkRoot, 'fleet-soak-result.json');
     const checkResult = await runCandidateChecks({
       rcRunId: normalizedRcRunId,
-      repo,
+      repo: targetRepo,
       env,
       resultFile,
     });
@@ -412,7 +446,14 @@ export async function describePromotion({
   /** @type {{ sent: boolean, error: string | null }} */
   let telegram = { sent: false, error: null };
   if (sendTelegram) {
-    telegram = await sendTelegramNotice({ message, env, fetchImpl, log });
+    telegram = await sendTelegramNotice({
+      message,
+      runUrl,
+      repo: targetRepo,
+      env,
+      fetchImpl,
+      log,
+    });
   }
 
   return {
@@ -436,13 +477,24 @@ async function main() {
     console.log(
       'Usage: node scripts/describe-promotion.mjs --rc-run-id <id> --state-file <state.json> --promoted-sha <sha> [--repo <owner/repo>] [--run-url <url>] [--message-file <path>] [--send-telegram]'
     );
-    console.log('       node scripts/describe-promotion.mjs --send-message-file <path>');
+    console.log(
+      '       node scripts/describe-promotion.mjs --send-message-file <path> [--run-url <url>] [--repo <owner/repo>]'
+    );
     return;
   }
   if (options.sendMessageFile) {
     const message = readFileSync(options.sendMessageFile, 'utf8').trimEnd();
+    const runUrl =
+      options.runUrl ||
+      process.env.RUN_URL ||
+      (process.env.GITHUB_SERVER_URL && process.env.GITHUB_REPOSITORY && process.env.GITHUB_RUN_ID
+        ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`
+        : '');
+    const repo = options.repo || process.env.GITHUB_REPOSITORY || DEFAULT_REPO;
     await sendTelegramNotice({
       message,
+      runUrl,
+      repo,
       env: process.env,
       fetchImpl: fetch,
       log: console.log,

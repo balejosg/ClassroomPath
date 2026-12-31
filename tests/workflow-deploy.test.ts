@@ -640,6 +640,11 @@ describe('Deploy workflow contracts', () => {
     const notifyStep = findWorkflowStepByName(describeJob, 'Notify promotion ready on Telegram');
     assert.equal(notifyStep['continue-on-error'], true);
     assert.match(String(notifyStep.run), /--send-message-file/u);
+    assert.equal(
+      notifyStep.env?.RUN_URL,
+      '${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}'
+    );
+    assert.doesNotMatch(String(notifyStep.run), /\$\{\{/u);
     assert.equal(notifyStep.env?.TELEGRAM_BOT_TOKEN, '${{ secrets.TELEGRAM_BOT_TOKEN }}');
     assert.equal(notifyStep.env?.TELEGRAM_CHAT_ID, '${{ secrets.TELEGRAM_CHAT_ID }}');
     assert.ok(

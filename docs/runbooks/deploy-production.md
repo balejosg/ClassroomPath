@@ -48,6 +48,12 @@ When the classroom canary is approved, the operator gets a Telegram message with
    **Production Approval Rehearsal** only if you launched that rehearsal yourself; never approve
    an unsolicited or unexpected rehearsal. Only the environment holds
    `PRODUCTION_TAG_DEPLOY_KEY`.
+
+   An agent can launch steps 1-3 for you when you ask it to, because no tag is created without
+   your approval in step 4. Approve `production-promotion` from the GitHub mobile app (the
+   notification or the Notifications tab) or by tapping **Revisar y aprobar** in the Telegram
+   notice, which opens the workflow run; the approval itself is still granted in GitHub.
+
 5. The laboratory uploads only a sanitized `state.json` artifact. The GitHub-hosted jobs download
    it under `RUNNER_TEMP`, never into the orchestrator directory; each job re-resolves the exact
    release bundle from the RC run on GitHub and validates the five-line `staging-release.env`
