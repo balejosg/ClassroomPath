@@ -1,23 +1,12 @@
-import type { Request } from 'express';
+// The gateway is always reached through an internal proxy, so the real client is
+// the first address outside these internal ranges, counted from the end of X-Forwarded-For.
+export const TRUSTED_PROXY_RANGES = ['loopback', 'linklocal', 'uniquelocal'];
 
-function headerValue(value: string | string[] | undefined): string | null {
-  if (Array.isArray(value)) {
-    return typeof value[0] === 'string' ? value[0] : null;
-  }
+type ClientIpRequest = {
+  ip?: string;
+  socket: { remoteAddress?: string };
+};
 
-  return typeof value === 'string' ? value : null;
-}
-
-export function getClientIp(
-  req: Pick<Request, 'headers' | 'socket'> & Partial<Pick<Request, 'ip'>>
-): string {
-  const xForwardedFor = headerValue(req.headers['x-forwarded-for']);
-  if (xForwardedFor) {
-    const [clientIp] = xForwardedFor.split(',');
-    if (clientIp && clientIp.trim().length > 0) {
-      return clientIp.trim();
-    }
-  }
-
+export function getClientIp(req: ClientIpRequest): string {
   return req.ip ?? req.socket.remoteAddress ?? 'unknown';
 }

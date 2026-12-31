@@ -6,6 +6,7 @@ import {
   createGatewayCorsOriginResolver,
   createGatewayCsrfProtectionMiddleware,
 } from '../gateway-hardening.js';
+import { TRUSTED_PROXY_RANGES } from '../http-request-meta.js';
 import { logger } from '../logger.js';
 import { assignRequestId, REQUEST_ID_HEADER } from '../request-id.js';
 
@@ -19,6 +20,7 @@ export function registerGatewayBaseMiddleware(
   app: Express,
   options: GatewayBaseMiddlewareOptions
 ): void {
+  app.set('trust proxy', TRUSTED_PROXY_RANGES);
   app.disable('x-powered-by');
   app.use(assignRequestId);
   app.use(applyGatewaySecurityHeaders);

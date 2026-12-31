@@ -17,6 +17,7 @@ async function emitted(value: string): Promise<string> {
 
 async function lineFor(path: string, headers: Record<string, string> = {}): Promise<LogLine> {
   const app = express();
+  app.set('trust proxy', ['loopback', 'linklocal', 'uniquelocal']);
   app.use(logger.requestMiddleware);
   app.use((_req, res) => {
     res.send('ok');
@@ -110,11 +111,11 @@ await describe('logger', async () => {
     assert.doesNotMatch(JSON.stringify(line), /machine-token-value/u);
   });
 
-  await test('requestMiddleware prefers x-forwarded-for over req.ip when logging', async () => {
+  await test('requestMiddleware logs the last untrusted forwarded address', async () => {
     const line = await lineFor('/cp/anything', {
-      'x-forwarded-for': '198.51.100.21, 203.0.113.8',
+      'x-forwarded-for': '203.0.113.42, 198.51.100.7',
     });
 
-    assert.equal(line.ip, '198.51.100.21');
+    assert.equal(line.ip, '198.51.100.7');
   });
 });

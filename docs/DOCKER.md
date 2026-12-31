@@ -118,6 +118,11 @@ Advanced tab:
 
 - paste `docker/npm-advanced-config.txt`
 
+The gateway takes the client IP from the end of `X-Forwarded-For`: Nginx Proxy Manager appends the real
+address there, and the gateway trusts only `loopback`, `linklocal`, and `uniquelocal` hops before taking
+the first non-internal address. The gateway port must not be reachable from any other private network
+that is not trusted, or a direct client could forge that header.
+
 ## Important Notes
 
 - `docker/spa-nginx.conf` only serves static assets and SPA fallback inside the SPA container

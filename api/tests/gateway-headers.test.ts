@@ -1,6 +1,10 @@
 import assert from 'node:assert';
+import { once } from 'node:events';
+import type { AddressInfo } from 'node:net';
 import { describe, test } from 'node:test';
+import express from 'express';
 
+import { registerGatewayBaseMiddleware } from '../src/lib/gateway/base-middleware.js';
 import {
   applyGatewaySecurityHeaders,
   buildGatewayContentSecurityPolicy,
@@ -345,5 +349,91 @@ await describe('createGatewayCsrfProtectionMiddleware', async () => {
 
     assert.strictEqual(nextCalled, false);
     assert.strictEqual(res.statusCodeValue, 403);
+  });
+});
+
+await describe('createGatewayCsrfProtectionMiddleware behind the proxy', async () => {
+  const PUBLIC_ORIGIN = 'https://classroompath.test';
+
+  async function withGateway(run: (baseUrl: string) => Promise<void>): Promise<void> {
+    const app = express();
+    registerGatewayBaseMiddleware(app, {
+      corsOrigins: [PUBLIC_ORIGIN],
+      publicOrigin: PUBLIC_ORIGIN,
+      rateLimitMiddleware: null,
+    });
+    app.post('/mutate', (_req, res) => {
+      res.json({ ok: true });
+    });
+
+    const server = app.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const { port } = server.address() as AddressInfo;
+
+    try {
+      await run(`http://127.0.0.1:${String(port)}`);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  }
+
+  await test('rejects a cookie mutation from a foreign origin behind the proxy', async () => {
+    await withGateway(async (baseUrl) => {
+      const response = await fetch(`${baseUrl}/mutate`, {
+        method: 'POST',
+        headers: {
+          'X-Forwarded-Proto': 'https',
+          Origin: 'https://evil.test',
+          Cookie: 'cp_access_token=abc123',
+        },
+      });
+
+      assert.strictEqual(response.status, 403);
+    });
+  });
+
+  await test('allows a cookie mutation from the public origin behind the proxy', async () => {
+    await withGateway(async (baseUrl) => {
+      const response = await fetch(`${baseUrl}/mutate`, {
+        method: 'POST',
+        headers: {
+          'X-Forwarded-Proto': 'https',
+          Origin: PUBLIC_ORIGIN,
+          Cookie: 'cp_access_token=abc123',
+        },
+      });
+
+      assert.strictEqual(response.status, 200);
+    });
+  });
+
+  await test('uses https for the request origin behind the proxy', async () => {
+    await withGateway(async (baseUrl) => {
+      const response = await fetch(`${baseUrl}/mutate`, {
+        method: 'POST',
+        headers: {
+          'X-Forwarded-Proto': 'https',
+          Origin: baseUrl.replace(/^http:/, 'https:'),
+          Cookie: 'cp_access_token=abc123',
+        },
+      });
+
+      assert.strictEqual(response.status, 200);
+    });
+  });
+
+  await test('keeps allowing the same-host http origin without x-forwarded-proto', async () => {
+    await withGateway(async (baseUrl) => {
+      const response = await fetch(`${baseUrl}/mutate`, {
+        method: 'POST',
+        headers: {
+          Origin: baseUrl,
+          Cookie: 'cp_access_token=abc123',
+        },
+      });
+
+      assert.strictEqual(response.status, 200);
+    });
   });
 });

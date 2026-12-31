@@ -250,6 +250,9 @@ await describe('machine routes through the composed gateway', { concurrency: fal
       rotationHits += 1;
       res.json({ rotated: true });
     });
+    upstreamApp.post('/api/enroll/pin/exchange', (req, res) => {
+      res.json({ forwardedFor: req.headers['x-forwarded-for'] });
+    });
     upstreamApp.use((_req, res) => {
       res.json({ upstream: true });
     });
@@ -380,6 +383,24 @@ await describe('machine routes through the composed gateway', { concurrency: fal
       assert.equal(await send(method, path), 403, `${method} ${path}`);
       assert.deepEqual(upstreamRequests, [], `${method} ${path}`);
     }
+  });
+
+  test('forwards only the resolved client IP to OpenPath for the PIN exchange', async () => {
+    upstreamRequests.length = 0;
+    const response = await fetch(
+      `http://127.0.0.1:${String(gatewayPort)}/api/enroll/pin/exchange`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Forwarded-For': '203.0.113.42, 198.51.100.7',
+        },
+        body: JSON.stringify({ pin: '123456' }),
+      }
+    );
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { forwardedFor: '198.51.100.7' });
   });
 
   test('cannot reach the rotation route through another proxied prefix', async () => {

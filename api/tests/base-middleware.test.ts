@@ -28,6 +28,10 @@ await describe('base-middleware', { concurrency: false }, async () => {
       res.json({ ok: true });
     });
 
+    app.get('/ip', (req, res) => {
+      res.json({ ip: req.ip });
+    });
+
     server = app.listen(port);
     await new Promise<void>((resolve) => server?.once('listening', () => resolve()));
   });
@@ -66,5 +70,16 @@ await describe('base-middleware', { concurrency: false }, async () => {
     assert.equal(response.headers.get('access-control-allow-credentials'), 'true');
     assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(response.headers.get('x-rate-limit-middleware'), 'enabled');
+  });
+
+  test('trusts internal proxy hops and resolves the forwarded client IP', async () => {
+    const response = await fetch(`${baseUrl}/ip`, {
+      headers: {
+        'X-Forwarded-For': '203.0.113.42, 198.51.100.7',
+      },
+    });
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ip: '198.51.100.7' });
   });
 });

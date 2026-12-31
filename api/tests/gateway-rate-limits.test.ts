@@ -1,6 +1,10 @@
 import assert from 'node:assert';
+import { once } from 'node:events';
+import type { AddressInfo } from 'node:net';
 import { describe, test } from 'node:test';
+import express from 'express';
 
+import { registerGatewayBaseMiddleware } from '../src/lib/gateway/base-middleware.js';
 import {
   createGatewayRateLimitRules,
   createRateLimitMiddleware,
@@ -21,6 +25,7 @@ function makeReq(
   overrides: {
     url?: string;
     headers?: Record<string, string | undefined>;
+    ip?: string;
     socket?: { remoteAddress?: string };
   } = {}
 ) {
@@ -29,6 +34,7 @@ function makeReq(
     originalUrl: overrides.url ?? '/test',
     url: overrides.url ?? '/test',
     headers: overrides.headers ?? {},
+    ip: overrides.ip ?? '127.0.0.1',
     socket: overrides.socket ?? { remoteAddress: '127.0.0.1' },
     requestId: 'test-req-id',
     get(name: string): string | undefined {
@@ -246,7 +252,7 @@ await describe('createRateLimitMiddleware', async () => {
     // Exhaust limit for IP A
     const reqA = makeReq({
       url: '/cp/trpc/auth.login',
-      headers: { 'x-forwarded-for': '192.0.2.1' },
+      ip: '192.0.2.1',
     });
     middleware(reqA as never, makeRes() as never, () => {});
 
@@ -254,7 +260,7 @@ await describe('createRateLimitMiddleware', async () => {
     const resA = makeRes();
     let nextCalledA = false;
     middleware(
-      makeReq({ url: '/cp/trpc/auth.login', headers: { 'x-forwarded-for': '192.0.2.1' } }) as never,
+      makeReq({ url: '/cp/trpc/auth.login', ip: '192.0.2.1' }) as never,
       resA as never,
       () => {
         nextCalledA = true;
@@ -267,7 +273,7 @@ await describe('createRateLimitMiddleware', async () => {
     const resB = makeRes();
     let nextCalledB = false;
     middleware(
-      makeReq({ url: '/cp/trpc/auth.login', headers: { 'x-forwarded-for': '192.0.2.2' } }) as never,
+      makeReq({ url: '/cp/trpc/auth.login', ip: '192.0.2.2' }) as never,
       resB as never,
       () => {
         nextCalledB = true;
@@ -275,5 +281,49 @@ await describe('createRateLimitMiddleware', async () => {
     );
     assert.strictEqual(nextCalledB, true);
     assert.strictEqual(resB.statusCodeValue, 200);
+  });
+
+  await test('keys the limit by the trusted client IP, not the forged header value', async () => {
+    const app = express();
+    const rules = createGatewayRateLimitRules({
+      ...BASE_OPTIONS,
+      authRateLimitMax: 1,
+    });
+    registerGatewayBaseMiddleware(app, {
+      corsOrigins: [],
+      publicOrigin: 'https://classroompath.test',
+      rateLimitMiddleware: createRateLimitMiddleware(rules),
+    });
+    app.post('/cp/trpc/auth.login', (_req, res) => {
+      res.status(200).json({ ok: true });
+    });
+
+    const server = app.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const { port } = server.address() as AddressInfo;
+    const baseUrl = `http://127.0.0.1:${String(port)}`;
+
+    try {
+      const first = await fetch(`${baseUrl}/cp/trpc/auth.login`, {
+        method: 'POST',
+        headers: { 'X-Forwarded-For': '203.0.113.42, 198.51.100.7' },
+      });
+      assert.strictEqual(first.status, 200);
+
+      const sameRealIp = await fetch(`${baseUrl}/cp/trpc/auth.login`, {
+        method: 'POST',
+        headers: { 'X-Forwarded-For': '192.0.2.99, 198.51.100.7' },
+      });
+      assert.strictEqual(sameRealIp.status, 429);
+
+      const otherRealIp = await fetch(`${baseUrl}/cp/trpc/auth.login`, {
+        method: 'POST',
+        headers: { 'X-Forwarded-For': '203.0.113.42, 198.51.100.8' },
+      });
+      assert.strictEqual(otherRealIp.status, 200);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
   });
 });

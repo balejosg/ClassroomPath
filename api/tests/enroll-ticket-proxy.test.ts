@@ -68,7 +68,7 @@ describe('enroll-ticket-proxy', () => {
     assert.equal(headers.Authorization, undefined);
   });
 
-  it('preserves the real client IP for upstream enrollment rate limiting', () => {
+  it('preserves the client IP resolved by Express for upstream enrollment rate limiting', () => {
     const headers: Record<string, string> = {};
 
     preserveClientIpHeader(
@@ -78,11 +78,12 @@ describe('enroll-ticket-proxy', () => {
         },
       },
       {
-        headers: { 'x-forwarded-for': '198.51.100.21, 203.0.113.8' },
-        socket: { remoteAddress: '203.0.113.8' },
+        headers: { 'x-forwarded-for': '203.0.113.42, 198.51.100.7' },
+        ip: '198.51.100.7',
+        socket: { remoteAddress: '127.0.0.1' },
       }
     );
-    assert.equal(headers['X-Forwarded-For'], '198.51.100.21');
+    assert.equal(headers['X-Forwarded-For'], '198.51.100.7');
 
     const fallbackHeaders: Record<string, string> = {};
     preserveClientIpHeader(
@@ -98,6 +99,34 @@ describe('enroll-ticket-proxy', () => {
       }
     );
     assert.equal(fallbackHeaders['X-Forwarded-For'], '203.0.113.5');
+
+    const directHeaders: Record<string, string> = {};
+    preserveClientIpHeader(
+      {
+        setHeader: (name, value) => {
+          directHeaders[name] = value;
+        },
+      },
+      {
+        headers: { 'x-forwarded-for': '198.51.100.7' },
+        socket: { remoteAddress: '203.0.113.42' },
+      }
+    );
+    assert.equal(directHeaders['X-Forwarded-For'], '203.0.113.42');
+
+    const unknownHeaders: Record<string, string> = {};
+    preserveClientIpHeader(
+      {
+        setHeader: (name, value) => {
+          unknownHeaders[name] = value;
+        },
+      },
+      {
+        headers: {},
+        socket: {},
+      }
+    );
+    assert.equal(unknownHeaders['X-Forwarded-For'], undefined);
   });
 
   it('ignores non-matching routes', () => {
