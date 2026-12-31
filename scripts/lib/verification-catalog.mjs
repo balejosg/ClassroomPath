@@ -483,6 +483,7 @@ export const REGRESSION_PLAN_DEFINITIONS = {
       'tests/observability-filter.test.ts',
       'tests/observability-compose.test.ts',
       'tests/observability-start.test.ts',
+      'tests/observability-provision.test.ts',
     ],
   },
   'workflow-config': {
