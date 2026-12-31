@@ -143,9 +143,10 @@ The eleven rules are:
   includes the service version when present.
 - `Reinicios repetidos`: three or more `Service started` logs for the same service in 15 minutes.
 - `Rechazos a equipos`: five or more gateway 429 responses in 10 minutes from the `global` or
-  `agent_delivery` rate-limit buckets (equipment and panel traffic) or on whitelist download,
-  event stream, domain unblock request or application unblock request routes; `auth` and
-  `onboarding` rejections are excluded.
+  `agent_delivery` rate-limit buckets when `openpath.rate_limit.target` is `machine` or `panel`
+  (the gateway records that fixed target instead of the requested path, so Internet scanners
+  classified as `other` do not count), or on whitelist download, event stream, domain unblock
+  request or application unblock request routes; `auth` and `onboarding` rejections are excluded.
 - Free tier limit (`classroompath-limite-gratuito`): 80 % of included logs, metrics series or
   Synthetic Monitoring check executions (`Afecta a: registros`, `series` or `sondas`),
   evaluated every minute and kept for 1 hour before notifying, repeated every 24 hours when still

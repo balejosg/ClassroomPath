@@ -9,4 +9,4 @@ export {
   scrubLogValue,
   withReason,
 } from '@openpath/shared/request-log';
-export type { ErrorOrigin } from '@openpath/shared/request-log';
+export type { ErrorOrigin, RequestLogFields } from '@openpath/shared/request-log';

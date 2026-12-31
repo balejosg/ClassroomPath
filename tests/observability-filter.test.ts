@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import {
   ALLOWED_MESSAGES,
   GATEWAY_RATE_LIMIT_BUCKETS,
+  GATEWAY_RATE_LIMIT_TARGETS,
   buildFilterConditions,
   buildSessionFilterConditions,
   buildSessionStatements,
@@ -419,6 +420,31 @@ test('rate limit buckets come from OpenPath createRateLimiter literals plus the 
         statement.includes('IsString(cache["openpath.rate_limit.bucket"])')
     ),
     'unknown rate limit bucket must become unlisted'
+  );
+});
+
+test('generated filter treats openpath.rate_limit.target as a closed list', () => {
+  assert.deepEqual([...GATEWAY_RATE_LIMIT_TARGETS].sort(), ['machine', 'other', 'panel']);
+
+  const generated = parseYaml(readFileSync(GENERATED_PATH, 'utf8'));
+  const statements: string[] = generated.processors.transform.log_statements[0].statements;
+  const targetStatement = statements.find(
+    (statement) =>
+      statement.startsWith('set(attributes["openpath.rate_limit.target"], cache') &&
+      statement.includes('IsMatch')
+  );
+  assert.ok(targetStatement, 'missing openpath.rate_limit.target copy statement');
+  for (const target of GATEWAY_RATE_LIMIT_TARGETS) {
+    assert.ok(targetStatement.includes(target), `target regex missing ${target}`);
+  }
+  assert.ok(
+    statements.some(
+      (statement) =>
+        statement.startsWith('set(attributes["openpath.rate_limit.target"], "unlisted")') &&
+        statement.includes('IsString(cache["openpath.rate_limit.target"])') &&
+        statement.includes('IsMatch(cache["openpath.rate_limit.target"]')
+    ),
+    'unknown rate limit target must become unlisted'
   );
 });
 

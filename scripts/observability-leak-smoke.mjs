@@ -54,6 +54,7 @@ const TABLE_FIELDS = [
   'user.role',
   'openpath.sse.close_reason',
   'openpath.rate_limit.bucket',
+  'openpath.rate_limit.target',
   'openpath.rate_limit.key_type',
   'error.type',
   'db.response.status_code',
@@ -327,6 +328,7 @@ function createMarks(serverToken) {
     nonTextRoleId,
     badTimestamp: `MARCA-FECHA-${suffix}`,
     badField: `MARCA-CAMPO-${suffix}`,
+    badTarget: `MARCA-OBJETIVO-${suffix}`,
   };
   if (marks.personHost.length !== 21) throw new Error('personHost mark must be 21 characters');
   return marks;
@@ -351,6 +353,7 @@ function buildContentFixture(gatewayLog, apiLog, tempRoot, marks) {
     secondVersion: testId(8),
     sentinelGateway: testId(9),
     sentinelApi: testId(10),
+    unlistedTarget: testId(11),
   };
 
   const baseValid = {
@@ -376,6 +379,7 @@ function buildContentFixture(gatewayLog, apiLog, tempRoot, marks) {
     'openpath.sse.close_reason': 'client_closed',
     'openpath.rate_limit.limit': 5,
     'openpath.rate_limit.bucket': 'auth',
+    'openpath.rate_limit.target': 'machine',
     'openpath.rate_limit.key_type': 'ip',
     'error.type': 'TypeError',
     'db.response.status_code': '23505',
@@ -424,6 +428,7 @@ function buildContentFixture(gatewayLog, apiLog, tempRoot, marks) {
           'openpath.sse.close_reason': 'client_closed',
           'openpath.rate_limit.limit': 5,
           'openpath.rate_limit.bucket': 'auth',
+          'openpath.rate_limit.target': 'machine',
           'openpath.rate_limit.key_type': 'ip',
           'error.type': 'TypeError',
           'db.response.status_code': '23505',
@@ -482,6 +487,7 @@ function buildContentFixture(gatewayLog, apiLog, tempRoot, marks) {
           'openpath.sse.close_reason': 'server_closed',
           'openpath.rate_limit.limit': 10,
           'openpath.rate_limit.bucket': 'public_request',
+          'openpath.rate_limit.target': 'machine',
           'openpath.rate_limit.key_type': 'machine_token',
           'error.type': 'Error',
           'db.response.status_code': '42P01',
@@ -619,6 +625,7 @@ function buildContentFixture(gatewayLog, apiLog, tempRoot, marks) {
       'openpath.sse.close_reason': { leaked: marks.badField },
       'openpath.rate_limit.limit': '5',
       'openpath.rate_limit.bucket': [marks.badField],
+      'openpath.rate_limit.target': [marks.badTarget],
       'openpath.rate_limit.key_type': { leaked: marks.badField },
       'error.type': [marks.badField],
       'db.response.status_code': { leaked: marks.badField },
@@ -749,7 +756,7 @@ function buildContentFixture(gatewayLog, apiLog, tempRoot, marks) {
     true
   );
 
-  // Unknown route, reason, procedure and bucket must arrive as literal unlisted.
+  // Unknown route, reason, procedure, bucket and target must arrive as literal unlisted.
   pushGateway(
     {
       ...baseValid,
@@ -783,6 +790,15 @@ function buildContentFixture(gatewayLog, apiLog, tempRoot, marks) {
       timestamp: nowIso,
       requestId: ids.unlistedBucket,
       'openpath.rate_limit.bucket': marks.badField,
+    },
+    true
+  );
+  pushGateway(
+    {
+      ...baseValid,
+      timestamp: nowIso,
+      requestId: ids.unlistedTarget,
+      'openpath.rate_limit.target': marks.badTarget,
     },
     true
   );
@@ -874,6 +890,7 @@ function buildContentFixture(gatewayLog, apiLog, tempRoot, marks) {
     marks.nonTextRoleId,
     marks.badTimestamp,
     marks.badField,
+    marks.badTarget,
     marks.envToken,
   ];
   const allInput = `${gatewayLines.join('\n')}\n${apiLines.join('\n')}`;
@@ -898,6 +915,7 @@ function buildContentFixture(gatewayLog, apiLog, tempRoot, marks) {
       { id: ids.unlistedReason, field: 'openpath.result.reason' },
       { id: ids.unlistedProcedure, field: 'trpc.procedures' },
       { id: ids.unlistedBucket, field: 'openpath.rate_limit.bucket' },
+      { id: ids.unlistedTarget, field: 'openpath.rate_limit.target' },
     ],
   };
 }

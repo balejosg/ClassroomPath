@@ -42,6 +42,8 @@ export const SCHEMA_SOURCES = ['api/src/db/schema.ts', 'upstream/openpath/domain
 
 export const GATEWAY_RATE_LIMIT_BUCKETS = ['agent_delivery', 'auth', 'global', 'onboarding'];
 
+export const GATEWAY_RATE_LIMIT_TARGETS = ['machine', 'other', 'panel'];
+
 export const ALLOWED_MESSAGES = [
   'HTTP request completed',
   'Service started',
@@ -774,11 +776,13 @@ function buildStatements({ reasons, segments, procedures, buckets }) {
   const proceduresAlternatives = ['unknown', ...procedures.map(escapeRegex)].join('|');
   const proceduresPattern = `^(?:${proceduresAlternatives})(?:,(?:${proceduresAlternatives}))*$`;
   const bucketsPattern = `^(?:${buckets.map(escapeRegex).join('|')})$`;
+  const targetsPattern = `^(?:${GATEWAY_RATE_LIMIT_TARGETS.map(escapeRegex).join('|')})$`;
   const messagesArg = JSON.stringify(messagesPattern);
   const reasonsArg = JSON.stringify(reasonsPattern);
   const routeArg = JSON.stringify(routePattern);
   const proceduresArg = JSON.stringify(proceduresPattern);
   const bucketsArg = JSON.stringify(bucketsPattern);
+  const targetsArg = JSON.stringify(targetsPattern);
 
   const timestampFormats = [
     [
@@ -848,6 +852,8 @@ function buildStatements({ reasons, segments, procedures, buckets }) {
     `set(attributes["openpath.sse.close_reason"], cache["openpath.sse.close_reason"]) where IsString(cache["openpath.sse.close_reason"]) and IsMatch(cache["openpath.sse.close_reason"], "^(?:client_closed|server_closed)$")`,
     `set(attributes["openpath.rate_limit.bucket"], cache["openpath.rate_limit.bucket"]) where IsString(cache["openpath.rate_limit.bucket"]) and IsMatch(cache["openpath.rate_limit.bucket"], ${bucketsArg})`,
     `set(attributes["openpath.rate_limit.bucket"], "unlisted") where IsString(cache["openpath.rate_limit.bucket"]) and IsMatch(cache["openpath.rate_limit.bucket"], ${bucketsArg}) == false`,
+    `set(attributes["openpath.rate_limit.target"], cache["openpath.rate_limit.target"]) where IsString(cache["openpath.rate_limit.target"]) and IsMatch(cache["openpath.rate_limit.target"], ${targetsArg})`,
+    `set(attributes["openpath.rate_limit.target"], "unlisted") where IsString(cache["openpath.rate_limit.target"]) and IsMatch(cache["openpath.rate_limit.target"], ${targetsArg}) == false`,
     `set(attributes["openpath.rate_limit.key_type"], cache["openpath.rate_limit.key_type"]) where IsString(cache["openpath.rate_limit.key_type"]) and IsMatch(cache["openpath.rate_limit.key_type"], "^(?:ip|machine_token)$")`,
     `set(attributes["error.type"], cache["error.type"]) where IsString(cache["error.type"]) and IsMatch(cache["error.type"], "^(?:[A-Za-z_$][A-Za-z0-9_$]{0,59}|[0-9][0-9A-Z]{4})$")`,
     `set(attributes["db.response.status_code"], cache["db.response.status_code"]) where IsString(cache["db.response.status_code"]) and IsMatch(cache["db.response.status_code"], "^[0-9A-Z]{5}$")`,

@@ -209,6 +209,21 @@ export function rewriteOpenPathProxyUrl(reqUrl: string): string {
   return reqUrl;
 }
 
+// Proxy routes that are not machine traffic: gateway health and SPA bootstrap config.
+const NON_MACHINE_PROXY_ROUTE_PATHS = new Set(['/health', '/api/config']);
+
+export function isOpenPathMachineProxyPath(reqUrl: string): boolean {
+  const requestPath = normalizeRequestPath(reqUrl).toLowerCase();
+  // `/w` alone is not a machine download; it needs a machine token after `/w/`.
+  if (/^\/w\/[^/]/u.test(requestPath)) return true;
+  return OPENPATH_PROXY_MANIFEST.proxyRoutes.some(
+    (route) =>
+      route.path !== '/w' &&
+      !NON_MACHINE_PROXY_ROUTE_PATHS.has(route.path.toLowerCase()) &&
+      matchesProxyRoute(requestPath, route, undefined)
+  );
+}
+
 function isAllowedProcedure(proc: string): boolean {
   return OPENPATH_PROXY_MANIFEST.allowedTrpcProcedures.some(
     (allowed) => proc === allowed || proc.startsWith(allowed + '.')

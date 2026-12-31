@@ -4,13 +4,27 @@
 // Must NOT own: CSP or security-header logic (gateway-headers.ts),
 //       error-body shape or error middleware (gateway-errors.ts).
 
-import { annotateRequestLog } from '../openpath/request-log.js';
+import { annotateRequestLog, type RequestLogFields } from '../openpath/request-log.js';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 
 import { getRequestId } from './request-id.js';
 import { getClientIp } from './http-request-meta.js';
 import { createGatewayErrorBody } from './gateway-errors.js';
+import { isOpenPathMachineProxyPath } from './openpath-proxy-policy.js';
 import type { Reason } from './reasons.js';
+
+type GatewayRateLimitTarget = 'machine' | 'panel' | 'other';
+
+type GatewayRateLimitLogFields = RequestLogFields & {
+  'openpath.rate_limit.target': GatewayRateLimitTarget;
+};
+
+function classifyRateLimitTarget(reqUrl: string): GatewayRateLimitTarget {
+  const path = (reqUrl.split('?', 1)[0] || '/').toLowerCase();
+  if (isOpenPathMachineProxyPath(path)) return 'machine';
+  if (/^(?:\/cp)?\/trpc(?:\/|$)/u.test(path)) return 'panel';
+  return 'other';
+}
 
 export interface GatewayRateLimitOptions {
   agentDeliveryRateLimitMax: number;
@@ -119,13 +133,15 @@ export function createRateLimitMiddleware(rules: GatewayRateLimitRule[]): Reques
       const retryAfterSeconds = Math.max(1, Math.ceil(retryAfterMs / 1000));
       const requestId = getRequestId(req);
 
-      annotateRequestLog({
+      const logFields: GatewayRateLimitLogFields = {
         'openpath.result.reason': 'rate_limited' satisfies Reason,
         'openpath.rate_limit.bucket':
           rule.bucket === 'agentDelivery' ? 'agent_delivery' : rule.bucket,
         'openpath.rate_limit.limit': rule.limit,
         'openpath.rate_limit.key_type': 'ip',
-      });
+        'openpath.rate_limit.target': classifyRateLimitTarget(path),
+      };
+      annotateRequestLog(logFields);
 
       res.setHeader('Retry-After', String(retryAfterSeconds));
       res.status(429).json(

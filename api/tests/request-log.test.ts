@@ -361,6 +361,7 @@ await describe('gateway request line', { concurrency: false }, async () => {
     assert.equal(line['openpath.result.reason'], 'rate_limited');
     assert.equal(line['openpath.rate_limit.bucket'], 'agent_delivery');
     assert.equal(line['openpath.rate_limit.limit'], 1);
+    assert.equal(line['openpath.rate_limit.target'], 'machine');
     assert.equal(line['openpath.rate_limit.key_type'], 'ip');
   });
 });

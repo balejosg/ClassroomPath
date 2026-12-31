@@ -494,7 +494,7 @@ groups:
                 uid: grafanacloud-logs
               editorMode: code
               expr: >-
-                sum by (deployment_environment_name) (count_over_time({service_name="classroompath-gateway", deployment_environment_name=~"__ENVIRONMENTS__"} | http_response_status_code = 429 | (openpath_rate_limit_bucket =~ "global|agent_delivery" or http_route =~ "^(/w|/api/machines/events|/api/requests/submit|/api/machines/app-requests|/api/machines/app-requests/:id)$") [10m]))
+                sum by (deployment_environment_name) (count_over_time({service_name="classroompath-gateway", deployment_environment_name=~"__ENVIRONMENTS__"} | http_response_status_code = 429 | ((openpath_rate_limit_bucket =~ "global|agent_delivery" and openpath_rate_limit_target =~ "machine|panel") or http_route =~ "^(/w|/api/machines/events|/api/requests/submit|/api/machines/app-requests|/api/machines/app-requests/:id)$") [10m]))
               instant: true
               queryType: instant
               range: false
@@ -550,7 +550,7 @@ groups:
             hay muchos equipos, una versión antigua reintentando o alguien usando el panel muy
             rápido; no suele ser un fallo grave.
           query: >-
-            sum by (deployment_environment_name) (count_over_time({service_name="classroompath-gateway", deployment_environment_name=~"__ENVIRONMENTS__"} | http_response_status_code = 429 | (openpath_rate_limit_bucket =~ "global|agent_delivery" or http_route =~ "^(/w|/api/machines/events|/api/requests/submit|/api/machines/app-requests|/api/machines/app-requests/:id)$") [10m]))
+            sum by (deployment_environment_name) (count_over_time({service_name="classroompath-gateway", deployment_environment_name=~"__ENVIRONMENTS__"} | http_response_status_code = 429 | ((openpath_rate_limit_bucket =~ "global|agent_delivery" and openpath_rate_limit_target =~ "machine|panel") or http_route =~ "^(/w|/api/machines/events|/api/requests/submit|/api/machines/app-requests|/api/machines/app-requests/:id)$") [10m]))
           unit: rechazos
         labels: {}
         notification_settings:

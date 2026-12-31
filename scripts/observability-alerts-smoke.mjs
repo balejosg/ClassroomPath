@@ -44,10 +44,12 @@ const ENV_DISCO = 'env-disco';
 const ENV_ERRORES = 'env-errores';
 const ENV_REINICIOS = 'env-reinicios';
 const ENV_RECHAZOS = 'env-rechazos';
+const ENV_RECHAZOS_PANEL = 'env-rechazos-panel';
 const ENV_LIMITE = 'env-limite';
 const ENV_NEG_DEPLOY = 'env-neg-deploy';
 const ENV_NEG_CUATRO = 'env-neg-cuatro';
 const ENV_NEG_LOGIN = 'env-neg-login';
+const ENV_NEG_RASTREADOR = 'env-neg-rastreador';
 const ENV_WEB_CAIDA = 'staging';
 const ENV_EXTENSION_CAIDA = 'env-extension-caida';
 const ENV_CERTIFICADO = 'env-certificado';
@@ -62,10 +64,12 @@ const ENVS = [
   ENV_ERRORES,
   ENV_REINICIOS,
   ENV_RECHAZOS,
+  ENV_RECHAZOS_PANEL,
   ENV_LIMITE,
   ENV_NEG_DEPLOY,
   ENV_NEG_CUATRO,
   ENV_NEG_LOGIN,
+  ENV_NEG_RASTREADOR,
   ENV_WEB_CAIDA,
   ENV_EXTENSION_CAIDA,
   ENV_CERTIFICADO,
@@ -78,6 +82,7 @@ const NEGATIVE_ENVS = [
   ENV_NEG_DEPLOY,
   ENV_NEG_CUATRO,
   ENV_NEG_LOGIN,
+  ENV_NEG_RASTREADOR,
   ENV_CERTIFICADO_OK,
   ENV_NEG_WEB_CIUDAD,
   ENV_NEG_WEB_VISITA,
@@ -394,7 +399,7 @@ async function sendLogs(otlpUrl, env, serviceName, records) {
   });
 }
 
-function httpLog(statusCode, route, version = 'v-smoke', bucket) {
+function httpLog(statusCode, route, version = 'v-smoke', bucket, target) {
   return {
     body: 'HTTP request completed',
     attributes: [
@@ -402,6 +407,7 @@ function httpLog(statusCode, route, version = 'v-smoke', bucket) {
       stringAttr('http.route', route),
       stringAttr('service.version', version),
       ...(bucket ? [stringAttr('openpath.rate_limit.bucket', bucket)] : []),
+      ...(target ? [stringAttr('openpath.rate_limit.target', target)] : []),
     ],
   };
 }
@@ -837,10 +843,12 @@ async function main() {
       [ENV_ERRORES]: { host: true, pg: true, disk: { used: 40, free: 60 }, usage: false },
       [ENV_REINICIOS]: { host: true, pg: true, disk: { used: 40, free: 60 }, usage: false },
       [ENV_RECHAZOS]: { host: true, pg: true, disk: { used: 40, free: 60 }, usage: false },
+      [ENV_RECHAZOS_PANEL]: { host: true, pg: true, disk: { used: 40, free: 60 }, usage: false },
       [ENV_LIMITE]: { host: true, pg: true, disk: { used: 40, free: 60 }, usage: true },
       [ENV_NEG_DEPLOY]: { host: true, pg: true, disk: { used: 40, free: 60 }, usage: false },
       [ENV_NEG_CUATRO]: { host: true, pg: true, disk: { used: 40, free: 60 }, usage: false },
       [ENV_NEG_LOGIN]: { host: true, pg: true, disk: { used: 40, free: 60 }, usage: false },
+      [ENV_NEG_RASTREADOR]: { host: true, pg: true, disk: { used: 40, free: 60 }, usage: false },
       [ENV_WEB_CAIDA]: { host: true, pg: true, disk: { used: 40, free: 60 }, usage: false },
       [ENV_EXTENSION_CAIDA]: {
         host: true,
@@ -891,6 +899,8 @@ async function main() {
       [ENV_ERRORES]: { errors5xx: true },
       [ENV_REINICIOS]: { serviceStarted: true },
       [ENV_RECHAZOS]: { rate429: true },
+      [ENV_RECHAZOS_PANEL]: { rate429Panel: true },
+      [ENV_NEG_RASTREADOR]: { scanner429: true },
       [ENV_NEG_DEPLOY]: { errors5xx: true, deployStarted: true },
       [ENV_NEG_CUATRO]: { four5xx: true },
       [ENV_NEG_LOGIN]: { login429: true },
@@ -910,10 +920,12 @@ async function main() {
       ENV_ERRORES,
       ENV_REINICIOS,
       ENV_RECHAZOS,
+      ENV_RECHAZOS_PANEL,
       ENV_LIMITE,
       ENV_NEG_DEPLOY,
       ENV_NEG_CUATRO,
       ENV_NEG_LOGIN,
+      ENV_NEG_RASTREADOR,
     ]) {
       probeState[env] = { web: { spain: 1, paris: 1 } };
     }
@@ -970,7 +982,33 @@ async function main() {
                 otlpUrl,
                 env,
                 'classroompath-gateway',
-                Array.from({ length: 6 }, () => httpLog(429, 'unmatched', 'v-smoke', 'global'))
+                Array.from({ length: 6 }, () =>
+                  httpLog(429, 'unmatched', 'v-smoke', 'global', 'machine')
+                )
+              )
+            );
+          }
+          if (anomaly.rate429Panel && due(`${env}:rate429Panel`, 1000)) {
+            tasks.push(
+              sendLogs(
+                otlpUrl,
+                env,
+                'classroompath-gateway',
+                Array.from({ length: 6 }, () =>
+                  httpLog(429, 'unmatched', 'v-smoke', 'global', 'panel')
+                )
+              )
+            );
+          }
+          if (anomaly.scanner429 && due(`${env}:scanner429`, 1000)) {
+            tasks.push(
+              sendLogs(
+                otlpUrl,
+                env,
+                'classroompath-gateway',
+                Array.from({ length: 157 }, () =>
+                  httpLog(429, 'unmatched', 'v-smoke', 'global', 'other')
+                )
               )
             );
           }
@@ -1024,6 +1062,7 @@ async function main() {
       { env: ENV_REINICIOS, title: 'Reinicios repetidos', service: 'classroompath-gateway' },
       { env: ENV_REINICIOS, title: 'Reinicios repetidos', service: 'openpath-api' },
       { env: ENV_RECHAZOS, title: 'Rechazos a equipos' },
+      { env: ENV_RECHAZOS_PANEL, title: 'Rechazos a equipos' },
       { env: ENV_LIMITE, title: 'Límite gratuito' },
       { env: ENV_WEB_CAIDA, title: 'Web caída' },
       { env: ENV_EXTENSION_CAIDA, title: 'Extensión no disponible' },

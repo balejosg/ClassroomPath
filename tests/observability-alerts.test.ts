@@ -201,6 +201,11 @@ test('alert rules keep the agreed contract, states, thresholds and queries', () 
   assert.match(rechazos, /http_response_status_code = 429/u);
   assert.match(rechazos, /\[10m\]/u);
   assert.match(rechazos, /openpath_rate_limit_bucket =~ "global\|agent_delivery"/u);
+  assert.match(rechazos, /openpath_rate_limit_target =~ "machine\|panel"/u);
+  assert.match(
+    rechazos,
+    /openpath_rate_limit_bucket =~ "global\|agent_delivery" and openpath_rate_limit_target =~ "machine\|panel"/u
+  );
   for (const route of [
     '/w',
     '/api/machines/events',
@@ -352,10 +357,14 @@ test('messages and routes used by alert queries exist in the source code', () =>
   );
   for (const token of [
     'openpath.rate_limit.bucket',
+    'openpath.rate_limit.target',
     "'agent_delivery'",
     "'global'",
     "'auth'",
     "'onboarding'",
+    "'machine'",
+    "'panel'",
+    "'other'",
   ]) {
     assert.ok(
       gatewayRateLimits.includes(token),

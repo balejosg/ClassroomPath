@@ -9,6 +9,7 @@ import {
   createGatewayRateLimitRules,
   createRateLimitMiddleware,
 } from '../src/lib/gateway-rate-limits.js';
+import { createRequestLog, runWithRequestLog } from '../src/openpath/request-log.js';
 
 const BASE_OPTIONS = {
   authRateLimitMax: 5,
@@ -281,6 +282,89 @@ await describe('createRateLimitMiddleware', async () => {
     );
     assert.strictEqual(nextCalledB, true);
     assert.strictEqual(resB.statusCodeValue, 200);
+  });
+
+  await test('annotates a fixed target without logging the requested address', () => {
+    const reject = (url: string) => {
+      const rules = createGatewayRateLimitRules({
+        ...BASE_OPTIONS,
+        authRateLimitMax: 0,
+        onboardingRateLimitMax: 0,
+        agentDeliveryRateLimitMax: 0,
+        globalRateLimitMax: 0,
+      });
+      const middleware = createRateLimitMiddleware(rules);
+      const requestLog = createRequestLog();
+      runWithRequestLog(requestLog, () => {
+        const res = makeRes();
+        middleware(makeReq({ url }) as never, res as never, () => {});
+        assert.strictEqual(res.statusCodeValue, 429, `expected rejection for ${url}`);
+      });
+      return requestLog.fields();
+    };
+
+    const cases: Array<[string, 'machine' | 'panel' | 'other']> = [
+      ['/api/machines/events', 'machine'],
+      ['/api/machines/events?since=1', 'machine'],
+      ['/API/Machines/Events', 'machine'],
+      ['/API/Machines/Events?since=1', 'machine'],
+      ['/api/machines/app-requests/appreq_123', 'machine'],
+      ['/w/machine-token/whitelist.txt', 'machine'],
+      ['/W/Machine-Token/Whitelist.txt?token=query-secret', 'machine'],
+      ['/api/requests/submit?x=1', 'machine'],
+      ['/cp/api/requests/status/req-1', 'machine'],
+      ['/api/agent/windows/latest.json?build=1', 'machine'],
+      ['/API/AGENT/Windows/latest.json', 'machine'],
+      ['/api/enroll', 'machine'],
+      ['/api/extensions/chromium/updates.xml', 'machine'],
+      ['/api/extensions/firefox/openpath.xpi', 'machine'],
+      ['/api/windows-offline-installer/download?ref=1', 'machine'],
+      ['/trpc/healthReports.submit', 'machine'],
+      ['/TRPC/healthReports.submit?batch=1', 'machine'],
+      ['/cp/trpc/users.list', 'panel'],
+      ['/cp/trpc/users.list?batch=1', 'panel'],
+      ['/CP/TRPC/Users.List?batch=1', 'panel'],
+      ['/trpc/auth.login', 'panel'],
+      ['/trpc/auth.login?batch=1', 'panel'],
+      ['/TRPC/Auth.Login', 'panel'],
+      ['/.env', 'other'],
+      ['/.env?x=1', 'other'],
+      ['/.git/config', 'other'],
+      ['/API/.ENV?secret=1', 'other'],
+      ['/wp-login.php', 'other'],
+      ['/w', 'other'],
+      ['/w?x=1', 'other'],
+      ['/w/', 'other'],
+      ['/health', 'other'],
+      ['/api/config', 'other'],
+      ['/api/machines/not-a-forwarded-route', 'other'],
+      ['/api/machines/events/extra', 'other'],
+      ['/trpc-heavy', 'other'],
+    ];
+
+    for (const [url, expected] of cases) {
+      const fields = reject(url);
+      assert.strictEqual(fields['openpath.rate_limit.target'], expected, url);
+      const serialized = JSON.stringify(fields);
+      const queryIndex = url.indexOf('?');
+      const requestedPath = queryIndex === -1 ? url : url.slice(0, queryIndex);
+      assert.equal(
+        serialized.includes(requestedPath),
+        false,
+        `log fields leaked requested path for ${url}: ${serialized}`
+      );
+      if (queryIndex !== -1) {
+        assert.equal(
+          serialized.includes(url.slice(queryIndex + 1)),
+          false,
+          `log fields leaked query for ${url}: ${serialized}`
+        );
+      }
+      if (url.includes('query-secret')) {
+        assert.equal(serialized.includes('query-secret'), false);
+        assert.equal(serialized.includes('Machine-Token'), false);
+      }
+    }
   });
 
   await test('keys the limit by the trusted client IP, not the forged header value', async () => {
