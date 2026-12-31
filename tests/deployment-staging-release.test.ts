@@ -1624,20 +1624,16 @@ warn_if_other_release_candidate_run_in_progress target-sha
     assert.ok(packageJson.includes('"promote:current-staging"'));
     assert.ok(existsSync(promoteCurrentStagingPreflightPath));
     assert.ok(workflow.includes('contents: read'));
-    assert.ok(workflow.includes('actions/create-github-app-token@v3'));
-    assert.ok(workflow.includes('client-id: ${{ vars.CLASSROOMPATH_PROMOTION_APP_CLIENT_ID }}'));
-    assert.ok(
-      workflow.includes('private-key: ${{ secrets.CLASSROOMPATH_PROMOTION_APP_PRIVATE_KEY }}')
-    );
-    assert.ok(workflow.includes('permission-contents: write'));
-    assert.ok(workflow.includes('permission-workflows: write'));
+    assert.ok(!workflow.includes('actions/create-github-app-token@v3'));
+    assert.ok(!workflow.includes('CLASSROOMPATH_PROMOTION_APP_CLIENT_ID'));
+    assert.ok(!workflow.includes('CLASSROOMPATH_PROMOTION_APP_PRIVATE_KEY'));
+    assert.ok(workflow.includes('environment: production-promotion'));
+    assert.ok(workflow.includes('PRODUCTION_TAG_DEPLOY_KEY'));
     assert.ok(workflow.includes('persist-credentials: false'));
     assert.ok(workflow.includes('STAGING_SSH_KEY_SECRET: ${{ secrets.STAGING_DEPLOY_SSH_KEY }}'));
     assert.ok(workflow.includes('DEPLOY_SSH_KEY_SECRET: ${{ secrets.DEPLOY_SSH_KEY }}'));
     assert.ok(!workflow.includes('bash scripts/preflight-current-staging-promotion.sh'));
-    assert.ok(
-      workflow.includes('PROMOTION_TAG_PUSH_TOKEN: ${{ steps.promotion-app-token.outputs.token }}')
-    );
+    assert.ok(!workflow.includes('PROMOTION_TAG_PUSH_TOKEN'));
     assert.ok(helper.includes('cat /srv/classroompath/release-state/current-images.env'));
     assert.ok(helper.includes('cat /srv/classroompath/release-state/staging-verification.env'));
     assert.ok(helper.includes('rc_run_id="$(read_env_value "$current_state_file" RC_RUN_ID)"'));

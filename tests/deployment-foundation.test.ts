@@ -501,7 +501,10 @@ describe('Deployment foundation contracts', () => {
     assert.ok(
       tagScript.includes('git tag -a "$TAG_NAME" "$EXPECTED_CANDIDATE_SHA" -F "$tag_message_file"')
     );
-    assert.ok(tagScript.includes('git push origin "$TAG_NAME"'));
+    assert.ok(tagScript.includes('PROMOTION_TAG_PUSH_KEY_FILE'));
+    assert.match(tagScript, /production_tag_push_remote "\$TAG_NAME"/u);
+    assert.ok(!tagScript.includes('git push origin "$TAG_NAME"'));
+    assert.ok(!tagScript.includes('PROMOTION_TAG_PUSH_TOKEN'));
     assert.ok(!tagScript.includes('verify-production-promotion-ready.sh'));
     assert.ok(!tagScript.includes('origin/main'));
     assert.ok(

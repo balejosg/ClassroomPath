@@ -10,6 +10,7 @@ export type WorkflowJob = {
   name?: string;
   if?: string;
   needs?: string | string[];
+  environment?: string | { name?: string };
   outputs?: Record<string, string>;
   'runs-on'?: string | string[];
   uses?: string;

@@ -161,7 +161,7 @@ describe('release:promote RC-first contract', () => {
     );
     const localOnlyGuard = tagScript.indexOf('if [ "$PUSH_MODE" = "--local-only" ]');
     const markTagged = tagScript.indexOf('release-mark-tagged');
-    const push = tagScript.indexOf('git push');
+    const push = tagScript.indexOf('production_tag_push_remote "$TAG_NAME"');
 
     assert.ok(localOnlyGuard >= 0, 'tag script must have a local-only exit');
     assert.ok(markTagged >= 0, 'normal remote publication must retain release fence marking');

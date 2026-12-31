@@ -219,13 +219,16 @@ function createTagProductionFixture({
       'scripts/lib/common.sh',
       'scripts/lib/github-token.sh',
       'scripts/lib/production-tag.sh',
+      'scripts/lib/production-tag-push.sh',
+      'config/github-known-hosts',
     ]) {
       const sourcePath = resolve(projectRoot, relativePath);
       const targetPath = resolve(worktree, relativePath);
+      mkdirSync(resolve(targetPath, '..'), { recursive: true });
       cpSync(sourcePath, targetPath);
     }
     writeFileSync(resolve(worktree, 'operator-head-b-marker.txt'), 'operator checkout B\n', 'utf8');
-    execFileSync('git', ['-C', worktree, 'add', 'scripts', 'operator-head-b-marker.txt']);
+    execFileSync('git', ['-C', worktree, 'add', 'scripts', 'config', 'operator-head-b-marker.txt']);
     execFileSync('git', ['-C', worktree, 'commit', '--quiet', '-m', 'operator checkout B']);
     const operatorHeadB = execFileSync('git', ['-C', worktree, 'rev-parse', 'HEAD'], {
       encoding: 'utf8',
@@ -416,6 +419,7 @@ esac
       environment,
       guardLog,
       pushLog,
+      fakeBin,
       cleanup: () => rmSync(fixtureRoot, { recursive: true, force: true }),
     };
   } catch (error) {
@@ -505,20 +509,43 @@ test('a post-push fence bookkeeping failure cannot turn a successful immutable p
     guardMarkFails: true,
   });
   try {
+    const realGit = execFileSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    const keyFile = join(fixture.fixtureRoot, 'tag-deploy-key');
+    writeFileSync(keyFile, 'fixture-private-key-placeholder\n', { mode: 0o600 });
+    const pushLog = join(fixture.fixtureRoot, 'pushed-args.log');
+    writeFileSync(
+      join(fixture.fakeBin, 'git'),
+      `#!/usr/bin/env bash
+set -euo pipefail
+if [ "\${1:-}" = "config" ] && [ "\${2:-}" = "--get" ] && [ "\${3:-}" = "remote.origin.url" ]; then
+  printf '%s\\n' 'https://github.com/example/ClassroomPath.git'
+  exit 0
+fi
+if [ "\${1:-}" = "-c" ] && [[ "\${2:-}" == core.sshCommand=* ]]; then
+  printf '%s\\n' "$*" >> ${JSON.stringify(pushLog)}
+  exit 0
+fi
+exec ${JSON.stringify(realGit)} "$@"
+`,
+      { mode: 0o755 }
+    );
     const result = spawnSync('bash', fixture.args.slice(0, -1), {
       cwd: fixture.worktree,
-      env: fixture.environment,
+      env: {
+        ...fixture.environment,
+        PROMOTION_TAG_PUSH_KEY_FILE: keyFile,
+      },
       encoding: 'utf8',
     });
 
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
     assert.match(`${result.stdout}\n${result.stderr}`, /bookkeeping could not be updated/u);
-    assert.notEqual(
-      execFileSync('git', ['ls-remote', fixture.bareRepository, `refs/tags/${fixture.tagName}`], {
-        encoding: 'utf8',
-      }).trim(),
-      ''
-    );
+    const pushed = readFileSync(pushLog, 'utf8');
+    assert.match(pushed, /core\.sshCommand=ssh -i/u);
+    assert.match(pushed, /IdentitiesOnly=yes/u);
+    assert.match(pushed, /StrictHostKeyChecking=yes/u);
+    assert.match(pushed, /UserKnownHostsFile=.*config\/github-known-hosts/u);
+    assert.match(pushed, new RegExp(keyFile.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   } finally {
     fixture.cleanup();
   }

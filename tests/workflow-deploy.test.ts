@@ -13,6 +13,7 @@ import { evaluateWindowsCanaryReuse } from '../scripts/lib/windows-canary-reuse.
 type WorkflowJob = {
   needs?: string | string[];
   uses?: string;
+  environment?: string | { name?: string };
   outputs?: Record<string, string>;
   steps?: Array<{
     name?: string;
@@ -50,10 +51,12 @@ function assertOpenPathSubmoduleResetBeforeRecursiveCheckout(
   const resetStepIndex = steps.findIndex(
     (step) => step.name === 'Reset OpenPath submodule checkout'
   );
-  const checkoutStepIndex = steps.findIndex((step) => step.name === 'Checkout main');
+  const checkoutStepIndex = steps.findIndex(
+    (step) => step.uses === 'actions/checkout@v7' && step.with?.submodules === 'recursive'
+  );
 
   assert.ok(resetStepIndex >= 0, `${workflowRelativePath} must reset stale submodule state`);
-  assert.ok(checkoutStepIndex >= 0, `${workflowRelativePath} must checkout main`);
+  assert.ok(checkoutStepIndex >= 0, `${workflowRelativePath} must checkout the pinned commit`);
   assert.ok(
     resetStepIndex < checkoutStepIndex,
     `${workflowRelativePath} must reset stale submodule state before checkout`
@@ -456,7 +459,8 @@ describe('Deploy workflow contracts', () => {
     const promoteScript = readText('scripts/promote-current-staging-candidate.sh');
     const workflowText = readText('.github/workflows/promote-current-staging-candidate.yml');
 
-    assert.match(workflowText, /ref:\s*main/u);
+    assert.doesNotMatch(workflowText, /ref:\s*main/u);
+    assert.match(workflowText, /ref:\s*\$\{\{ github\.sha \}\}/u);
     assert.match(promoteScript, /cat \/srv\/classroompath\/release-state\/current-images\.env/u);
     assert.match(
       promoteScript,
@@ -523,10 +527,15 @@ describe('Deploy workflow contracts', () => {
     );
   });
 
-  test('manual current staging promotion workflow creates a tag and leaves deploy to deploy.yml', () => {
+  test('manual current staging promotion workflow splits gates, approval, tagging, and verification', () => {
     const workflow = readWorkflow('.github/workflows/promote-current-staging-candidate.yml');
     const workflowText = readText('.github/workflows/promote-current-staging-candidate.yml');
-    const job = findWorkflowJob(workflow, 'tag-current-staging-candidate');
+    const jobs = workflow.jobs ?? {};
+    const gatesJob = findWorkflowJob(workflow, 'run-promotion-gates');
+    const describeJob = findWorkflowJob(workflow, 'describe-promotion');
+    const tagJob = findWorkflowJob(workflow, 'tag-production');
+    const verifyJob = findWorkflowJob(workflow, 'verify-production');
+    const afterJob = findWorkflowJob(workflow, 'after-promotion');
 
     const inputs = workflow.on?.workflow_dispatch?.inputs ?? {};
     assert.equal(inputs.rc_run_id?.required, true);
@@ -536,33 +545,198 @@ describe('Deploy workflow contracts', () => {
       workflow.concurrency,
       readWorkflow('.github/workflows/nightly-staging-candidate.yml').concurrency
     );
+    assert.deepEqual(
+      Object.keys(jobs).sort(),
+      [
+        'after-promotion',
+        'describe-promotion',
+        'run-promotion-gates',
+        'tag-production',
+        'verify-production',
+      ].sort()
+    );
+    assert.match(workflowText, /promotion that has not been approved yet[\s\S]*holds this queue/u);
     assert.doesNotMatch(workflowText, /--rc-run-id "?\$\{\{/u);
-    const steps = job.steps ?? [];
-    const stepIndex = (name: string) => steps.findIndex((step) => step.name === name);
-    const gates = stepIndex('Deploy staging and run every gate');
-    const token = stepIndex('Create promotion GitHub App token');
-    const promote = stepIndex('Resolve and delegate current staging candidate');
-    assert.ok(gates >= 0 && gates < token && token < promote);
-    const config = stepIndex('Check the production configuration');
-    assert.ok(config >= 0 && config < gates, 'a missing setting must surface before staging');
-    assert.equal(steps[config]?.if, undefined, 'the dry run must check the configuration too');
-    assert.match(String(steps[config]?.run), /production-readiness\.mjs --config-only/u);
-    assert.match(workflowText, /CLASSROOMPATH_WINDOWS_RUNNER_NAME=\$\{\{ vars\./u);
-    assert.match(String(steps[gates]?.run), /--stop-before-tag/u);
-    for (const index of [gates, token, promote]) {
-      assert.equal(steps[index]?.if, '${{ !inputs.dry_run }}');
+    assert.doesNotMatch(workflowText, /ref:\s*main/u);
+    assert.doesNotMatch(workflowText, /CLASSROOMPATH_PROMOTION_APP/u);
+    assert.doesNotMatch(workflowText, /actions\/create-github-app-token/u);
+    assert.doesNotMatch(workflowText, /PROMOTION_TAG_PUSH_TOKEN/u);
+    assert.doesNotMatch(workflowText, /secrets\.STAGING_GHCR_TOKEN/u);
+    assert.match(workflowText, /STAGING_GHCR_USERNAME: \$\{\{ github\.actor \}\}/u);
+    assert.match(workflowText, /STAGING_GHCR_TOKEN: \$\{\{ secrets\.GITHUB_TOKEN \}\}/u);
+
+    // Every job works from the workflow dispatch commit, never from a moving main.
+    for (const [jobName, job] of Object.entries(jobs)) {
+      for (const step of job.steps ?? []) {
+        if (String(step.uses ?? '').startsWith('actions/checkout@')) {
+          assert.equal(
+            step.with?.ref,
+            '${{ github.sha }}',
+            `${jobName} must checkout the pinned github.sha`
+          );
+        }
+      }
     }
+
+    // Job 1: laboratory gates only; no tag key and no signing application.
+    assert.deepEqual(gatesJob['runs-on'], [
+      'self-hosted',
+      'Linux',
+      'X64',
+      'proxmox',
+      'classroompath',
+    ]);
+    assert.equal(gatesJob.environment, undefined);
+    assert.ok(!JSON.stringify(gatesJob).includes('PRODUCTION_TAG_DEPLOY_KEY'));
+    assert.ok(!JSON.stringify(gatesJob).includes('CLASSROOMPATH_PROMOTION_APP'));
+    const gateSteps = gatesJob.steps ?? [];
+    const gateStepIndex = (name: string) => gateSteps.findIndex((step) => step.name === name);
+    const config = gateStepIndex('Check the production configuration');
+    const gates = gateStepIndex('Deploy staging and run every gate');
+    const sanitizeState = gateStepIndex('Sanitize promotion state artifact');
+    const uploadState = gateStepIndex('Upload promotion state');
+    assert.ok(config >= 0 && config < gates, 'a missing setting must surface before staging');
+    assert.equal(gateSteps[config]?.if, undefined, 'the dry run must check the configuration too');
+    assert.match(String(gateSteps[config]?.run), /production-readiness\.mjs --config-only/u);
+    assert.match(workflowText, /CLASSROOMPATH_WINDOWS_RUNNER_NAME=\$\{\{ vars\./u);
+    assert.match(String(gateSteps[gates]?.run), /--stop-before-tag/u);
+    assert.equal(gateSteps[gates]?.if, '${{ !inputs.dry_run }}');
     assert.match(
-      String(steps[stepIndex('Check the candidate and print the plan')]?.run),
+      String(gateSteps[gateStepIndex('Check the candidate and print the plan')]?.run),
       /--dry-run/u
     );
-    assert.equal(workflow.jobs?.['after-promotion']?.if, '${{ always() && !inputs.dry_run }}');
-    assert.deepEqual(job['runs-on'], ['self-hosted', 'Linux', 'X64', 'proxmox', 'classroompath']);
-    assert.equal(workflow.permissions?.contents, 'read');
+    assert.ok(sanitizeState > gates && sanitizeState < uploadState);
+    assert.equal(gateSteps[sanitizeState]?.if, '${{ !inputs.dry_run }}');
+    assert.match(String(gateSteps[sanitizeState]?.run), /prepare-promotion-state\.mjs sanitize/u);
+    assert.match(String(gateSteps[sanitizeState]?.run), /--state-file/u);
+    assert.match(
+      String(gateSteps[sanitizeState]?.run),
+      /--output-file "\$RUNNER_TEMP\/lab-promotion-state\/state\.json"/u
+    );
+    assert.equal(gateSteps[uploadState]?.uses, 'actions/upload-artifact@v7');
+    assert.equal(gateSteps[uploadState]?.with?.name, 'promotion-state');
+    assert.equal(
+      gateSteps[uploadState]?.with?.path,
+      '${{ runner.temp }}/lab-promotion-state/state.json'
+    );
+    assert.equal(gateSteps[uploadState]?.if, '${{ !inputs.dry_run }}');
+
+    // Job 2: independently describes the promotion and requests approval.
+    assert.deepEqual(describeJob['runs-on'], 'ubuntu-latest');
+    assert.ok(String(describeJob.needs ?? '').includes('run-promotion-gates'));
+    assert.match(String(describeJob.if), /!inputs\.dry_run/u);
+    assert.ok(!JSON.stringify(describeJob).includes('PRODUCTION_TAG_DEPLOY_KEY'));
+    assert.equal(describeJob.outputs?.tag, '${{ steps.describe.outputs.tag }}');
+    assert.equal(describeJob.outputs?.sha, '${{ steps.describe.outputs.sha }}');
+    const describeSteps = describeJob.steps ?? [];
+    const describeStep = findWorkflowStepByName(describeJob, 'Describe promotion');
+    assert.match(String(describeStep.run), /scripts\/describe-promotion\.mjs/u);
+    assert.match(String(describeStep.run), /--message-file/u);
+    assert.equal(describeStep.env?.GH_TOKEN, '${{ github.token }}');
+    assert.equal(describeStep.env?.GITHUB_TOKEN, '${{ github.token }}');
+    assert.ok(!JSON.stringify(describeStep.env ?? {}).includes('secrets.'));
+    const notifyStep = findWorkflowStepByName(describeJob, 'Notify promotion ready on Telegram');
+    assert.equal(notifyStep['continue-on-error'], true);
+    assert.match(String(notifyStep.run), /--send-message-file/u);
+    assert.equal(notifyStep.env?.TELEGRAM_BOT_TOKEN, '${{ secrets.TELEGRAM_BOT_TOKEN }}');
+    assert.equal(notifyStep.env?.TELEGRAM_CHAT_ID, '${{ secrets.TELEGRAM_CHAT_ID }}');
+    assert.ok(
+      describeSteps.some(
+        (step) =>
+          step.uses === 'actions/download-artifact@v7' &&
+          step.with?.name === 'promotion-state' &&
+          step.with?.path === '${{ runner.temp }}/lab-promotion-state'
+      )
+    );
+    const describePrepareStep = findWorkflowStepByName(describeJob, 'Prepare promotion state');
+    assert.match(
+      String(describePrepareStep.run),
+      /prepare-promotion-state\.mjs prepare[\s\S]*--expected-tag "\$EXPECTED_TAG"[\s\S]*--expected-sha "\$EXPECTED_SHA"/u
+    );
+    assert.equal(describePrepareStep.env?.EXPECTED_TAG, '${{ steps.describe.outputs.tag }}');
+    assert.equal(describePrepareStep.env?.EXPECTED_SHA, '${{ steps.describe.outputs.sha }}');
+
+    // Job 3: approval-gated tag job on a GitHub-hosted runner.
+    assert.deepEqual(tagJob['runs-on'], 'ubuntu-latest');
+    assert.equal(tagJob.environment, 'production-promotion');
+    for (const needed of ['run-promotion-gates', 'describe-promotion']) {
+      assert.ok(String(tagJob.needs ?? '').includes(needed));
+    }
+    assert.match(String(tagJob.if), /!inputs\.dry_run/u);
+    const tagSteps = tagJob.steps ?? [];
+    const installStepIndex = tagSteps.findIndex((step) => step.name === 'Install dependencies');
+    const setupNodeIndex = tagSteps.findIndex(
+      (step) => step.uses === './.github/actions/setup-node'
+    );
+    assert.ok(setupNodeIndex >= 0 && setupNodeIndex < installStepIndex);
+    assert.equal(tagSteps[installStepIndex]?.run, 'npm ci --ignore-scripts');
+    const tagPrepareStep = findWorkflowStepByName(tagJob, 'Prepare promotion state');
+    assert.equal(tagPrepareStep.env?.EXPECTED_TAG, '${{ needs.describe-promotion.outputs.tag }}');
+    assert.equal(tagPrepareStep.env?.EXPECTED_SHA, '${{ needs.describe-promotion.outputs.sha }}');
+    assert.match(String(tagPrepareStep.run), /prepare-promotion-state\.mjs prepare/u);
+    const verifyStagingStep = findWorkflowStepByName(tagJob, 'Verify staging exact');
+    assert.ok(!JSON.stringify(verifyStagingStep).includes('PRODUCTION_TAG_DEPLOY_KEY'));
+    assert.match(String(verifyStagingStep.run), /--only verify-staging-exact/u);
+    assert.doesNotMatch(String(verifyStagingStep.run), /--only tag-production/u);
+    const pushStep = findWorkflowStepByName(tagJob, 'Create production tag');
+    assert.equal(
+      pushStep.env?.PRODUCTION_TAG_DEPLOY_KEY,
+      '${{ secrets.PRODUCTION_TAG_DEPLOY_KEY }}'
+    );
+    assert.match(String(pushStep.run), /\$RUNNER_TEMP\/production-tag-deploy-key/u);
+    assert.match(String(pushStep.run), /chmod 600 "\$key_file"/u);
+    assert.match(String(pushStep.run), /trap 'rm -f "\$key_file"' EXIT/u);
+    assert.match(String(pushStep.run), /unset PRODUCTION_TAG_DEPLOY_KEY/u);
+    assert.match(String(pushStep.run), /export PROMOTION_TAG_PUSH_KEY_FILE="\$key_file"/u);
+    assert.match(String(pushStep.run), /node scripts\/release-promote\.mjs/u);
+    assert.match(String(pushStep.run), /--only tag-production/u);
+    assert.doesNotMatch(String(pushStep.run), /--only verify-staging-exact/u);
+    assert.equal(
+      (workflowText.match(/secrets\.PRODUCTION_TAG_DEPLOY_KEY/g) ?? []).length,
+      1,
+      'only the single push step in tag-production may reference the tag deploy key'
+    );
+    const cleanupStep = findWorkflowStepByName(tagJob, 'Remove production tag deploy key');
+    assert.equal(cleanupStep.if, 'always()');
+    assert.match(String(cleanupStep.run), /rm -f "\$RUNNER_TEMP\/production-tag-deploy-key"/u);
+
+    // Job 4: GitHub-hosted verification after the tag, without environment approval.
+    assert.deepEqual(verifyJob['runs-on'], 'ubuntu-latest');
+    assert.equal(verifyJob.environment, undefined);
+    assert.ok(String(verifyJob.needs ?? '').includes('tag-production'));
+    assert.match(String(verifyJob.if), /!inputs\.dry_run/u);
+    const verifyRunStep = findWorkflowStepByName(
+      verifyJob,
+      'Wait for production deploy and verify production'
+    );
+    assert.match(String(verifyRunStep.run), /--only wait-production-deploy/u);
+    assert.match(String(verifyRunStep.run), /--only verify-production-host-state/u);
+    assert.match(String(verifyRunStep.run), /--only verify-production-health/u);
+    const verifyUpload = findWorkflowStepByName(verifyJob, 'Keep verification transcript');
+    assert.equal(verifyUpload.uses, 'actions/upload-artifact@v7');
+    assert.equal(verifyUpload.with?.name, 'release-promotion-transcript');
+    assert.match(String(verifyUpload.with?.path), /release-promote-transcript\.\*/u);
+
+    // Job 5: returns staging to main and reports all outcomes distinctly.
+    assert.ok(String(afterJob.needs ?? '').length > 0);
+    for (const needed of [
+      'run-promotion-gates',
+      'describe-promotion',
+      'tag-production',
+      'verify-production',
+    ]) {
+      assert.ok(String(afterJob.needs ?? '').includes(needed));
+    }
+    assert.equal(afterJob.if, '${{ always() && !inputs.dry_run }}');
+    const reportStep = findWorkflowStepByName(afterJob, 'Report the result on Telegram');
+    assert.match(String(reportStep.run), /node scripts\/promotion-result\.mjs/u);
+    assert.match(String(reportStep.run), /--send-telegram/u);
+    assert.match(String(reportStep.run), /--rc-run-id "\$RC_RUN_ID"/u);
+    assert.equal(reportStep.env?.RESULT_TAG, '${{ needs.tag-production.result }}');
+    assert.equal(reportStep.env?.RESULT_VERIFY, '${{ needs.verify-production.result }}');
+    assert.equal(reportStep.env?.TAG, '${{ needs.describe-promotion.outputs.tag }}');
+
     assert.ok(workflowText.includes('scripts/promote-current-staging-candidate.sh'));
-    assert.ok(workflowText.includes('actions/create-github-app-token@v3'));
-    assert.ok(workflowText.includes('permission-workflows: write'));
-    assert.ok(workflowText.includes('PROMOTION_TAG_PUSH_TOKEN'));
     assert.ok(workflowText.includes('STAGING_SSH_KEY'));
     assert.ok(workflowText.includes('DEPLOY_SSH_KEY'));
     assert.ok(!workflowText.includes('scripts/preflight-current-staging-promotion.sh'));
@@ -571,12 +745,12 @@ describe('Deploy workflow contracts', () => {
     assert.ok(!workflowText.includes('deploy-production-remote.sh'));
     assertOpenPathSubmoduleResetBeforeRecursiveCheckout(
       '.github/workflows/promote-current-staging-candidate.yml',
-      'tag-current-staging-candidate'
+      'run-promotion-gates'
     );
     assertGitHubCliAvailableBeforeInstallAndResolve(
       '.github/workflows/promote-current-staging-candidate.yml',
-      'tag-current-staging-candidate',
-      'Resolve and delegate current staging candidate'
+      'run-promotion-gates',
+      'Deploy staging and run every gate'
     );
   });
 

@@ -95,6 +95,37 @@ export function buildPromotionPlan(options = {}) {
 }
 
 /**
+ * Shared trusted shell used by the orchestrator and by the GitHub-hosted
+ * preparation step to re-resolve the exact Release Candidate bundle.
+ *
+ * @param {{ rcRunId: string, releaseBundleStateDir: string, repo?: string }} options
+ * @returns {string}
+ */
+export function buildResolveReleaseCandidateScript({
+  rcRunId,
+  releaseBundleStateDir,
+  repo = DEFAULT_REPO,
+}) {
+  return [
+    'set -euo pipefail',
+    `bundle_state_dir=${quoteShellArg(releaseBundleStateDir)}`,
+    'mkdir -p "$bundle_state_dir"',
+    `node scripts/wait-for-release-candidate.mjs resolve-bundle --repo ${quoteShellArg(repo)} --rc-run-id ${quoteShellArg(rcRunId)} \\`,
+    '  --output-file "$bundle_state_dir/release-candidate-images.env" \\',
+    '  --output-dir "$bundle_state_dir/release-bundle" \\',
+    '  --legacy-manifest-file "$bundle_state_dir/release-manifest.env" > "$bundle_state_dir/outputs.env"',
+    'classroom_path_sha="$(awk -F= \'$1 == "APP_SHA" {print $2; exit}\' "$bundle_state_dir/outputs.env")"',
+    'release_id="$(awk -F= \'$1 == "release_id" {print $2; exit}\' "$bundle_state_dir/outputs.env")"',
+    'openpath_sha="$(awk -F= \'$1 == "openpath_sha" {print $2; exit}\' "$bundle_state_dir/outputs.env")"',
+    'openpath_contract_sha256="$(awk -F= \'$1 == "openpath_contract_sha256" {print $2; exit}\' "$bundle_state_dir/outputs.env")"',
+    'git cat-file -e "$classroom_path_sha^{commit}"',
+    'test "$(git rev-parse "$classroom_path_sha:upstream/openpath")" = "$openpath_sha"',
+    'test -n "$release_id" && test -n "$openpath_sha" && test -n "$openpath_contract_sha256"',
+    `printf 'STAGING_RELEASE_ID=%s\\nSTAGING_CLASSROOMPATH_SHA=%s\\nSTAGING_OPENPATH_SHA=%s\\nSTAGING_OPENPATH_CONTRACT_SHA256=%s\\nSTAGING_RELEASE_RUN_ID=%s\\n' "$release_id" "$classroom_path_sha" "$openpath_sha" "$openpath_contract_sha256" ${quoteShellArg(rcRunId)} > "$bundle_state_dir/staging-release.env"`,
+  ].join('\n');
+}
+
+/**
  * Build the sole production promotion plan: explicit RC first, proposed tag last.
  *
  * @param {{
@@ -134,23 +165,10 @@ function buildRcFirstPromotionPlan({
       [
         'bash',
         '-lc',
-        [
-          'set -euo pipefail',
-          `bundle_state_dir=${quoteShellArg(releaseBundleStateDir)}`,
-          'mkdir -p "$bundle_state_dir"',
-          `node scripts/wait-for-release-candidate.mjs resolve-bundle --repo ${quoteShellArg(DEFAULT_REPO)} --rc-run-id ${quoteShellArg(rcRunId)} \\`,
-          '  --output-file "$bundle_state_dir/release-candidate-images.env" \\',
-          '  --output-dir "$bundle_state_dir/release-bundle" \\',
-          '  --legacy-manifest-file "$bundle_state_dir/release-manifest.env" > "$bundle_state_dir/outputs.env"',
-          'classroom_path_sha="$(awk -F= \'$1 == "APP_SHA" {print $2; exit}\' "$bundle_state_dir/outputs.env")"',
-          'release_id="$(awk -F= \'$1 == "release_id" {print $2; exit}\' "$bundle_state_dir/outputs.env")"',
-          'openpath_sha="$(awk -F= \'$1 == "openpath_sha" {print $2; exit}\' "$bundle_state_dir/outputs.env")"',
-          'openpath_contract_sha256="$(awk -F= \'$1 == "openpath_contract_sha256" {print $2; exit}\' "$bundle_state_dir/outputs.env")"',
-          'git cat-file -e "$classroom_path_sha^{commit}"',
-          'test "$(git rev-parse "$classroom_path_sha:upstream/openpath")" = "$openpath_sha"',
-          'test -n "$release_id" && test -n "$openpath_sha" && test -n "$openpath_contract_sha256"',
-          `printf 'STAGING_RELEASE_ID=%s\\nSTAGING_CLASSROOMPATH_SHA=%s\\nSTAGING_OPENPATH_SHA=%s\\nSTAGING_OPENPATH_CONTRACT_SHA256=%s\\nSTAGING_RELEASE_RUN_ID=%s\\n' "$release_id" "$classroom_path_sha" "$openpath_sha" "$openpath_contract_sha256" ${quoteShellArg(rcRunId)} > "$bundle_state_dir/staging-release.env"`,
-        ].join('\n'),
+        buildResolveReleaseCandidateScript({
+          rcRunId: String(rcRunId ?? ''),
+          releaseBundleStateDir,
+        }),
       ],
       'Resolve the explicitly selected successful Release Candidate and persist its immutable bundle identity.'
     ),

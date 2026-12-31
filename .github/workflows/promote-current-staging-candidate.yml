@@ -18,20 +18,37 @@ on:
         default: ''
 
 permissions:
-  actions: write
+  actions: read
   contents: read
   packages: read
 
+env:
+  CLASSROOMPATH_STAGING_PUBLIC_URL: ${{ vars.CLASSROOMPATH_STAGING_PUBLIC_URL || vars.STAGING_PUBLIC_URL }}
+  CLASSROOMPATH_STAGING_CANARY_PUBLIC_URL: ${{ vars.CLASSROOMPATH_STAGING_CANARY_PUBLIC_URL || vars.STAGING_CANARY_PUBLIC_URL || vars.CLASSROOMPATH_STAGING_PUBLIC_URL || vars.STAGING_PUBLIC_URL }}
+  CLASSROOMPATH_STAGING_GATEWAY_HEALTH_URL: ${{ vars.CLASSROOMPATH_STAGING_GATEWAY_HEALTH_URL || vars.STAGING_GATEWAY_HEALTH_URL }}
+  CLASSROOMPATH_STAGING_READY_URL: ${{ vars.CLASSROOMPATH_STAGING_READY_URL || vars.STAGING_READY_URL }}
+  CLASSROOMPATH_STAGING_API_HEALTH_URL: ${{ vars.CLASSROOMPATH_STAGING_API_HEALTH_URL || vars.STAGING_API_HEALTH_URL }}
+  CLASSROOMPATH_STAGING_API_CONFIG_URL: ${{ vars.CLASSROOMPATH_STAGING_API_CONFIG_URL || vars.STAGING_API_CONFIG_URL }}
+  CLASSROOMPATH_STAGING_CONTAINER_PLATFORM: ${{ vars.CLASSROOMPATH_STAGING_CONTAINER_PLATFORM || vars.STAGING_CONTAINER_PLATFORM }}
+  CLASSROOMPATH_PRODUCTION_PUBLIC_URL: ${{ vars.CLASSROOMPATH_PRODUCTION_PUBLIC_URL || vars.PRODUCTION_PUBLIC_URL }}
+  CLASSROOMPATH_PRODUCTION_CANARY_PUBLIC_URL: ${{ vars.CLASSROOMPATH_PRODUCTION_CANARY_PUBLIC_URL || vars.PRODUCTION_CANARY_PUBLIC_URL || vars.CLASSROOMPATH_PRODUCTION_PUBLIC_URL || vars.PRODUCTION_PUBLIC_URL }}
+  CLASSROOMPATH_PRODUCTION_GATEWAY_HEALTH_URL: ${{ vars.CLASSROOMPATH_PRODUCTION_GATEWAY_HEALTH_URL || vars.PRODUCTION_GATEWAY_HEALTH_URL }}
+  CLASSROOMPATH_PRODUCTION_READY_URL: ${{ vars.CLASSROOMPATH_PRODUCTION_READY_URL || vars.PRODUCTION_READY_URL }}
+  CLASSROOMPATH_PRODUCTION_API_HEALTH_URL: ${{ vars.CLASSROOMPATH_PRODUCTION_API_HEALTH_URL || vars.PRODUCTION_API_HEALTH_URL }}
+  CLASSROOMPATH_PRODUCTION_API_CONFIG_URL: ${{ vars.CLASSROOMPATH_PRODUCTION_API_CONFIG_URL || vars.PRODUCTION_API_CONFIG_URL }}
+  CLASSROOMPATH_PRODUCTION_CONTAINER_PLATFORM: ${{ vars.CLASSROOMPATH_PRODUCTION_CONTAINER_PLATFORM || vars.PRODUCTION_CONTAINER_PLATFORM }}
+
 # Shared with the nightly: both deploy staging, and a staging change halfway through
-# would invalidate this candidate's gates. GitHub keeps one pending run per group, so a
-# promotion still waiting here can be displaced by a newer nightly; launch it again.
+# would invalidate this candidate's gates. A promotion that has not been approved yet
+# still holds this queue, so the nightly waits until it is approved, rejected, or
+# cancelled. GitHub keeps one pending run per group; launch it again if displaced.
 concurrency:
   group: nightly-staging-candidate
   cancel-in-progress: false
 
 jobs:
-  tag-current-staging-candidate:
-    name: Tag current staging candidate
+  run-promotion-gates:
+    name: Run promotion gates
     runs-on: [self-hosted, Linux, X64, proxmox, classroompath]
     timeout-minutes: 240
 
@@ -50,113 +67,16 @@ jobs:
           rm -rf "$GITHUB_WORKSPACE/upstream/openpath"
           rm -rf "$GITHUB_WORKSPACE/.git/modules/upstream/openpath"
 
-      - name: Checkout main
+      - name: Checkout pinned commit
         uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ github.sha }}
           fetch-depth: 0
           submodules: recursive
           persist-credentials: false
 
       - name: Setup Node.js
         uses: ./.github/actions/setup-node
-
-      - name: Prepare SSH keys
-        shell: bash
-        env:
-          STAGING_SSH_KEY_SECRET: ${{ secrets.STAGING_DEPLOY_SSH_KEY }}
-          DEPLOY_SSH_KEY_SECRET: ${{ secrets.DEPLOY_SSH_KEY }}
-        run: |
-          set -euo pipefail
-          test -n "$STAGING_SSH_KEY_SECRET"
-          test -n "$DEPLOY_SSH_KEY_SECRET"
-          install -m 700 -d "$RUNNER_TEMP/classroompath-ssh"
-          printf '%s\n' "$STAGING_SSH_KEY_SECRET" > "$RUNNER_TEMP/classroompath-ssh/staging"
-          printf '%s\n' "$DEPLOY_SSH_KEY_SECRET" > "$RUNNER_TEMP/classroompath-ssh/production"
-          chmod 600 "$RUNNER_TEMP/classroompath-ssh/staging" "$RUNNER_TEMP/classroompath-ssh/production"
-          echo "STAGING_SSH_KEY=$RUNNER_TEMP/classroompath-ssh/staging" >> "$GITHUB_ENV"
-          echo "DEPLOY_SSH_KEY=$RUNNER_TEMP/classroompath-ssh/production" >> "$GITHUB_ENV"
-          # The promotion scripts resolve the stage hosts from the repository
-          # secrets; without these exports the wrapper falls back to the
-          # placeholder staging-host.example.invalid.
-          # Resolve the staging deploy host the same way the nightly candidate
-          # workflow does: the LAN address is the authoritative deploy host
-          # that owns /srv/classroompath/release-state.
-          echo "STAGING_HOST=${{ secrets.STAGING_DEPLOY_LAN_HOST || secrets.STAGING_DEPLOY_HOST }}" >> "$GITHUB_ENV"
-          echo "STAGING_USER=${{ secrets.STAGING_DEPLOY_USER }}" >> "$GITHUB_ENV"
-          echo "STAGING_PORT=${{ secrets.STAGING_DEPLOY_LAN_PORT || secrets.STAGING_DEPLOY_PORT }}" >> "$GITHUB_ENV"
-          echo "DEPLOY_HOST=${{ secrets.DEPLOY_HOST }}" >> "$GITHUB_ENV"
-          echo "DEPLOY_USER=${{ secrets.DEPLOY_USER }}" >> "$GITHUB_ENV"
-          echo "DEPLOY_PORT=${{ secrets.DEPLOY_PORT }}" >> "$GITHUB_ENV"
-          # The Windows prepromotion evidence step drives the classroompath
-          # Windows runner VM directly through Proxmox; both values come from
-          # repository variables so the plan can reach the lab.
-          echo "WINDOWS_RUNNER_VMID=${{ vars.WINDOWS_RUNNER_VMID }}" >> "$GITHUB_ENV"
-          echo "WINDOWS_RUNNER_PROXMOX_HOST=${{ vars.WINDOWS_RUNNER_PROXMOX_HOST }}" >> "$GITHUB_ENV"
-          # The production-readiness gate matches these env names against the
-          # repository and production-environment configuration.
-          echo "CLASSROOMPATH_DEPLOY_ROOT=${{ secrets.CLASSROOMPATH_DEPLOY_ROOT || vars.CLASSROOMPATH_DEPLOY_ROOT }}" >> "$GITHUB_ENV"
-          echo "CLASSROOMPATH_WINDOWS_RUNNER_NAME=${{ vars.CLASSROOMPATH_WINDOWS_RUNNER_NAME }}" >> "$GITHUB_ENV"
-          echo "CP_BILLING_MODE=${{ vars.CP_BILLING_MODE }}" >> "$GITHUB_ENV"
-          echo "STAGING_GHCR_USERNAME=${{ secrets.STAGING_GHCR_USERNAME || 'balejosg' }}" >> "$GITHUB_ENV"
-          echo "STAGING_GHCR_TOKEN=${{ secrets.STAGING_GHCR_TOKEN || secrets.CLASSROOMPATH_SYNC_TOKEN }}" >> "$GITHUB_ENV"
-          echo "PRODUCTION_RECOVERY_SHA=${{ vars.PRODUCTION_RECOVERY_SHA }}" >> "$GITHUB_ENV"
-
-      - name: Export deploy target configuration
-        shell: bash
-        env:
-          CLASSROOMPATH_STAGING_PUBLIC_URL: ${{ vars.CLASSROOMPATH_STAGING_PUBLIC_URL }}
-          CLASSROOMPATH_STAGING_CANARY_PUBLIC_URL: ${{ vars.CLASSROOMPATH_STAGING_CANARY_PUBLIC_URL }}
-          CLASSROOMPATH_STAGING_GATEWAY_HEALTH_URL: ${{ vars.CLASSROOMPATH_STAGING_GATEWAY_HEALTH_URL }}
-          CLASSROOMPATH_STAGING_READY_URL: ${{ vars.CLASSROOMPATH_STAGING_READY_URL }}
-          CLASSROOMPATH_STAGING_API_HEALTH_URL: ${{ vars.CLASSROOMPATH_STAGING_API_HEALTH_URL }}
-          CLASSROOMPATH_STAGING_API_CONFIG_URL: ${{ vars.CLASSROOMPATH_STAGING_API_CONFIG_URL }}
-          CLASSROOMPATH_STAGING_CONTAINER_PLATFORM: ${{ vars.CLASSROOMPATH_STAGING_CONTAINER_PLATFORM }}
-          CLASSROOMPATH_PRODUCTION_PUBLIC_URL: ${{ vars.CLASSROOMPATH_PRODUCTION_PUBLIC_URL }}
-          CLASSROOMPATH_PRODUCTION_CANARY_PUBLIC_URL: ${{ vars.CLASSROOMPATH_PRODUCTION_CANARY_PUBLIC_URL }}
-          CLASSROOMPATH_PRODUCTION_GATEWAY_HEALTH_URL: ${{ vars.CLASSROOMPATH_PRODUCTION_GATEWAY_HEALTH_URL }}
-          CLASSROOMPATH_PRODUCTION_READY_URL: ${{ vars.CLASSROOMPATH_PRODUCTION_READY_URL }}
-          CLASSROOMPATH_PRODUCTION_API_HEALTH_URL: ${{ vars.CLASSROOMPATH_PRODUCTION_API_HEALTH_URL }}
-          CLASSROOMPATH_PRODUCTION_API_CONFIG_URL: ${{ vars.CLASSROOMPATH_PRODUCTION_API_CONFIG_URL }}
-        run: |
-          set -euo pipefail
-          # The promotion orchestrator resolves deploy targets from the
-          # CLASSROOMPATH_<ENV>_<FIELD> environment overrides; map the public
-          # repository variables so CI does not fall back to the .invalid
-          # placeholders in config/deploy-targets.json.
-          for name in \
-            CLASSROOMPATH_STAGING_PUBLIC_URL \
-            CLASSROOMPATH_STAGING_CANARY_PUBLIC_URL \
-            CLASSROOMPATH_STAGING_GATEWAY_HEALTH_URL \
-            CLASSROOMPATH_STAGING_READY_URL \
-            CLASSROOMPATH_STAGING_API_HEALTH_URL \
-            CLASSROOMPATH_STAGING_API_CONFIG_URL \
-            CLASSROOMPATH_STAGING_CONTAINER_PLATFORM \
-            CLASSROOMPATH_PRODUCTION_PUBLIC_URL \
-            CLASSROOMPATH_PRODUCTION_CANARY_PUBLIC_URL \
-            CLASSROOMPATH_PRODUCTION_GATEWAY_HEALTH_URL \
-            CLASSROOMPATH_PRODUCTION_READY_URL \
-            CLASSROOMPATH_PRODUCTION_API_HEALTH_URL \
-            CLASSROOMPATH_PRODUCTION_API_CONFIG_URL; do
-            value="$(printenv "$name" || true)"
-            if [ -n "$value" ]; then
-              printf '%s=%s\n' "$name" "$value" >> "$GITHUB_ENV"
-            fi
-          done
-
-      - name: Prepare independent production recovery source checkout
-        shell: bash
-        env:
-          PRODUCTION_RECOVERY_SHA: ${{ vars.PRODUCTION_RECOVERY_SHA }}
-        run: |
-          set -euo pipefail
-          test -n "$PRODUCTION_RECOVERY_SHA"
-          recovery_root="$RUNNER_TEMP/production-recovery-source"
-          rm -rf "$recovery_root"
-          git clone --quiet --no-tags https://github.com/${{ github.repository }}.git "$recovery_root"
-          git -C "$recovery_root" checkout --quiet "$PRODUCTION_RECOVERY_SHA"
-          test "$(git -C "$recovery_root" rev-parse HEAD)" = "$PRODUCTION_RECOVERY_SHA"
-          echo "PRODUCTION_RECOVERY_SOURCE_ROOT=$recovery_root" >> "$GITHUB_ENV"
 
       - name: Ensure GitHub CLI
         shell: bash
@@ -194,6 +114,67 @@ jobs:
 
       - name: Install dependencies
         run: npm ci --ignore-scripts
+
+      - name: Point local main at the pinned commit
+        shell: bash
+        run: git checkout -B main
+
+      - name: Prepare SSH keys
+        shell: bash
+        env:
+          STAGING_SSH_KEY_SECRET: ${{ secrets.STAGING_DEPLOY_SSH_KEY }}
+          DEPLOY_SSH_KEY_SECRET: ${{ secrets.DEPLOY_SSH_KEY }}
+          STAGING_GHCR_USERNAME: ${{ github.actor }}
+          STAGING_GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$STAGING_SSH_KEY_SECRET"
+          test -n "$DEPLOY_SSH_KEY_SECRET"
+          install -m 700 -d "$RUNNER_TEMP/classroompath-ssh"
+          printf '%s\n' "$STAGING_SSH_KEY_SECRET" > "$RUNNER_TEMP/classroompath-ssh/staging"
+          printf '%s\n' "$DEPLOY_SSH_KEY_SECRET" > "$RUNNER_TEMP/classroompath-ssh/production"
+          chmod 600 "$RUNNER_TEMP/classroompath-ssh/staging" "$RUNNER_TEMP/classroompath-ssh/production"
+          echo "STAGING_SSH_KEY=$RUNNER_TEMP/classroompath-ssh/staging" >> "$GITHUB_ENV"
+          echo "DEPLOY_SSH_KEY=$RUNNER_TEMP/classroompath-ssh/production" >> "$GITHUB_ENV"
+          # The promotion scripts resolve the stage hosts from the repository
+          # secrets; without these exports the wrapper falls back to the
+          # placeholder staging-host.example.invalid.
+          # Resolve the staging deploy host the same way the nightly candidate
+          # workflow does: the LAN address is the authoritative deploy host
+          # that owns /srv/classroompath/release-state.
+          echo "STAGING_HOST=${{ secrets.STAGING_DEPLOY_LAN_HOST || secrets.STAGING_DEPLOY_HOST }}" >> "$GITHUB_ENV"
+          echo "STAGING_USER=${{ secrets.STAGING_DEPLOY_USER }}" >> "$GITHUB_ENV"
+          echo "STAGING_PORT=${{ secrets.STAGING_DEPLOY_LAN_PORT || secrets.STAGING_DEPLOY_PORT }}" >> "$GITHUB_ENV"
+          echo "DEPLOY_HOST=${{ secrets.DEPLOY_HOST }}" >> "$GITHUB_ENV"
+          echo "DEPLOY_USER=${{ secrets.DEPLOY_USER }}" >> "$GITHUB_ENV"
+          echo "DEPLOY_PORT=${{ secrets.DEPLOY_PORT }}" >> "$GITHUB_ENV"
+          # The Windows prepromotion evidence step drives the classroompath
+          # Windows runner VM directly through Proxmox; both values come from
+          # repository variables so the plan can reach the lab.
+          echo "WINDOWS_RUNNER_VMID=${{ vars.WINDOWS_RUNNER_VMID }}" >> "$GITHUB_ENV"
+          echo "WINDOWS_RUNNER_PROXMOX_HOST=${{ vars.WINDOWS_RUNNER_PROXMOX_HOST }}" >> "$GITHUB_ENV"
+          # The production-readiness gate matches these env names against the
+          # repository and production-environment configuration.
+          echo "CLASSROOMPATH_DEPLOY_ROOT=${{ secrets.CLASSROOMPATH_DEPLOY_ROOT || vars.CLASSROOMPATH_DEPLOY_ROOT }}" >> "$GITHUB_ENV"
+          echo "CLASSROOMPATH_WINDOWS_RUNNER_NAME=${{ vars.CLASSROOMPATH_WINDOWS_RUNNER_NAME }}" >> "$GITHUB_ENV"
+          echo "CP_BILLING_MODE=${{ vars.CP_BILLING_MODE }}" >> "$GITHUB_ENV"
+          echo "STAGING_GHCR_USERNAME=$STAGING_GHCR_USERNAME" >> "$GITHUB_ENV"
+          echo "STAGING_GHCR_TOKEN=$STAGING_GHCR_TOKEN" >> "$GITHUB_ENV"
+          echo "PRODUCTION_RECOVERY_SHA=${{ vars.PRODUCTION_RECOVERY_SHA }}" >> "$GITHUB_ENV"
+
+      - name: Prepare independent production recovery source checkout
+        shell: bash
+        env:
+          PRODUCTION_RECOVERY_SHA: ${{ vars.PRODUCTION_RECOVERY_SHA }}
+        run: |
+          set -euo pipefail
+          test -n "$PRODUCTION_RECOVERY_SHA"
+          recovery_root="$RUNNER_TEMP/production-recovery-source"
+          rm -rf "$recovery_root"
+          git clone --quiet --no-tags https://github.com/${{ github.repository }}.git "$recovery_root"
+          git -C "$recovery_root" checkout --quiet "$PRODUCTION_RECOVERY_SHA"
+          test "$(git -C "$recovery_root" rev-parse HEAD)" = "$PRODUCTION_RECOVERY_SHA"
+          echo "PRODUCTION_RECOVERY_SOURCE_ROOT=$recovery_root" >> "$GITHUB_ENV"
 
       - name: Configure git identity
         shell: bash
@@ -234,52 +215,415 @@ jobs:
           CLASSROOMPATH_FLEET_SOAK_OVERRIDE_REASON: ${{ inputs.soak_exception_reason }}
         run: bash scripts/promote-current-staging-candidate.sh --rc-run-id "$RC_RUN_ID" --stop-before-tag
 
-      # The App token lasts one hour and the gates can take about as long, so it is
-      # created only now. The next step skips the staging deploy already verified.
-      - name: Create promotion GitHub App token
-        id: promotion-app-token
+      - name: Sanitize promotion state artifact
         if: ${{ !inputs.dry_run }}
-        uses: actions/create-github-app-token@v3
-        with:
-          client-id: ${{ vars.CLASSROOMPATH_PROMOTION_APP_CLIENT_ID }}
-          private-key: ${{ secrets.CLASSROOMPATH_PROMOTION_APP_PRIVATE_KEY }}
-          permission-contents: write
-          permission-workflows: write
+        shell: bash
+        env:
+          RC_RUN_ID: ${{ inputs.rc_run_id }}
+        run: |
+          set -euo pipefail
+          node scripts/prepare-promotion-state.mjs sanitize \
+            --state-file ".opencode/tmp/release-promote/rc-$RC_RUN_ID/state.json" \
+            --output-file "$RUNNER_TEMP/lab-promotion-state/state.json"
 
-      - name: Resolve and delegate current staging candidate
+      - name: Upload promotion state
         if: ${{ !inputs.dry_run }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: promotion-state
+          path: ${{ runner.temp }}/lab-promotion-state/state.json
+          if-no-files-found: error
+          retention-days: 7
+
+  describe-promotion:
+    name: Describe promotion and request approval
+    needs: run-promotion-gates
+    if: ${{ always() && !inputs.dry_run && needs.run-promotion-gates.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+    outputs:
+      tag: ${{ steps.describe.outputs.tag }}
+      sha: ${{ steps.describe.outputs.sha }}
+      previous_tag: ${{ steps.describe.outputs.previous_tag }}
+      openpath_changed: ${{ steps.describe.outputs.openpath_changed }}
+
+    steps:
+      - name: Checkout pinned commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download promotion state
+        uses: actions/download-artifact@v7
+        with:
+          name: promotion-state
+          path: ${{ runner.temp }}/lab-promotion-state
+
+      - name: Fetch tags for promotion diff
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --tags --force origin
+
+      - name: Describe promotion
+        id: describe
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RC_RUN_ID: ${{ inputs.rc_run_id }}
+          PROMOTED_SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SOAK_EXCEPTION_REASON: ${{ inputs.soak_exception_reason }}
+        run: |
+          set -euo pipefail
+          node scripts/describe-promotion.mjs \
+            --rc-run-id "$RC_RUN_ID" \
+            --repo "$GITHUB_REPOSITORY" \
+            --state-file "$RUNNER_TEMP/lab-promotion-state/state.json" \
+            --promoted-sha "$PROMOTED_SHA" \
+            --run-url "$RUN_URL" \
+            --soak-exception-reason "$SOAK_EXCEPTION_REASON" \
+            --message-file "$RUNNER_TEMP/promotion-ready-message.txt"
+
+      - name: Prepare promotion state
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RC_RUN_ID: ${{ inputs.rc_run_id }}
+          EXPECTED_TAG: ${{ steps.describe.outputs.tag }}
+          EXPECTED_SHA: ${{ steps.describe.outputs.sha }}
+        run: |
+          set -euo pipefail
+          node scripts/prepare-promotion-state.mjs prepare \
+            --rc-run-id "$RC_RUN_ID" \
+            --repo "$GITHUB_REPOSITORY" \
+            --lab-state-file "$RUNNER_TEMP/lab-promotion-state/state.json" \
+            --orchestrator-root ".opencode/tmp/release-promote/rc-$RC_RUN_ID" \
+            --expected-tag "$EXPECTED_TAG" \
+            --expected-sha "$EXPECTED_SHA"
+
+      - name: Notify promotion ready on Telegram
+        continue-on-error: true
+        shell: bash
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_API_BASE: ${{ vars.TELEGRAM_API_BASE || 'https://api.telegram.org' }}
+        run: |
+          set -euo pipefail
+          node scripts/describe-promotion.mjs --send-message-file "$RUNNER_TEMP/promotion-ready-message.txt"
+
+  tag-production:
+    name: Verify staging and create production tag
+    needs: [run-promotion-gates, describe-promotion]
+    if: ${{ always() && !inputs.dry_run && needs.run-promotion-gates.result == 'success' && needs.describe-promotion.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: production-promotion
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+
+    steps:
+      - name: Checkout pinned commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: ./.github/actions/setup-node
+        with:
+          enable-cache: 'false'
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Point local main at the pinned commit
+        shell: bash
+        run: git checkout -B main
+
+      - name: Download promotion state
+        uses: actions/download-artifact@v7
+        with:
+          name: promotion-state
+          path: ${{ runner.temp }}/lab-promotion-state
+
+      - name: Prepare promotion state
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.CLASSROOMPATH_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.CLASSROOMPATH_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
-          PROMOTION_TAG_PUSH_TOKEN: ${{ steps.promotion-app-token.outputs.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
           RC_RUN_ID: ${{ inputs.rc_run_id }}
-          CLASSROOMPATH_FLEET_SOAK_OVERRIDE_REASON: ${{ inputs.soak_exception_reason }}
+          EXPECTED_TAG: ${{ needs.describe-promotion.outputs.tag }}
+          EXPECTED_SHA: ${{ needs.describe-promotion.outputs.sha }}
         run: |
           set -euo pipefail
-          # release:promote owns all readiness, approval, tag, and deploy steps,
-          # and ends by checking the real production host.
-          bash scripts/promote-current-staging-candidate.sh --rc-run-id "$RC_RUN_ID"
+          node scripts/prepare-promotion-state.mjs prepare \
+            --rc-run-id "$RC_RUN_ID" \
+            --repo "$GITHUB_REPOSITORY" \
+            --lab-state-file "$RUNNER_TEMP/lab-promotion-state/state.json" \
+            --orchestrator-root ".opencode/tmp/release-promote/rc-$RC_RUN_ID" \
+            --expected-tag "$EXPECTED_TAG" \
+            --expected-sha "$EXPECTED_SHA"
 
-      - name: Keep the promotion transcript
-        if: ${{ always() && !inputs.dry_run }}
+      - name: Prepare SSH keys and promotion environment
+        shell: bash
+        env:
+          STAGING_SSH_KEY_SECRET: ${{ secrets.STAGING_DEPLOY_SSH_KEY }}
+          DEPLOY_SSH_KEY_SECRET: ${{ secrets.DEPLOY_SSH_KEY }}
+          STAGING_HOST_VALUE: ${{ secrets.STAGING_DEPLOY_HOST }}
+          STAGING_USER_VALUE: ${{ secrets.STAGING_DEPLOY_USER }}
+          STAGING_PORT_VALUE: ${{ secrets.STAGING_DEPLOY_PORT }}
+          DEPLOY_HOST_VALUE: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER_VALUE: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT_VALUE: ${{ secrets.DEPLOY_PORT }}
+          CLASSROOMPATH_DEPLOY_ROOT_VALUE: ${{ secrets.CLASSROOMPATH_DEPLOY_ROOT || vars.CLASSROOMPATH_DEPLOY_ROOT }}
+          PRODUCTION_RECOVERY_SHA_VALUE: ${{ vars.PRODUCTION_RECOVERY_SHA }}
+          CLASSROOMPATH_WINDOWS_RUNNER_NAME_VALUE: ${{ vars.CLASSROOMPATH_WINDOWS_RUNNER_NAME }}
+          CP_BILLING_MODE_VALUE: ${{ vars.CP_BILLING_MODE }}
+          STAGING_GHCR_USERNAME: ${{ github.actor }}
+          STAGING_GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$STAGING_SSH_KEY_SECRET"
+          test -n "$DEPLOY_SSH_KEY_SECRET"
+          test -n "$STAGING_HOST_VALUE"
+          test -n "$STAGING_USER_VALUE"
+          test -n "$DEPLOY_HOST_VALUE"
+          test -n "$DEPLOY_USER_VALUE"
+          test -n "$CLASSROOMPATH_DEPLOY_ROOT_VALUE"
+          install -m 700 -d "$RUNNER_TEMP/classroompath-ssh"
+          printf '%s\n' "$STAGING_SSH_KEY_SECRET" > "$RUNNER_TEMP/classroompath-ssh/staging"
+          printf '%s\n' "$DEPLOY_SSH_KEY_SECRET" > "$RUNNER_TEMP/classroompath-ssh/production"
+          chmod 600 "$RUNNER_TEMP/classroompath-ssh/staging" "$RUNNER_TEMP/classroompath-ssh/production"
+          echo "STAGING_SSH_KEY=$RUNNER_TEMP/classroompath-ssh/staging" >> "$GITHUB_ENV"
+          echo "DEPLOY_SSH_KEY=$RUNNER_TEMP/classroompath-ssh/production" >> "$GITHUB_ENV"
+          # From a GitHub-hosted runner staging is reached through its public
+          # deployment host; the LAN address only exists on the lab runner.
+          echo "STAGING_HOST=$STAGING_HOST_VALUE" >> "$GITHUB_ENV"
+          echo "STAGING_USER=$STAGING_USER_VALUE" >> "$GITHUB_ENV"
+          echo "STAGING_PORT=${STAGING_PORT_VALUE:-22}" >> "$GITHUB_ENV"
+          echo "DEPLOY_HOST=$DEPLOY_HOST_VALUE" >> "$GITHUB_ENV"
+          echo "DEPLOY_USER=$DEPLOY_USER_VALUE" >> "$GITHUB_ENV"
+          echo "DEPLOY_PORT=${DEPLOY_PORT_VALUE:-22}" >> "$GITHUB_ENV"
+          echo "CLASSROOMPATH_DEPLOY_ROOT=$CLASSROOMPATH_DEPLOY_ROOT_VALUE" >> "$GITHUB_ENV"
+          echo "PRODUCTION_RECOVERY_SHA=$PRODUCTION_RECOVERY_SHA_VALUE" >> "$GITHUB_ENV"
+          echo "CLASSROOMPATH_WINDOWS_RUNNER_NAME=$CLASSROOMPATH_WINDOWS_RUNNER_NAME_VALUE" >> "$GITHUB_ENV"
+          echo "CP_BILLING_MODE=$CP_BILLING_MODE_VALUE" >> "$GITHUB_ENV"
+          echo "STAGING_GHCR_USERNAME=$STAGING_GHCR_USERNAME" >> "$GITHUB_ENV"
+          echo "STAGING_GHCR_TOKEN=$STAGING_GHCR_TOKEN" >> "$GITHUB_ENV"
+
+      - name: Prepare independent production recovery source checkout
+        shell: bash
+        env:
+          PRODUCTION_RECOVERY_SHA: ${{ vars.PRODUCTION_RECOVERY_SHA }}
+        run: |
+          set -euo pipefail
+          test -n "$PRODUCTION_RECOVERY_SHA"
+          recovery_root="$RUNNER_TEMP/production-recovery-source"
+          rm -rf "$recovery_root"
+          git clone --quiet --no-tags https://github.com/${{ github.repository }}.git "$recovery_root"
+          git -C "$recovery_root" checkout --quiet "$PRODUCTION_RECOVERY_SHA"
+          test "$(git -C "$recovery_root" rev-parse HEAD)" = "$PRODUCTION_RECOVERY_SHA"
+          echo "PRODUCTION_RECOVERY_SOURCE_ROOT=$recovery_root" >> "$GITHUB_ENV"
+
+      - name: Configure git identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Verify staging exact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.CLASSROOMPATH_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.CLASSROOMPATH_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+          RC_RUN_ID: ${{ inputs.rc_run_id }}
+          EXPECTED_TAG: ${{ needs.describe-promotion.outputs.tag }}
+          EXPECTED_SHA: ${{ needs.describe-promotion.outputs.sha }}
+        run: |
+          set -euo pipefail
+          node scripts/release-promote.mjs \
+            --rc-run-id "$RC_RUN_ID" \
+            --tag "$EXPECTED_TAG" \
+            --execute \
+            --only verify-staging-exact
+
+      - name: Create production tag
+        shell: bash
+        env:
+          PRODUCTION_TAG_DEPLOY_KEY: ${{ secrets.PRODUCTION_TAG_DEPLOY_KEY }}
+          GH_TOKEN: ${{ secrets.CLASSROOMPATH_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.CLASSROOMPATH_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+          RC_RUN_ID: ${{ inputs.rc_run_id }}
+          EXPECTED_TAG: ${{ needs.describe-promotion.outputs.tag }}
+          EXPECTED_SHA: ${{ needs.describe-promotion.outputs.sha }}
+        run: |
+          set -euo pipefail
+          test -n "${PRODUCTION_TAG_DEPLOY_KEY:-}"
+          key_file="$RUNNER_TEMP/production-tag-deploy-key"
+          rm -f "$key_file"
+          umask 077
+          printf '%s\n' "$PRODUCTION_TAG_DEPLOY_KEY" > "$key_file"
+          chmod 600 "$key_file"
+          trap 'rm -f "$key_file"' EXIT
+          unset PRODUCTION_TAG_DEPLOY_KEY
+          export PROMOTION_TAG_PUSH_KEY_FILE="$key_file"
+          node scripts/release-promote.mjs \
+            --rc-run-id "$RC_RUN_ID" \
+            --tag "$EXPECTED_TAG" \
+            --execute \
+            --only tag-production
+
+      - name: Remove production tag deploy key
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/production-tag-deploy-key"
+
+  verify-production:
+    name: Verify production deploy and host state
+    needs: [run-promotion-gates, describe-promotion, tag-production]
+    if: ${{ always() && !inputs.dry_run && needs.tag-production.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+
+    steps:
+      - name: Checkout pinned commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: ./.github/actions/setup-node
+        with:
+          enable-cache: 'false'
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Download promotion state
+        uses: actions/download-artifact@v7
+        with:
+          name: promotion-state
+          path: ${{ runner.temp }}/lab-promotion-state
+
+      - name: Prepare promotion state
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.CLASSROOMPATH_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.CLASSROOMPATH_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RC_RUN_ID: ${{ inputs.rc_run_id }}
+          EXPECTED_TAG: ${{ needs.describe-promotion.outputs.tag }}
+          EXPECTED_SHA: ${{ needs.describe-promotion.outputs.sha }}
+        run: |
+          set -euo pipefail
+          node scripts/prepare-promotion-state.mjs prepare \
+            --rc-run-id "$RC_RUN_ID" \
+            --repo "$GITHUB_REPOSITORY" \
+            --lab-state-file "$RUNNER_TEMP/lab-promotion-state/state.json" \
+            --orchestrator-root ".opencode/tmp/release-promote/rc-$RC_RUN_ID" \
+            --expected-tag "$EXPECTED_TAG" \
+            --expected-sha "$EXPECTED_SHA"
+
+      - name: Prepare read-only production SSH key
+        shell: bash
+        env:
+          DEPLOY_SSH_KEY_SECRET: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST_VALUE: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER_VALUE: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT_VALUE: ${{ secrets.DEPLOY_PORT }}
+          CLASSROOMPATH_DEPLOY_ROOT_VALUE: ${{ secrets.CLASSROOMPATH_DEPLOY_ROOT || vars.CLASSROOMPATH_DEPLOY_ROOT }}
+        run: |
+          set -euo pipefail
+          test -n "$DEPLOY_SSH_KEY_SECRET"
+          test -n "$DEPLOY_HOST_VALUE"
+          test -n "$DEPLOY_USER_VALUE"
+          test -n "$CLASSROOMPATH_DEPLOY_ROOT_VALUE"
+          install -m 700 -d "$RUNNER_TEMP/classroompath-ssh"
+          printf '%s\n' "$DEPLOY_SSH_KEY_SECRET" > "$RUNNER_TEMP/classroompath-ssh/production"
+          chmod 600 "$RUNNER_TEMP/classroompath-ssh/production"
+          echo "DEPLOY_SSH_KEY=$RUNNER_TEMP/classroompath-ssh/production" >> "$GITHUB_ENV"
+          echo "DEPLOY_HOST=$DEPLOY_HOST_VALUE" >> "$GITHUB_ENV"
+          echo "DEPLOY_USER=$DEPLOY_USER_VALUE" >> "$GITHUB_ENV"
+          echo "DEPLOY_PORT=${DEPLOY_PORT_VALUE:-22}" >> "$GITHUB_ENV"
+          echo "CLASSROOMPATH_DEPLOY_ROOT=$CLASSROOMPATH_DEPLOY_ROOT_VALUE" >> "$GITHUB_ENV"
+
+      - name: Point local main at the pinned commit and fetch tags
+        shell: bash
+        run: |
+          set -euo pipefail
+          git checkout -B main
+          git fetch --tags --force origin
+
+      - name: Wait for production deploy and verify production
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.CLASSROOMPATH_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.CLASSROOMPATH_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+          RC_RUN_ID: ${{ inputs.rc_run_id }}
+          EXPECTED_TAG: ${{ needs.describe-promotion.outputs.tag }}
+          EXPECTED_SHA: ${{ needs.describe-promotion.outputs.sha }}
+        run: |
+          set -euo pipefail
+          node scripts/release-promote.mjs \
+            --rc-run-id "$RC_RUN_ID" \
+            --tag "$EXPECTED_TAG" \
+            --execute \
+            --only wait-production-deploy \
+            --only verify-production-host-state \
+            --only verify-production-health
+
+      - name: Keep verification transcript
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: release-promotion-transcript
-          path: |
-            .opencode/tmp/release-promote/**/*.json
-            .opencode/tmp/release-promote/**/*.md
+          path: .opencode/tmp/release-promote/rc-${{ inputs.rc_run_id }}/release-promote-transcript.*
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 90
 
   after-promotion:
     name: Return staging to main and report
-    needs: tag-current-staging-candidate
+    needs: [run-promotion-gates, describe-promotion, tag-production, verify-production]
     if: ${{ always() && !inputs.dry_run }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+      packages: read
     steps:
+      - name: Checkout pinned commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
       - name: Redeploy current main to staging
         if: always()
         shell: bash
@@ -292,18 +636,23 @@ jobs:
         if: always()
         shell: bash
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_API_BASE: ${{ vars.TELEGRAM_API_BASE || 'https://api.telegram.org' }}
-          RESULT: ${{ needs.tag-current-staging-candidate.result }}
+          RESULT_GATES: ${{ needs.run-promotion-gates.result }}
+          RESULT_DESCRIBE: ${{ needs.describe-promotion.result }}
+          RESULT_TAG: ${{ needs.tag-production.result }}
+          RESULT_VERIFY: ${{ needs.verify-production.result }}
           RC_RUN_ID: ${{ inputs.rc_run_id }}
+          TAG: ${{ needs.describe-promotion.outputs.tag }}
         run: |
           set -euo pipefail
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          if [ "$RESULT" = "success" ]; then
-            text="Promoción a producción terminada y comprobada: RC $RC_RUN_ID. $run_url"
-          else
-            text="La promoción a producción de la RC $RC_RUN_ID no ha terminado bien ($RESULT). Revisar antes de repetir: $run_url"
-          fi
-          curl -fsS --max-time 20 -o /dev/null "$TELEGRAM_API_BASE/bot$TELEGRAM_BOT_TOKEN/sendMessage" \
-            --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" --data-urlencode "text=$text"
+          node scripts/promotion-result.mjs \
+            --tag "$TAG" \
+            --rc-run-id "$RC_RUN_ID" \
+            --run-url "$run_url" \
+            --repo "$GITHUB_REPOSITORY" \
+            --send-telegram

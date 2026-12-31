@@ -16,6 +16,12 @@ const docsIndexPath = 'docs/INDEX.md';
 const failures = [];
 const spanishMaintainedExceptionPaths = new Set(['docs/evaluation/es/guia-evaluacion-centros.md']);
 const asciiExcludedPrefixes = ['tests/fixtures/'];
+const allowedNonAsciiPhrases = new Map([
+  [
+    'docs/runbooks/deploy-production.md',
+    ['Promoción lista: falta tu visto bueno', 'En la versión'],
+  ],
+]);
 
 function listTrackedMarkdownFiles() {
   const result = spawnSync(
@@ -113,8 +119,14 @@ for (const relativeFile of markdownFiles) {
     relativeFile.endsWith('.es.md');
   const isAsciiExcluded = asciiExcludedPrefixes.some((prefix) => relativeFile.startsWith(prefix));
 
-  if (requiresAscii && !isAsciiExcluded && !isSpanishException && /[^\x00-\x7F]/.test(content)) {
-    failures.push(`${relativeFile}: expected ASCII-only English documentation`);
+  if (requiresAscii && !isAsciiExcluded && !isSpanishException) {
+    let asciiChecked = content;
+    for (const phrase of allowedNonAsciiPhrases.get(relativeFile) ?? []) {
+      asciiChecked = asciiChecked.replaceAll(phrase, '');
+    }
+    if (/[^\x00-\x7F]/.test(asciiChecked)) {
+      failures.push(`${relativeFile}: expected ASCII-only English documentation`);
+    }
   }
 
   if (!isMaintainedDoc) {

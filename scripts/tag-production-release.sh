@@ -11,6 +11,8 @@ source "$SCRIPT_DIR/lib/common.sh"
 source "$SCRIPT_DIR/lib/github-token.sh"
 # shellcheck source=lib/production-tag.sh
 source "$SCRIPT_DIR/lib/production-tag.sh"
+# shellcheck source=lib/production-tag-push.sh
+source "$SCRIPT_DIR/lib/production-tag-push.sh"
 
 require_cmd git
 require_cmd bash
@@ -135,6 +137,14 @@ if [[ ! "$EXPECTED_OPENPATH_SHA" =~ ^[0-9a-f]{40}$ ]]; then
 fi
 if [[ ! "$EXPECTED_CONTRACT_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
   die "--contract-sha256 must be a full lowercase 64-character SHA-256" 1
+fi
+
+# Non-local pushes require PROMOTION_TAG_PUSH_KEY_FILE; production tags are
+# otherwise created only by the production promotion workflow. The shared
+# helper pushes over SSH with IdentitiesOnly=yes, StrictHostKeyChecking=yes and
+# the repository config/github-known-hosts file.
+if [ "$PUSH_MODE" != "--local-only" ]; then
+  production_tag_push_require_key
 fi
 
 for required_file in "$BUNDLE_FILE" "$CONTRACT_FILE" "$STAGING_CURRENT_FILE" "$STAGING_VERIFICATION_FILE"; do
@@ -346,17 +356,9 @@ if [ "$PRODUCTION_TAG_EXISTING_STATE" = "local-and-remote" ]; then
   exit 0
 fi
 
-if [ -n "${PROMOTION_TAG_PUSH_TOKEN:-}" ]; then
-  require_cmd base64
-  log_info "Pushing production tag $TAG_NAME with the configured promotion token"
-  promotion_remote_path="$(git config --get remote.origin.url | sed -E 's#^git@github.com:##; s#^https://github.com/##; s#\.git$##')"
-  promotion_tag_push_header="$(printf 'x-access-token:%s' "$PROMOTION_TAG_PUSH_TOKEN" | base64 | tr -d '\n')"
-  git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $promotion_tag_push_header" \
-    push "https://github.com/$promotion_remote_path.git" \
-    "refs/tags/$TAG_NAME"
-else
-  git push origin "$TAG_NAME"
-fi
+require_cmd ssh
+log_info "Pushing production tag $TAG_NAME with the production tag deploy key"
+production_tag_push_remote "$TAG_NAME"
 log_success "Pushed production tag $TAG_NAME to origin"
 if ! mark_release_fence_tagged; then
   log_warn "Production tag was pushed successfully, but local release-fence bookkeeping could not be updated"

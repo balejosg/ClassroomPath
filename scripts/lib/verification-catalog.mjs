@@ -88,6 +88,7 @@ export const VERIFY_DOMAIN_POLICY_DEFINITIONS = [
       '^\\.github/workflows/.+\\.ya?ml$',
       '^\\.github/actions/.+/action\\.ya?ml$',
       '^config/production-readonly-commands\\.json$',
+      '^config/github-known-hosts$',
     ],
     capabilities: {
       ciRelevant: true,
@@ -184,7 +185,7 @@ export const VERIFY_DOMAIN_POLICY_DEFINITIONS = [
   {
     name: 'release-cli',
     patterns: [
-      '^scripts/(?:production-readiness|release-promote|release-preflight|release-status|promotion-evidence-cli|verify-candidate-tooling|check-scripts-typecheck|classify-nightly-run)\\.mjs$',
+      '^scripts/(?:production-readiness|release-promote|release-preflight|release-status|promotion-evidence-cli|verify-candidate-tooling|check-scripts-typecheck|classify-nightly-run|describe-promotion|prepare-promotion-state|promotion-result)\\.mjs$',
       '^scripts/(?:check-npm-audit-critical|create-production-windows-bootstrap-canary|create-production-linux-bootstrap-canary|decide-windows-canary-reuse|detect-ci-relevant-changes|enrollment-download-canary|firefox-release-evidence|firefox-release-version|linux-ajax-auto-allow-canary|measure-ci-cache|measure-ci-routing|measure-release-candidate-timings|openpath-required-checks|prepromotion-runner-rehearsal|print-verify-report-summary|production-enrollment-download-canary|release-images|release-risk-cli|release-state-cli|release-verifier-package|resolve-deployed-release-state|resolve-firefox-release-assets-cache|resolve-latest-verifier-image|resolve-openpath-linux-agent-version|resolve-release-candidate-diff-base|run-ci-regression|summarize-linux-ajax-auto-allow-evidence|verify-full|verify-release-manifest-platforms|wait-for-release-candidate|windows-ajax-auto-allow-canary|write-release-evidence)\\.(?:mjs|ts)$',
     ],
     capabilities: {
@@ -197,8 +198,8 @@ export const VERIFY_DOMAIN_POLICY_DEFINITIONS = [
   {
     name: 'release-library',
     patterns: [
-      '^scripts/lib/(?:github-actions-remote|smoke-release-state-reader|staging-ghcr-auth)\\.sh$',
-      '^scripts/lib/(?:production-readiness|release-candidate-resolution|release-orchestration|release-transcript|release-preflight|release-status-collector)\\.mjs$',
+      '^scripts/lib/(?:github-actions-remote|production-tag-push|smoke-release-state-reader|staging-ghcr-auth)\\.sh$',
+      '^scripts/lib/(?:production-readiness|promotion-announcement|promotion-state|release-candidate-resolution|release-orchestration|release-transcript|release-preflight|release-status-collector)\\.mjs$',
       '^scripts/lib/(?:ajax-auto-allow-canary-harness|ajax-auto-allow-canary-runtime|auto-allow-boundary-evidence|deployed-release-state|firefox-release-version|firefox-remote-automation-locks|github-actions|github-actions-artifacts|github-actions-diagnostic-client|linux-auto-allow-canary-evidence|migration-risk-classifier|nightly-failure-classification|openpath-ci-checks|prepromotion-runner-rehearsal|production-executor-scenario|production-host-contract|promotion-eligibility|regression-plan|release-candidate|release-candidate-components|release-candidate-diff-base|release-cli|release-evidence|release-images|release-risk|release-risk-policy|release-state-contract|release-verifier-contract|resolve-latest-verifier-image|rollback-executor|runner-diagnostic-execution|verification-catalog|verification-report-contract|verify-report-consumer|windows-ajax-auto-allow-runtime|windows-auto-allow-canary-evidence|windows-canary-reuse)\\.mjs$',
     ],
     capabilities: {
@@ -221,7 +222,7 @@ export const VERIFY_DOMAIN_POLICY_DEFINITIONS = [
   {
     name: 'release-contract-test',
     patterns: [
-      '^tests/(?:production-readiness|release-candidate-resolution|release-orchestration|release-promote-rc-first|release-promote-resume|release-preflight|release-status|candidate-tooling-provenance|check-scripts-typecheck|data-tasks-registry|nightly-failure-classification|regression-plan-layout)\\.test\\.ts$',
+      '^tests/(?:production-readiness|promotion-announcement|promotion-result|promotion-state-security|production-promotion-workflow|tag-production-push|release-candidate-resolution|release-orchestration|release-promote-rc-first|release-promote-resume|release-preflight|release-status|candidate-tooling-provenance|check-scripts-typecheck|data-tasks-registry|nightly-failure-classification|regression-plan-layout)\\.test\\.ts$',
       '^tests/(?:ajax-auto-allow-canary-harness|ci-cache-measurement|ci-routing-measurement|deploy-intent|deployed-release-state|deployment(?:-foundation|-staging-release|-runtime-contracts)?|firefox-release-assets-cache|firefox-release-version|firefox-remote-automation-locks|github-actions-artifacts|github-actions-remote|linux-auto-allow-canary|linux-ajax-auto-allow-canary|npm-audit-critical|openpath-required-checks|prepromotion-runner-rehearsal|production-enrollment-download-canary|production-executor-fault-injection|production-executor-hermetic|production-executor-state|production-executor-workflow|production-readonly-key|production-remote-regressions|promotion-eligibility|release-candidate-components|release-candidate-diff-base|release-candidate-timings|release-cli|release-evidence|release-images|release-manifest-platforms|release-risk|release-risk-policy|release-state-cli|resolve-latest-verifier-image|rollback-executor|smoke-release-state-workflow|staging-gates|verification-pipeline|verify-cache|verify-plan|verify-report|verify-runtime|wait-for-release-candidate|windows-ajax-auto-allow-runtime|workflow(?:-core|-deploy|-production-client-canary|-release-candidate|-config|-production-executor)?)\\.test\\.ts$',
     ],
     capabilities: {
@@ -430,6 +431,10 @@ export const REGRESSION_PLAN_DEFINITIONS = {
       'tests/candidate-openpath-checkout.test.ts',
       'tests/prepromotion-fleet-soak.test.ts',
       'tests/promote-candidate-wrapper.test.ts',
+      'tests/promotion-announcement.test.ts',
+      'tests/promotion-result.test.ts',
+      'tests/promotion-state-security.test.ts',
+      'tests/tag-production-push.test.ts',
       'tests/release-status.test.ts',
       'tests/candidate-tooling-provenance.test.ts',
       'tests/deployment-ledger.test.ts',
@@ -489,6 +494,7 @@ export const REGRESSION_PLAN_DEFINITIONS = {
       'tests/workflow-deploy.test.ts',
       'tests/workflow-production-client-canary.test.ts',
       'tests/workflow-release-candidate.test.ts',
+      'tests/production-promotion-workflow.test.ts',
       'tests/production-executor-workflow.test.ts',
     ],
   },
