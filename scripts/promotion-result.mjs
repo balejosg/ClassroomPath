@@ -5,9 +5,9 @@
  * records, and the real existence of the production tag on GitHub.
  *
  * Invoked by: `.github/workflows/promote-current-staging-candidate.yml` after-promotion.
- * Usage: node scripts/promotion-result.mjs --tag <vX.Y.Z> --rc-run-id <id>
+ * Usage: node scripts/promotion-result.mjs --tag <vX.Y.Z>
  *        [--run-url <url>] [--repo <owner/repo>] [--send-telegram]
- * Env: GITHUB_RUN_ID, GH_TOKEN/GITHUB_TOKEN, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID,
+ * Env: RC_RUN_ID, GITHUB_RUN_ID, GH_TOKEN/GITHUB_TOKEN, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID,
  *      optional TELEGRAM_API_BASE, RESULT_GATES, RESULT_DESCRIBE, RESULT_TAG, RESULT_VERIFY.
  */
 import { execFile } from 'node:child_process';
@@ -17,8 +17,20 @@ const execFileAsync = promisify(execFile);
 const DEFAULT_REPO = 'balejosg/ClassroomPath';
 const DEFAULT_TELEGRAM_API_BASE = 'https://api.telegram.org';
 
+function oneLine(value) {
+  return String(value ?? '')
+    .replace(/[\u0000-\u001f\u007f]+/gu, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim();
+}
+
+function rcLabelFor(rcRunId) {
+  const raw = typeof rcRunId === 'string' ? rcRunId : String(rcRunId ?? '');
+  return /^\d+$/u.test(raw) ? `RC ${raw}` : 'RC no válida';
+}
+
 function tagSentence(tag, tagExists) {
-  const name = String(tag ?? '').trim();
+  const name = oneLine(tag);
   if (!name) return 'No hay una etiqueta propuesta que comprobar.';
   if (!tagExists?.ok) {
     return `No se ha podido comprobar si la etiqueta ${name} existe.`;
@@ -28,7 +40,7 @@ function tagSentence(tag, tagExists) {
 
 function approvalFailureSentence(approvals) {
   if (!approvals || approvals.ok !== false) return '';
-  const detail = String(approvals.error ?? '').trim();
+  const detail = oneLine(approvals.error);
   return detail
     ? ` No se ha podido consultar la aprobación (${detail}).`
     : ' No se ha podido consultar la aprobación.';
@@ -52,13 +64,13 @@ export function decidePromotionOutcome({
   approvals,
   tagExists,
 }) {
-  const tagName = String(tag ?? '').trim();
-  const runId = String(rcRunId ?? '').trim();
-  const url = String(runUrl ?? '').trim();
-  const gates = String(results.gates ?? '');
-  const describe = String(results.describe ?? '');
-  const tagResult = String(results.tag ?? '');
-  const verify = String(results.verify ?? '');
+  const tagName = oneLine(tag);
+  const rcLabel = rcLabelFor(rcRunId);
+  const url = oneLine(runUrl);
+  const gates = oneLine(results.gates);
+  const describe = oneLine(results.describe);
+  const tagResult = oneLine(results.tag);
+  const verify = oneLine(results.verify);
   const rejected =
     approvals?.ok === true &&
     Array.isArray(approvals.records) &&
@@ -75,7 +87,7 @@ export function decidePromotionOutcome({
     return {
       kind: 'verified',
       message:
-        `Promoción a producción terminada y comprobada: RC ${runId}. ${existsSentence}${approvalNote} ${url}`.trim(),
+        `Promoción a producción terminada y comprobada: ${rcLabel}. ${existsSentence}${approvalNote} ${url}`.trim(),
     };
   }
 
@@ -85,7 +97,7 @@ export function decidePromotionOutcome({
     return {
       kind: 'tag-exists-unverified',
       message:
-        `La etiqueta ${tagName} EXISTE, pero el despliegue de producción no se ha completado o no se ha podido comprobar (${deployState}). Revisar antes de repetir: ${url}${approvalNote}`.trim(),
+        `La etiqueta ${tagName} EXISTE, pero el despliegue de producción no se ha completado o no se ha podido comprobar (${deployState}). ${rcLabel}. Revisar antes de repetir: ${url}${approvalNote}`.trim(),
     };
   }
 
@@ -93,14 +105,14 @@ export function decidePromotionOutcome({
     return {
       kind: 'tag-exists-unverified',
       message:
-        `El trabajo de etiqueta terminó, pero la etiqueta ${tagName} no aparece en GitHub. Revisar el entorno de producción: ${url}${approvalNote}`.trim(),
+        `El trabajo de etiqueta terminó, pero la etiqueta ${tagName} no aparece en GitHub. ${rcLabel}. Revisar el entorno de producción: ${url}${approvalNote}`.trim(),
     };
   }
 
   if (rejected) {
     return {
       kind: 'rejected',
-      message: `Promoción rechazada: RC ${runId}. ${existsSentence}${approvalNote} ${url}`.trim(),
+      message: `Promoción rechazada: ${rcLabel}. ${existsSentence}${approvalNote} ${url}`.trim(),
     };
   }
 
@@ -110,7 +122,7 @@ export function decidePromotionOutcome({
   if (cancelled) {
     return {
       kind: 'cancelled',
-      message: `Promoción cancelada: RC ${runId}. ${existsSentence}${approvalNote} ${url}`.trim(),
+      message: `Promoción cancelada: ${rcLabel}. ${existsSentence}${approvalNote} ${url}`.trim(),
     };
   }
 
@@ -118,19 +130,27 @@ export function decidePromotionOutcome({
     return {
       kind: 'tag-exists-unverified',
       message:
-        `El trabajo de etiqueta terminó, pero no se ha podido confirmar el despliegue. ${existsSentence}${approvalNote} Revisar antes de repetir: ${url}`.trim(),
+        `El trabajo de etiqueta terminó, pero no se ha podido confirmar el despliegue. ${rcLabel}. ${existsSentence}${approvalNote} Revisar antes de repetir: ${url}`.trim(),
+    };
+  }
+
+  if (tagResult === 'failure' && tagExists?.ok !== true) {
+    return {
+      kind: 'tag-failed-unknown',
+      message:
+        `La promoción a producción ha fallado en el trabajo de la etiqueta y no se ha podido comprobar si la etiqueta ${tagName} existe: ${rcLabel} (gates=${gates || 'unknown'}, describe=${describe || 'unknown'}, tag=${tagResult}, verify=${verify || 'unknown'}).${approvalNote} Revisar antes de repetir: ${url}`.trim(),
     };
   }
 
   return {
     kind: 'failed-before-tag',
     message:
-      `La promoción a producción ha fallado antes de crear la etiqueta: RC ${runId} (gates=${gates || 'unknown'}, describe=${describe || 'unknown'}, tag=${tagResult || 'unknown'}, verify=${verify || 'unknown'}). ${existsSentence}${approvalNote} Revisar antes de repetir: ${url}`.trim(),
+      `La promoción a producción ha fallado antes de crear la etiqueta: ${rcLabel} (gates=${gates || 'unknown'}, describe=${describe || 'unknown'}, tag=${tagResult || 'unknown'}, verify=${verify || 'unknown'}). ${existsSentence}${approvalNote} Revisar antes de repetir: ${url}`.trim(),
   };
 }
 
 function safeErrorMessage(error) {
-  const text = error instanceof Error ? error.message : String(error ?? '');
+  const text = oneLine(error instanceof Error ? error.message : String(error ?? ''));
   return text
     .replace(/\b(?:ghp|github_pat)_[A-Za-z0-9_]+/gu, '[redacted]')
     .replace(/https?:\/\/[^\s)]+/gu, '[url]')
@@ -237,7 +257,7 @@ export async function runPromotionResult({
 } = {}) {
   const options = {
     tag: '',
-    rcRunId: '',
+    rcRunId: env.RC_RUN_ID ?? '',
     runId: env.GITHUB_RUN_ID ?? '',
     repo: env.GITHUB_REPOSITORY ?? DEFAULT_REPO,
     runUrl: '',
@@ -254,7 +274,6 @@ export async function runPromotionResult({
       throw new Error(`${arg} requires a value`);
     }
     if (arg === '--tag') options.tag = value;
-    else if (arg === '--rc-run-id') options.rcRunId = value;
     else if (arg === '--run-id') options.runId = value;
     else if (arg === '--repo') options.repo = value;
     else if (arg === '--run-url') options.runUrl = value;

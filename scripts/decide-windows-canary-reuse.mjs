@@ -8,8 +8,9 @@
  * Usage: node scripts/decide-windows-canary-reuse.mjs
  * Tested by: tests/workflow-deploy.test.ts.
  */
-import { appendFileSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 
+import { writeGitHubOutputs } from './lib/github-actions.mjs';
 import { parseReleaseStateText } from './lib/release-state-contract.mjs';
 import { evaluateWindowsCanaryReuse } from './lib/windows-canary-reuse.mjs';
 
@@ -60,12 +61,8 @@ const outputs = {
   windows_canary_reused_from_run_id: result.reuseFromRunId,
   windows_canary_reused_verified_at: result.reusedVerifiedAt,
 };
-const rendered = `${Object.entries(outputs)
-  .map(([key, value]) => `${key}=${value}`)
-  .join('\n')}\n`;
-if (env.GITHUB_OUTPUT) {
-  appendFileSync(env.GITHUB_OUTPUT, rendered);
-} else {
+const rendered = writeGitHubOutputs(env.GITHUB_OUTPUT || '', outputs);
+if (!env.GITHUB_OUTPUT) {
   process.stdout.write(rendered);
 }
 console.log(`windows-canary-reuse: reuse=${outputs.reuse_windows_canaries} reason=${reason}`);

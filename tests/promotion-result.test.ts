@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { decidePromotionOutcome } from '../scripts/promotion-result.mjs';
+import { decidePromotionOutcome, runPromotionResult } from '../scripts/promotion-result.mjs';
 
 const base = {
   tag: 'v1.2.3',
@@ -120,7 +120,7 @@ describe('promotion result decision', () => {
       approvals: approved,
       tagExists: { ok: false, error: 'HTTP 502' },
     });
-    assert.match(outcome.message, /No se ha podido comprobar si la etiqueta v1\.2\.3 existe/u);
+    assert.match(outcome.message, /no se ha podido comprobar si la etiqueta v1\.2\.3 existe/iu);
     assert.doesNotMatch(outcome.message, /La etiqueta v1\.2\.3 no existe/u);
     assert.doesNotMatch(outcome.message, /No se ha creado ninguna etiqueta/u);
   });
@@ -139,5 +139,75 @@ describe('promotion result decision', () => {
     });
     assert.match(outcome.message, /No se ha podido consultar la aprobación/u);
     assert.match(outcome.message, /La etiqueta v1\.2\.3 no existe/u);
+  });
+});
+
+describe('promotion result input hardening', () => {
+  test('invalid RC run id says RC no valida without echoing the value', () => {
+    const outcome = decidePromotionOutcome({
+      ...base,
+      rcRunId: '123\ninyectado',
+      results: allSuccess,
+      approvals: approved,
+      tagExists: present,
+    });
+    assert.match(outcome.message, /RC no válida/u);
+    assert.ok(!outcome.message.includes('inyectado'));
+    assert.ok(!outcome.message.includes('\n'));
+  });
+
+  test('never emits newlines from any message field', () => {
+    const outcome = decidePromotionOutcome({
+      tag: 'v1.2.3\nfalsa',
+      rcRunId: '123',
+      runUrl: 'https://github.example/runs/123\notra',
+      results: {
+        gates: 'failure\nline',
+        describe: 'skipped',
+        tag: 'skipped',
+        verify: 'skipped',
+      },
+      approvals: { ok: false, error: 'HTTP 500\nlinea' },
+      tagExists: absent,
+    });
+    assert.ok(!outcome.message.includes('\n'));
+    assert.match(outcome.message, /v1\.2\.3 falsa/u);
+  });
+
+  test('failed tag job with unknown tag query does not claim failure before tagging', () => {
+    const outcome = decidePromotionOutcome({
+      ...base,
+      results: {
+        gates: 'success',
+        describe: 'success',
+        tag: 'failure',
+        verify: 'skipped',
+      },
+      approvals: approved,
+      tagExists: { ok: false, error: 'HTTP 502' },
+    });
+    assert.doesNotMatch(outcome.message, /antes de crear la etiqueta/u);
+    assert.match(outcome.message, /trabajo de la etiqueta/u);
+    assert.match(outcome.message, /no se ha podido comprobar si la etiqueta v1\.2\.3 existe/iu);
+  });
+
+  test('reads RC_RUN_ID from the environment instead of arguments', async () => {
+    const outcome = await runPromotionResult({
+      argv: [],
+      env: {
+        RC_RUN_ID: '987654',
+        GITHUB_RUN_ID: '111',
+        GITHUB_REPOSITORY: 'example/ClassroomPath',
+        RESULT_GATES: 'failure',
+        RESULT_DESCRIBE: 'skipped',
+        RESULT_TAG: 'skipped',
+        RESULT_VERIFY: 'skipped',
+      },
+      queryApprovals: async () => approved,
+      queryTag: async () => absent,
+      log: () => {},
+    });
+    assert.match(outcome.message, /RC 987654/u);
+    assert.ok(!outcome.message.includes('--rc-run-id'));
   });
 });

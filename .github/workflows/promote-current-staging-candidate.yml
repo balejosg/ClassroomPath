@@ -1,5 +1,5 @@
 name: Promote Current Staging Candidate
-run-name: ${{ inputs.dry_run && 'Check' || 'Promote' }} RC ${{ inputs.rc_run_id }}
+run-name: ${{ inputs.dry_run && 'Check' || 'Promote' }} staging candidate
 
 on:
   workflow_dispatch:
@@ -53,6 +53,17 @@ jobs:
     timeout-minutes: 240
 
     steps:
+      - name: Validate rc_run_id input
+        shell: bash
+        env:
+          RC_RUN_ID: ${{ inputs.rc_run_id }}
+        run: |
+          set -euo pipefail
+          if ! [[ "${RC_RUN_ID:-}" =~ ^[0-9]+$ ]]; then
+            echo "::error::rc_run_id must contain only digits"
+            exit 1
+          fi
+
       - name: Reset OpenPath submodule checkout
         shell: bash
         working-directory: ${{ runner.temp }}
@@ -77,6 +88,8 @@ jobs:
 
       - name: Setup Node.js
         uses: ./.github/actions/setup-node
+        with:
+          enable-cache: 'false'
 
       - name: Ensure GitHub CLI
         shell: bash
@@ -257,7 +270,36 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
+          submodules: recursive
           persist-credentials: false
+
+      - name: Setup Node.js
+        uses: ./.github/actions/setup-node
+        with:
+          enable-cache: 'false'
+
+      - name: Prepare read-only production SSH key
+        shell: bash
+        env:
+          DEPLOY_SSH_KEY_SECRET: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST_VALUE: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER_VALUE: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT_VALUE: ${{ secrets.DEPLOY_PORT }}
+          CLASSROOMPATH_DEPLOY_ROOT_VALUE: ${{ secrets.CLASSROOMPATH_DEPLOY_ROOT || vars.CLASSROOMPATH_DEPLOY_ROOT }}
+        run: |
+          set -euo pipefail
+          test -n "$DEPLOY_SSH_KEY_SECRET"
+          test -n "$DEPLOY_HOST_VALUE"
+          test -n "$DEPLOY_USER_VALUE"
+          test -n "$CLASSROOMPATH_DEPLOY_ROOT_VALUE"
+          install -m 700 -d "$RUNNER_TEMP/classroompath-ssh"
+          printf '%s\n' "$DEPLOY_SSH_KEY_SECRET" > "$RUNNER_TEMP/classroompath-ssh/production"
+          chmod 600 "$RUNNER_TEMP/classroompath-ssh/production"
+          echo "DEPLOY_SSH_KEY=$RUNNER_TEMP/classroompath-ssh/production" >> "$GITHUB_ENV"
+          echo "DEPLOY_HOST=$DEPLOY_HOST_VALUE" >> "$GITHUB_ENV"
+          echo "DEPLOY_USER=$DEPLOY_USER_VALUE" >> "$GITHUB_ENV"
+          echo "DEPLOY_PORT=${DEPLOY_PORT_VALUE:-22}" >> "$GITHUB_ENV"
+          echo "CLASSROOMPATH_DEPLOY_ROOT=$CLASSROOMPATH_DEPLOY_ROOT_VALUE" >> "$GITHUB_ENV"
 
       - name: Download promotion state
         uses: actions/download-artifact@v7
@@ -282,6 +324,7 @@ jobs:
           PROMOTED_SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           SOAK_EXCEPTION_REASON: ${{ inputs.soak_exception_reason }}
+          CLASSROOMPATH_FLEET_SOAK_OVERRIDE_REASON: ${{ inputs.soak_exception_reason }}
         run: |
           set -euo pipefail
           node scripts/describe-promotion.mjs \
@@ -290,7 +333,6 @@ jobs:
             --state-file "$RUNNER_TEMP/lab-promotion-state/state.json" \
             --promoted-sha "$PROMOTED_SHA" \
             --run-url "$RUN_URL" \
-            --soak-exception-reason "$SOAK_EXCEPTION_REASON" \
             --message-file "$RUNNER_TEMP/promotion-ready-message.txt"
 
       - name: Prepare promotion state
@@ -322,6 +364,11 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/describe-promotion.mjs --send-message-file "$RUNNER_TEMP/promotion-ready-message.txt"
+
+      - name: Remove read-only production SSH key
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/classroompath-ssh/production"
 
   tag-production:
     name: Verify staging and create production tag
@@ -465,10 +512,9 @@ jobs:
             --execute \
             --only verify-staging-exact
 
-      - name: Create production tag
+      - name: Create local production tag
         shell: bash
         env:
-          PRODUCTION_TAG_DEPLOY_KEY: ${{ secrets.PRODUCTION_TAG_DEPLOY_KEY }}
           GH_TOKEN: ${{ secrets.CLASSROOMPATH_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.CLASSROOMPATH_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
           RC_RUN_ID: ${{ inputs.rc_run_id }}
@@ -476,7 +522,27 @@ jobs:
           EXPECTED_SHA: ${{ needs.describe-promotion.outputs.sha }}
         run: |
           set -euo pipefail
+          node scripts/release-promote.mjs \
+            --rc-run-id "$RC_RUN_ID" \
+            --tag "$EXPECTED_TAG" \
+            --execute \
+            --local-only \
+            --only tag-production
+
+      - name: Push production tag
+        shell: bash
+        env:
+          PRODUCTION_TAG_DEPLOY_KEY: ${{ secrets.PRODUCTION_TAG_DEPLOY_KEY }}
+          EXPECTED_TAG: ${{ needs.describe-promotion.outputs.tag }}
+          EXPECTED_SHA: ${{ needs.describe-promotion.outputs.sha }}
+        run: |
+          set -euo pipefail
           test -n "${PRODUCTION_TAG_DEPLOY_KEY:-}"
+          test -n "${EXPECTED_TAG:-}"
+          test -n "${EXPECTED_SHA:-}"
+          source scripts/lib/common.sh
+          source scripts/lib/production-tag-push.sh
+          production_tag_verify_local_annotated_tag "$EXPECTED_TAG" "$EXPECTED_SHA"
           key_file="$RUNNER_TEMP/production-tag-deploy-key"
           rm -f "$key_file"
           umask 077
@@ -485,11 +551,7 @@ jobs:
           trap 'rm -f "$key_file"' EXIT
           unset PRODUCTION_TAG_DEPLOY_KEY
           export PROMOTION_TAG_PUSH_KEY_FILE="$key_file"
-          node scripts/release-promote.mjs \
-            --rc-run-id "$RC_RUN_ID" \
-            --tag "$EXPECTED_TAG" \
-            --execute \
-            --only tag-production
+          production_tag_push_remote "$EXPECTED_TAG"
 
       - name: Remove production tag deploy key
         if: always()
@@ -652,7 +714,6 @@ jobs:
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           node scripts/promotion-result.mjs \
             --tag "$TAG" \
-            --rc-run-id "$RC_RUN_ID" \
             --run-url "$run_url" \
             --repo "$GITHUB_REPOSITORY" \
             --send-telegram

@@ -8,7 +8,8 @@
  * Usage: node scripts/prepromotion-fleet-soak.mjs verify --openpath-sha <sha> --changed-files <path>
  *        node scripts/prepromotion-fleet-soak.mjs promotion --openpath-sha <sha>
  *        (compares with the OpenPath that production is running, read over SSH)
- * Env: GH_TOKEN or GITHUB_TOKEN, DEPLOY_*, CLASSROOMPATH_DEPLOY_ROOT, CLASSROOMPATH_FLEET_SOAK_OVERRIDE_REASON.
+ * Env: GH_TOKEN or GITHUB_TOKEN, DEPLOY_*, CLASSROOMPATH_DEPLOY_ROOT, CLASSROOMPATH_FLEET_SOAK_OVERRIDE_REASON,
+ *      optional FLEET_SOAK_RESULT_FILE to write the {openpathSha, result} JSON result.
  * Exit: 0 eligible (or not required / overridden), 10 blocked, 1 the gate could not evaluate.
  */
 import { execFile } from 'node:child_process';

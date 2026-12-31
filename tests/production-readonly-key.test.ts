@@ -748,6 +748,28 @@ describe('production read-only credential contract', () => {
     );
   });
 
+  test('describe-promotion receives only the read-only production key and contract helpers', () => {
+    const workflow = parseYaml(
+      readProjectText('.github/workflows/promote-current-staging-candidate.yml')
+    ) as WorkflowLike;
+    const job = workflow.jobs?.['describe-promotion'];
+    assert.ok(job, 'workflow must define describe-promotion');
+    const serialized = JSON.stringify(job);
+    assert.ok(serialized.includes('secrets.DEPLOY_SSH_KEY'));
+    assert.ok(!serialized.includes('PRODUCTION_TAG_DEPLOY_KEY'));
+    for (const step of job.steps ?? []) {
+      assertReadOnlyRemoteStep(
+        String(step.run ?? ''),
+        `describe-promotion:${step.name ?? 'step'}`,
+        {
+          allowStagingKeyCalls: true,
+        }
+      );
+    }
+    const describeStep = (job.steps ?? []).find((step) => step.name === 'Describe promotion');
+    assert.match(String(describeStep?.run ?? ''), /scripts\/describe-promotion\.mjs/u);
+  });
+
   test('ships no default DEPLOY_SSH_KEY fallback in the operator scripts', () => {
     for (const relativePath of [
       'scripts/verify-production-host-state.mjs',
@@ -1215,5 +1237,57 @@ describe('production remote scripts send only contract commands', () => {
     for (const command of commands) {
       assertContractCommand(deployRoot, command, 'github-actions-remote.sh');
     }
+  });
+
+  test('describe-promotion canary check sends only contract commands to production', () => {
+    const fixture = makeScriptFixture('cp-describe-canary-');
+    const fakeSsh = makeFakeSsh(
+      fixture.dir,
+      [
+        'if [[ "$last" == *"current-images.env"* ]]; then',
+        `  cat '${fixture.stagingCurrentFile}'`,
+        'fi',
+        'exit 0',
+      ].join('\n')
+    );
+    const binDir = join(fixture.dir, 'bin');
+    writeExecutable(
+      join(binDir, 'git'),
+      "#!/usr/bin/env bash\nprintf 'api/src/server.ts\\n'\nexit 0\n"
+    );
+    const candidateOpenpathSha = 'e'.repeat(40);
+    const result = spawnSync(
+      process.execPath,
+      ['scripts/prepromotion-fleet-soak.mjs', 'promotion', '--openpath-sha', candidateOpenpathSha],
+      {
+        cwd: projectRoot,
+        env: {
+          ...fixture.baseEnv,
+          PATH: `${binDir}:${fakeSsh.binDir}:${process.env.PATH ?? ''}`,
+          FAKE_SSH_LOG: fakeSsh.logFile,
+        },
+        encoding: 'utf8',
+      }
+    );
+
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    const commands = productionCommandsFromLog(fakeSsh.logFile, fixture.productionKey);
+    assert.deepEqual(commands, [`cat "${deployRoot}/release-state/current-images.env"`]);
+    for (const command of commands) {
+      assertContractCommand(deployRoot, command, 'describe-promotion canary check');
+    }
+  });
+
+  test('run-windows-ajax-direct production env command matches the read-only contract', () => {
+    const script = readProjectText('scripts/run-windows-ajax-direct.mjs');
+    const contract = readContract();
+    assert.match(script, /CLASSROOMPATH_DEPLOY_ROOT/u);
+    const expectedCommand = contract.envCommand
+      .replaceAll('{root}', '${access.root}')
+      .replaceAll('{key}', '${key}');
+    assert.ok(
+      script.includes(expectedCommand),
+      `run-windows-ajax-direct must build the contract command: ${expectedCommand}`
+    );
   });
 });

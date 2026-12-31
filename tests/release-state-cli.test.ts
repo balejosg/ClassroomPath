@@ -1502,3 +1502,245 @@ test('verify-promotion-ready exits 1 (not 10) when snapshot files cannot be read
     'gate crashes must stay exit 1 so callers treat them as genuine errors'
   );
 });
+
+test('shared GitHub output writer rejects unsafe keys and control characters by key name only', async () => {
+  const { writeGitHubOutputs } = await import('../scripts/lib/github-actions.mjs');
+  const tempDir = mkdtempSync(join(tmpdir(), 'github-output-writer-'));
+  const outputPath = join(tempDir, 'output.env');
+
+  writeGitHubOutputs(outputPath, { safe_key: 'safe-value' });
+  assert.equal(readFileSync(outputPath, 'utf8'), 'safe_key=safe-value\n');
+
+  assert.throws(() => writeGitHubOutputs(outputPath, { 'bad key': 'secret-value' }), /bad key/u);
+  for (const value of ['line1\nline2', 'tab\there', 'bell\u0007', 'del\u007f']) {
+    assert.throws(
+      () => writeGitHubOutputs(outputPath, { named_key: value }),
+      (error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        assert.match(message, /named_key/u);
+        assert.doesNotMatch(message, new RegExp(value.replace(/[\n\t\u0007\u007f]/gu, '.'), 'u'));
+        return true;
+      }
+    );
+  }
+});
+
+test('promotion evidence rejects control characters in either release state and names the field', () => {
+  const currentState = {
+    APP_SHA: 'abc123',
+    IMAGE_SOURCE: 'release-candidate',
+    CLASSROOMPATH_GATEWAY_IMAGE: 'ghcr.io/balejosg/classroompath-gateway:abc123',
+    CLASSROOMPATH_MIGRATIONS_IMAGE: 'ghcr.io/balejosg/classroompath-migrations:abc123',
+    OPENPATH_API_IMAGE: 'ghcr.io/balejosg/openpath-api:abc123',
+    OPENPATH_VERSION: '4.1.19',
+    OPENPATH_LINUX_AGENT_VERSION: '4.1.19',
+    OPENPATH_LINUX_AGENT_APT_SUITE: 'stable',
+    CLASSROOMPATH_SPA_IMAGE: 'ghcr.io/balejosg/classroompath-spa:abc123',
+  };
+  const verificationState = {
+    STAGING_VERIFIED_APP_SHA: 'abc123',
+    STAGING_VERIFIED_IMAGE_SOURCE: 'release-candidate',
+    STAGING_VERIFIED_GATEWAY_IMAGE: 'ghcr.io/balejosg/classroompath-gateway:abc123',
+    STAGING_VERIFIED_MIGRATIONS_IMAGE: 'ghcr.io/balejosg/classroompath-migrations:abc123',
+    STAGING_VERIFIED_OPENPATH_API_IMAGE: 'ghcr.io/balejosg/openpath-api:abc123',
+    STAGING_VERIFIED_OPENPATH_VERSION: '4.1.19',
+    STAGING_VERIFIED_OPENPATH_LINUX_AGENT_VERSION: '4.1.19',
+    STAGING_VERIFIED_OPENPATH_LINUX_AGENT_APT_SUITE: 'stable',
+    STAGING_VERIFIED_SPA_IMAGE: 'ghcr.io/balejosg/classroompath-spa:abc123',
+    STAGING_VERIFIED_FIREFOX_RELEASE_ARTIFACTS: 'present',
+    STAGING_SMOKE_RESULT: 'success',
+    STAGING_SMOKE_STATUS: 'PASS',
+    STAGING_RELEASE_GATE_RESULT: 'success',
+    STAGING_ENROLLMENT_DOWNLOAD_RESULT: 'success',
+    STAGING_LINUX_ENROLLMENT_SCRIPT_RESULT: 'success',
+    STAGING_WINDOWS_ENROLLMENT_SCRIPT_RESULT: 'success',
+    STAGING_FIREFOX_POLICY_RESULT: 'success',
+    STAGING_FIREFOX_EXTENSION_ID: 'openpath@example',
+    STAGING_FIREFOX_RELEASE_VERSION: '4.1.19',
+    STAGING_FIREFOX_SIGNATURE_SOURCE: 'amo',
+    STAGING_FIREFOX_SIGNATURE_STATE: 'signed',
+    STAGING_FIREFOX_METADATA_SHA256: 'meta123',
+    STAGING_FIREFOX_XPI_SHA256: 'xpi123',
+  };
+  const expectedRuntime = {
+    EXPECTED_APP_SHA: 'abc123',
+    EXPECTED_GATEWAY_IMAGE: 'ghcr.io/balejosg/classroompath-gateway:abc123',
+    EXPECTED_MIGRATIONS_IMAGE: 'ghcr.io/balejosg/classroompath-migrations:abc123',
+    EXPECTED_OPENPATH_API_IMAGE: 'ghcr.io/balejosg/openpath-api:abc123',
+    EXPECTED_OPENPATH_VERSION: '4.1.19',
+    EXPECTED_OPENPATH_LINUX_AGENT_VERSION: '4.1.19',
+    EXPECTED_OPENPATH_LINUX_AGENT_APT_SUITE: 'stable',
+    EXPECTED_SPA_IMAGE: 'ghcr.io/balejosg/classroompath-spa:abc123',
+  };
+
+  for (const [stateKey, field] of [
+    ['currentState', 'OPENPATH_WINDOWS_OFFLINE_TEMPLATE_RELEASE_TAG'],
+    ['verificationState', 'STAGING_LINUX_BOOTSTRAP_FAILURE_BOUNDARY_MESSAGE'],
+  ] as const) {
+    const mutatedCurrent: Record<string, string> = { ...currentState };
+    const mutatedVerification: Record<string, string> = { ...verificationState };
+    if (stateKey === 'currentState') mutatedCurrent[field] = 'safe\ninjected';
+    if (stateKey === 'verificationState') mutatedVerification[field] = 'line1\nline2';
+    const report = validateReleaseStatePromotionEvidence({
+      deploymentMode: 'promotion-eligible',
+      imageSource: 'release-candidate',
+      currentState: mutatedCurrent,
+      verificationState: mutatedVerification,
+      expectedRuntime,
+      highRisk: false,
+    });
+    assert.equal(report.eligible, false, field);
+    assert.match(report.errors.join('\n'), new RegExp(field, 'u'));
+  }
+});
+
+test('write-snapshot flattens control characters in free text and round-trips through tag evidence', () => {
+  const tempDir = mkdtempSync(join(tmpdir(), 'release-state-cli-control-'));
+  const verificationPath = join(tempDir, 'staging-verification.env');
+  const tagMessagePath = join(tempDir, 'tag-message.txt');
+  const extractedPath = join(tempDir, 'extracted.env');
+
+  runCommand(
+    'node',
+    [
+      cliPath,
+      'write-snapshot',
+      '--snapshot-type',
+      'staging-verification',
+      '--output',
+      verificationPath,
+    ],
+    {
+      ...process.env,
+      STAGING_VERIFICATION_STATE: 'success',
+      STAGING_VERIFIED_AT: '2026-04-11T06:00:00Z',
+      STAGING_LINUX_BOOTSTRAP_FAILURE_BOUNDARY_MESSAGE:
+        'primera línea\nsegunda línea\tcon tabulador',
+      STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_MESSAGE: 'windows\r\nfallo',
+    }
+  );
+
+  const writtenText = readFileSync(verificationPath, 'utf8');
+  const snapshot = parseReleaseStateText(writtenText);
+  assert.equal(
+    snapshot.STAGING_LINUX_BOOTSTRAP_FAILURE_BOUNDARY_MESSAGE,
+    'primera línea segunda línea con tabulador'
+  );
+  assert.equal(
+    snapshot.STAGING_WINDOWS_BOOTSTRAP_CANARY_FAILURE_BOUNDARY_MESSAGE,
+    'windows  fallo'
+  );
+  assert.doesNotMatch(writtenText, /[\u0000-\u0008\u000b-\u001f\u007f]/u);
+
+  const currentPath = join(tempDir, 'current-images.env');
+  writeFileSync(currentPath, 'APP_SHA=abc123\nIMAGE_SOURCE=release-candidate\n', 'utf8');
+  runCommand(
+    'node',
+    [
+      promotionEvidenceCliPath,
+      'write-tag-message',
+      '--tag',
+      'v1.2.133',
+      '--commit',
+      'abc123',
+      '--staging-current',
+      currentPath,
+      '--staging-verification',
+      verificationPath,
+      '--output',
+      tagMessagePath,
+    ],
+    { ...process.env }
+  );
+  runCommand(
+    'node',
+    [
+      promotionEvidenceCliPath,
+      'extract-tag-message',
+      '--message-file',
+      tagMessagePath,
+      '--staging-current-output',
+      join(tempDir, 'extracted-current.env'),
+      '--staging-verification-output',
+      extractedPath,
+    ],
+    { ...process.env }
+  );
+  assert.equal(
+    parseReleaseStateText(readFileSync(extractedPath, 'utf8'))
+      .STAGING_LINUX_BOOTSTRAP_FAILURE_BOUNDARY_MESSAGE,
+    'primera línea segunda línea con tabulador'
+  );
+});
+
+test('promotion evidence refuses control characters when encoding and when reading tag evidence', () => {
+  const tempDir = mkdtempSync(join(tmpdir(), 'promotion-evidence-control-'));
+  const currentPath = join(tempDir, 'current-images.env');
+  const verificationPath = join(tempDir, 'staging-verification.env');
+  writeFileSync(currentPath, 'APP_SHA=abc123\n', 'utf8');
+  writeFileSync(
+    verificationPath,
+    "STAGING_LINUX_BOOTSTRAP_FAILURE_BOUNDARY_MESSAGE=$'line1\\nline2'\n",
+    'utf8'
+  );
+
+  const writeResult = spawnSync(
+    process.execPath,
+    [
+      promotionEvidenceCliPath,
+      'write-tag-message',
+      '--tag',
+      'v1.2.134',
+      '--commit',
+      'abc123',
+      '--staging-current',
+      currentPath,
+      '--staging-verification',
+      verificationPath,
+      '--output',
+      join(tempDir, 'tag-message.txt'),
+    ],
+    { cwd: projectRoot, encoding: 'utf8' }
+  );
+  assert.notEqual(writeResult.status, 0);
+  assert.match(writeResult.stderr, /STAGING_LINUX_BOOTSTRAP_FAILURE_BOUNDARY_MESSAGE/u);
+
+  const forgedSnapshot = "APP_SHA=$'abc\\nAPP_SHA=evil'\n";
+  const forgedMessage = [
+    'ClassroomPath production release v1.2.135',
+    'CLASSROOMPATH_PROMOTION_EVIDENCE_V1_BEGIN',
+    `staging-current-images.env.base64=${Buffer.from(forgedSnapshot, 'utf8').toString('base64')}`,
+    `staging-verification.env.base64=${Buffer.from('STAGING_VERIFIED_APP_SHA=abc123\n', 'utf8').toString('base64')}`,
+    'CLASSROOMPATH_PROMOTION_EVIDENCE_V1_END',
+    '',
+  ].join('\n');
+  const forgedPath = join(tempDir, 'forged-message.txt');
+  writeFileSync(forgedPath, forgedMessage, 'utf8');
+  const extractResult = spawnSync(
+    process.execPath,
+    [
+      promotionEvidenceCliPath,
+      'extract-tag-message',
+      '--message-file',
+      forgedPath,
+      '--staging-current-output',
+      join(tempDir, 'out-current.env'),
+      '--staging-verification-output',
+      join(tempDir, 'out-verification.env'),
+    ],
+    { cwd: projectRoot, encoding: 'utf8' }
+  );
+  assert.notEqual(extractResult.status, 0);
+  assert.match(extractResult.stderr, /APP_SHA/u);
+});
+
+test('current staging preflight never writes to the caller GITHUB_OUTPUT', () => {
+  const script = readFileSync(
+    resolve(projectRoot, 'scripts/preflight-current-staging-promotion.sh'),
+    'utf8'
+  );
+  assert.match(
+    script,
+    /GITHUB_OUTPUT=''\s+node "\$SCRIPT_DIR\/release-state-cli\.mjs" verify-promotion-ready/u
+  );
+});

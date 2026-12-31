@@ -230,7 +230,7 @@ if [ -n "$EXPECTED_CONTRACT_SHA256" ] &&
 fi
 
 if [ -n "${EXPECTED_GATEWAY_IMAGE:-}" ]; then
-  node "$SCRIPT_DIR/release-state-cli.mjs" verify-promotion-ready \
+  GITHUB_OUTPUT='' node "$SCRIPT_DIR/release-state-cli.mjs" verify-promotion-ready \
     --current "$current_state_file" \
     --verification "$verification_state_file" \
     --deployment-mode promotion-eligible \

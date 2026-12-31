@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -224,9 +225,12 @@ describe('prepare-promotion-state', () => {
 
   test('writes sanitized state.json and the validated bundle into the orchestrator folder', () => {
     const root = makeTempRoot();
+    const contractBytes = '{"fixture":true}\n';
+    const contractSha = createHash('sha256').update(contractBytes).digest('hex');
     const labStateFile = writeLabState(
       root,
       validState({
+        openpathContractSha256: contractSha,
         unknownField: 'drop',
         steps: { 'verify-staging-exact': { status: 'success', seconds: 1, extra: true } },
       })
@@ -240,9 +244,27 @@ describe('prepare-promotion-state', () => {
       expectedTag: 'v1.2.3',
       expectedSha: CANDIDATE_SHA,
       runResolve: ({ stateDir }: { stateDir: string }) => {
-        mkdirSync(join(stateDir, 'bundle'), { recursive: true });
-        writeFileSync(join(stateDir, 'bundle', 'staging-release.env'), validEnvText(), 'utf8');
-        writeFileSync(join(stateDir, 'bundle', 'marker.txt'), 'safe\n', 'utf8');
+        const bundleDir = join(stateDir, 'bundle');
+        mkdirSync(join(bundleDir, 'release-bundle'), { recursive: true });
+        writeFileSync(
+          join(bundleDir, 'staging-release.env'),
+          validEnvText({ openpathContractSha256: contractSha }),
+          'utf8'
+        );
+        writeFileSync(
+          join(bundleDir, 'release-bundle', 'classroompath-release-bundle.json'),
+          JSON.stringify({
+            classroomPathSha: CANDIDATE_SHA,
+            openPath: { sourceSha: OPENPATH_SHA, contractSha256: contractSha },
+          }),
+          'utf8'
+        );
+        writeFileSync(
+          join(bundleDir, 'release-bundle', 'openpath-promotion-contract.json'),
+          contractBytes,
+          'utf8'
+        );
+        writeFileSync(join(bundleDir, 'marker.txt'), 'safe\n', 'utf8');
       },
     });
     const writtenState = JSON.parse(readFileSync(join(orchestratorRoot, 'state.json'), 'utf8'));
@@ -252,7 +274,7 @@ describe('prepare-promotion-state', () => {
       releaseId: RELEASE_ID,
       classroomPathSha: CANDIDATE_SHA,
       openpathSha: OPENPATH_SHA,
-      openpathContractSha256: CONTRACT_SHA,
+      openpathContractSha256: contractSha,
       steps: {
         'verify-staging-exact': { status: 'success', seconds: 1 },
       },
@@ -262,5 +284,72 @@ describe('prepare-promotion-state', () => {
       /^STAGING_RELEASE_ID=/u
     );
     assert.equal(readFileSync(join(orchestratorRoot, 'bundle', 'marker.txt'), 'utf8'), 'safe\n');
+  });
+
+  test('fails when the bundle JSON or OpenPath contract is missing', () => {
+    for (const missing of [
+      'classroompath-release-bundle.json',
+      'openpath-promotion-contract.json',
+    ]) {
+      const root = makeTempRoot();
+      const labStateFile = writeLabState(root);
+      assert.throws(
+        () =>
+          preparePromotionState({
+            rcRunId: RC_RUN_ID,
+            repo: 'example/ClassroomPath',
+            labStateFile,
+            orchestratorRoot: join(root, 'orch'),
+            expectedTag: 'v1.2.3',
+            expectedSha: CANDIDATE_SHA,
+            runResolve: ({ stateDir }: { stateDir: string }) => {
+              const bundleDir = join(stateDir, 'bundle');
+              mkdirSync(join(bundleDir, 'release-bundle'), { recursive: true });
+              writeFileSync(join(bundleDir, 'staging-release.env'), validEnvText(), 'utf8');
+              if (missing !== 'classroompath-release-bundle.json') {
+                writeFileSync(
+                  join(bundleDir, 'release-bundle', 'classroompath-release-bundle.json'),
+                  JSON.stringify({
+                    classroomPathSha: CANDIDATE_SHA,
+                    openPath: {
+                      sourceSha: OPENPATH_SHA,
+                      contractSha256: CONTRACT_SHA,
+                    },
+                  }),
+                  'utf8'
+                );
+              }
+              if (missing !== 'openpath-promotion-contract.json') {
+                writeFileSync(
+                  join(bundleDir, 'release-bundle', 'openpath-promotion-contract.json'),
+                  '{}',
+                  'utf8'
+                );
+              }
+            },
+          }),
+        new RegExp(missing.replace(/[.]/gu, '\\.'), 'u')
+      );
+    }
+  });
+
+  test('does not trim surrounding whitespace from rc_run_id', () => {
+    const root = makeTempRoot();
+    const labStateFile = writeLabState(root);
+    assert.throws(
+      () =>
+        preparePromotionState({
+          rcRunId: ` ${RC_RUN_ID} `,
+          repo: 'example/ClassroomPath',
+          labStateFile,
+          orchestratorRoot: join(root, 'orch'),
+          expectedTag: 'v1.2.3',
+          expectedSha: CANDIDATE_SHA,
+          runResolve: () => {
+            throw new Error('resolve must not run for an invalid rc_run_id');
+          },
+        }),
+      /rc-run-id/u
+    );
   });
 });

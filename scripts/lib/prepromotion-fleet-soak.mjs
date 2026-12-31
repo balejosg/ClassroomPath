@@ -21,6 +21,12 @@ import { buildGitHubApiHeaders } from './github-actions.mjs';
 export const FLEET_SOAK_CONTEXT = 'fleet-canary/soak';
 export const FLEET_SOAK_MAX_AGE_MS = 24 * 3600 * 1000;
 export const FLEET_SOAK_BLOCKED_EXIT_CODE = 10;
+export const FLEET_SOAK_RESULT_VALUES = Object.freeze([
+  'not-required',
+  'passed',
+  'blocked',
+  'overridden',
+]);
 const OPENPATH_REPO = 'balejosg/openpath';
 const FLEET_SOAK_RISK_PATTERNS = [
   /^windows\//,
@@ -83,6 +89,22 @@ export function evaluateFleetSoak({ changedFiles, statuses, now, override = '' }
     result: 'passed',
     reason: `${FLEET_SOAK_CONTEXT} success at ${String(latest.updated_at)}`,
   };
+}
+
+function sanitizeLogText(value) {
+  return String(value ?? '')
+    .replace(/[\u0000-\u001f\u007f]+/gu, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim();
+}
+
+function writeFleetSoakResultFile(env, openpathSha, result) {
+  const resultFile = String(env?.FLEET_SOAK_RESULT_FILE ?? '').trim();
+  if (!resultFile) return;
+  if (!FLEET_SOAK_RESULT_VALUES.includes(result)) {
+    throw new Error('unsupported fleet soak result');
+  }
+  writeFileSync(resultFile, `${JSON.stringify({ openpathSha, result })}\n`, 'utf8');
 }
 
 /**
@@ -171,8 +193,14 @@ export async function runFleetSoakVerify({ argv, env, fetchImpl, now, log }) {
   }
 
   const evaluation = evaluateFleetSoak({ changedFiles, statuses, now, override });
+  try {
+    writeFleetSoakResultFile(env, args.openpathSha, evaluation.result);
+  } catch (error) {
+    log(`fleet canary soak gate error: ${error instanceof Error ? error.message : String(error)}`);
+    return 1;
+  }
   log(
-    `fleet canary soak for OpenPath ${args.openpathSha}: ${evaluation.result} (${evaluation.reason})`
+    `fleet canary soak for OpenPath ${args.openpathSha}: ${evaluation.result} (${sanitizeLogText(evaluation.reason)})`
   );
   return evaluation.result === 'blocked' ? FLEET_SOAK_BLOCKED_EXIT_CODE : 0;
 }

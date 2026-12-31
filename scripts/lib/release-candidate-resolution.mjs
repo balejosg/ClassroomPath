@@ -59,8 +59,10 @@ export function assertSuccessfulReleaseCandidateRun(run, expectedRunId) {
   const event = String(run?.event ?? '')
     .trim()
     .toLowerCase();
-  if (event && event !== 'push') {
-    throw new Error(`Release candidate run must be a push workflow run, received ${event}`);
+  if (event !== 'push') {
+    throw new Error(
+      `Release candidate run must be a push workflow run, received ${event || 'missing'}`
+    );
   }
 
   const status = String(run?.status ?? '')
@@ -76,11 +78,10 @@ export function assertSuccessfulReleaseCandidateRun(run, expectedRunId) {
   }
 
   const workflowName = workflowNameOf(run);
-  if (
-    workflowName &&
-    !workflowName.includes('release-candidate') &&
-    !workflowName.includes('release candidate')
-  ) {
+  if (!workflowName) {
+    throw new Error('Release candidate run has no workflow name');
+  }
+  if (!workflowName.includes('release-candidate') && !workflowName.includes('release candidate')) {
     throw new Error(`Explicit run is not the release-candidate workflow: ${workflowName}`);
   }
 

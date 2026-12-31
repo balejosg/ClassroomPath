@@ -8,9 +8,10 @@
  * Env: RELEASE_STATE_PATH.
  */
 
-import { appendFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import process from 'node:process';
 
+import { writeGitHubOutputs } from './lib/github-actions.mjs';
 import {
   buildReleaseStatePromotionOutputs,
   getReleaseStateSnapshotFields,
@@ -69,15 +70,6 @@ function emitErrors(errors) {
   for (const error of errors) {
     console.error(error);
   }
-}
-
-function appendOutputs(outputPath, outputs) {
-  if (!outputPath) {
-    return;
-  }
-
-  const lines = Object.entries(outputs).map(([key, value]) => `${key}=${value}`);
-  appendFileSync(outputPath, `${lines.join('\n')}\n`, 'utf-8');
 }
 
 function expectedRuntimeFromEnv(env) {
@@ -166,7 +158,7 @@ async function main() {
         return;
       }
 
-      appendOutputs(githubOutput, buildReleaseStatePromotionOutputs(report));
+      writeGitHubOutputs(githubOutput, buildReleaseStatePromotionOutputs(report));
       return;
     }
     default:

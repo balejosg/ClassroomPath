@@ -16,6 +16,7 @@ import { parseCommandLine, requireCliOption, runCli } from './lib/release-cli.mj
 import {
   getReleaseStateSnapshotFields,
   parseReleaseStateText,
+  releaseStateValueHasControlCharacters,
   serializeReleaseStateSnapshot,
 } from './lib/release-state-contract.mjs';
 
@@ -155,6 +156,16 @@ function requireOption(options, name) {
   return requireCliOption(options, name, `Missing required option --${name}`);
 }
 
+function assertSnapshotValuesSafe(snapshotType, snapshot) {
+  for (const [field, value] of Object.entries(snapshot)) {
+    if (releaseStateValueHasControlCharacters(value)) {
+      throw new Error(
+        `Promotion ${snapshotType} evidence field ${field} contains control characters`
+      );
+    }
+  }
+}
+
 function encodeSnapshot(path, snapshotType) {
   const text = readFileSync(path, 'utf-8');
   if (Buffer.byteLength(text, 'utf8') > 65536) {
@@ -174,7 +185,9 @@ function encodeSnapshot(path, snapshotType) {
     }
     seen.add(key);
   }
-  const canonical = serializeReleaseStateSnapshot(snapshotType, parseReleaseStateText(text));
+  const parsed = parseReleaseStateText(text);
+  assertSnapshotValuesSafe(snapshotType, parsed);
+  const canonical = serializeReleaseStateSnapshot(snapshotType, parsed);
   return Buffer.from(canonical, 'utf-8').toString('base64');
 }
 
@@ -275,16 +288,12 @@ function extractTagMessage(options) {
   const messageText = readFileSync(messagePath, 'utf-8');
   const fields = extractEvidenceFields(messageText);
 
-  writeFileSync(
-    stagingCurrentOutput,
-    decodeField(fields, 'staging-current-images.env.base64'),
-    'utf-8'
-  );
-  writeFileSync(
-    stagingVerificationOutput,
-    decodeField(fields, 'staging-verification.env.base64'),
-    'utf-8'
-  );
+  const stagingCurrentText = decodeField(fields, 'staging-current-images.env.base64');
+  const stagingVerificationText = decodeField(fields, 'staging-verification.env.base64');
+  assertSnapshotValuesSafe('current-runtime', parseReleaseStateText(stagingCurrentText));
+  assertSnapshotValuesSafe('staging-verification', parseReleaseStateText(stagingVerificationText));
+  writeFileSync(stagingCurrentOutput, stagingCurrentText, 'utf-8');
+  writeFileSync(stagingVerificationOutput, stagingVerificationText, 'utf-8');
 
   const hasReleaseIdentity =
     /^(?:ClassroomPath-Release-Id|ClassroomPath-RC-Run-Id|ClassroomPath-SHA):/mu.test(messageText);

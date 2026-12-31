@@ -4,7 +4,7 @@
  * Invoked by: Imported by most scripts that interact with GitHub Actions.
  * Usage: (library module, not invoked directly)
  */
-import { readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 export function buildGitHubApiHeaders({
@@ -44,6 +44,36 @@ export function serializeOutputs(outputMap) {
   return Object.entries(outputMap)
     .map(([key, value]) => `${key}=${value}`)
     .join('\n');
+}
+
+const GITHUB_OUTPUT_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_-]*$/u;
+const CONTROL_CHARACTER_PATTERN = /[\u0000-\u001f\u007f]/u;
+
+/**
+ * Validate and write step outputs to a GITHUB_OUTPUT file.
+ * Keys must be simple identifiers and values must be single-line text without
+ * control characters. Errors name the key and never echo the value.
+ *
+ * @param {string} outputPath
+ * @param {Record<string, unknown>} outputs
+ * @returns {string}
+ */
+export function writeGitHubOutputs(outputPath, outputs) {
+  const lines = Object.entries(outputs).map(([key, rawValue]) => {
+    if (!GITHUB_OUTPUT_KEY_PATTERN.test(key)) {
+      throw new Error(`Invalid GitHub output key: ${key}`);
+    }
+    const value = String(rawValue ?? '');
+    if (CONTROL_CHARACTER_PATTERN.test(value)) {
+      throw new Error(`GitHub output ${key} contains control characters`);
+    }
+    return `${key}=${value}`;
+  });
+  const rendered = lines.length > 0 ? `${lines.join('\n')}\n` : '';
+  if (outputPath && rendered) {
+    appendFileSync(outputPath, rendered, 'utf-8');
+  }
+  return rendered;
 }
 
 export function normalizeWorkflowRuns(payload) {

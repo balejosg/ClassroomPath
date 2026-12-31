@@ -521,7 +521,7 @@ if [ "\${1:-}" = "config" ] && [ "\${2:-}" = "--get" ] && [ "\${3:-}" = "remote.
   printf '%s\\n' 'https://github.com/example/ClassroomPath.git'
   exit 0
 fi
-if [ "\${1:-}" = "-c" ] && [[ "\${2:-}" == core.sshCommand=* ]]; then
+if [[ " $* " == *" push "* ]] && [[ "$*" == *"core.sshCommand="* ]]; then
   printf '%s\\n' "$*" >> ${JSON.stringify(pushLog)}
   exit 0
 fi
@@ -541,7 +541,10 @@ exec ${JSON.stringify(realGit)} "$@"
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
     assert.match(`${result.stdout}\n${result.stderr}`, /bookkeeping could not be updated/u);
     const pushed = readFileSync(pushLog, 'utf8');
-    assert.match(pushed, /core\.sshCommand=ssh -i/u);
+    assert.match(pushed, /core\.sshCommand=ssh -F \/dev\/null -i/u);
+    assert.match(pushed, /GlobalKnownHostsFile=\/dev\/null/u);
+    assert.match(pushed, /core\.hooksPath=\/dev\/null/u);
+    assert.match(pushed, /--no-recurse-submodules/u);
     assert.match(pushed, /IdentitiesOnly=yes/u);
     assert.match(pushed, /StrictHostKeyChecking=yes/u);
     assert.match(pushed, /UserKnownHostsFile=.*config\/github-known-hosts/u);
@@ -588,6 +591,56 @@ test('tag-production-release blocks non-canonical tooling before local-only tag 
       }).trim(),
       ''
     );
+  } finally {
+    fixture.cleanup();
+  }
+});
+
+test('local tag creation is idempotent for an identical remote tag and fails for a different one', () => {
+  const fixture = createTagProductionFixture({ tagName: 'v9.9.14', rejectPush: false });
+  try {
+    const runLocal = () =>
+      spawnSync('bash', fixture.args, {
+        cwd: fixture.worktree,
+        env: fixture.environment,
+        encoding: 'utf8',
+      });
+    const first = runLocal();
+    assert.equal(first.status, 0, `${first.stdout}\n${first.stderr}`);
+
+    execFileSync(
+      'git',
+      ['-C', fixture.worktree, 'push', '--quiet', 'origin', `refs/tags/${fixture.tagName}`],
+      { stdio: 'pipe' }
+    );
+    const repeated = runLocal();
+    assert.equal(repeated.status, 0, `${repeated.stdout}\n${repeated.stderr}`);
+    assert.match(repeated.stdout, /idempotent success/u);
+
+    // Replace the remote tag with a different annotated tag pointing at another commit.
+    execFileSync('git', ['-C', fixture.worktree, 'tag', '-d', fixture.tagName], { stdio: 'pipe' });
+    execFileSync(
+      'git',
+      [
+        '-C',
+        fixture.worktree,
+        'tag',
+        '-a',
+        fixture.tagName,
+        '-m',
+        'different remote tag',
+        fixture.operatorHead,
+      ],
+      { stdio: 'pipe' }
+    );
+    execFileSync(
+      'git',
+      ['-C', fixture.worktree, 'push', '--force', 'origin', `refs/tags/${fixture.tagName}`],
+      { stdio: 'pipe' }
+    );
+    const conflicting = runLocal();
+    assert.notEqual(conflicting.status, 0);
+    assert.match(`${conflicting.stdout}\n${conflicting.stderr}`, /reconcile|differs|points at/u);
   } finally {
     fixture.cleanup();
   }

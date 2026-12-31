@@ -17,6 +17,41 @@ export const PROMOTION_CHANGED_PATHS = Object.freeze([
 ]);
 export const TELEGRAM_MAX_FILES = 10;
 export const SOAK_EXCEPTION_MAX_LENGTH = 200;
+export const CANARY_APPROVED_LINE = 'Canario del aula: aprobado';
+export const CANARY_NOT_REQUIRED_LINE =
+  'Canario del aula: no hace falta (no cambia el agente de Windows ni la extensión)';
+const UNSAFE_SOAK_TEXT_PATTERN = /[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
+
+export function sanitizeSoakExceptionReason(reason) {
+  return String(reason ?? '')
+    .replace(UNSAFE_SOAK_TEXT_PATTERN, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim();
+}
+
+/**
+ * @param {{ outcome?: string, reason?: string }} [options]
+ * @returns {string}
+ */
+export function buildCanaryLine({ outcome, reason = '' } = {}) {
+  if (outcome === 'passed') return CANARY_APPROVED_LINE;
+  if (outcome === 'not-required') return CANARY_NOT_REQUIRED_LINE;
+  if (outcome === 'overridden') {
+    const cleaned = sanitizeSoakExceptionReason(reason);
+    if (!cleaned) return '';
+    return `${'Sin canario del aula: '}${cleaned}`.slice(0, SOAK_EXCEPTION_MAX_LENGTH);
+  }
+  return '';
+}
+
+function escapeSummaryHtml(value) {
+  return String(value ?? '')
+    .replace(/&/gu, '&amp;')
+    .replace(/</gu, '&lt;')
+    .replace(/>/gu, '&gt;')
+    .replace(/"/gu, '&quot;')
+    .replace(/'/gu, '&#39;');
+}
 
 /**
  * @param {string} output
@@ -77,9 +112,7 @@ export function parseChangedFiles(output) {
  * @returns {string}
  */
 export function buildSoakExceptionLine(reason) {
-  const collapsed = String(reason ?? '')
-    .replace(/\s+/gu, ' ')
-    .trim();
+  const collapsed = sanitizeSoakExceptionReason(reason);
   if (!collapsed) return '';
   const prefix = 'Sin canario del aula: ';
   return `${prefix}${collapsed}`.slice(0, SOAK_EXCEPTION_MAX_LENGTH);
@@ -105,6 +138,7 @@ function formatTelegramFileSection(label, files, maxFiles) {
  *   versionFiles?: string[],
  *   toolFiles?: string[],
  *   soakExceptionReason?: string,
+ *   canaryLine?: string,
  *   maxFiles?: number,
  * }} input
  * @returns {string}
@@ -118,6 +152,7 @@ export function buildPromotionReadyMessage({
   versionFiles = [],
   toolFiles = [],
   soakExceptionReason = '',
+  canaryLine = '',
   maxFiles = TELEGRAM_MAX_FILES,
 }) {
   const versions = Array.isArray(versionFiles) ? versionFiles : [];
@@ -132,7 +167,9 @@ export function buildPromotionReadyMessage({
     `Flujo: ${runUrl}`,
     `Cambia OpenPath: ${openpathChanged ? 'sí' : 'no'}`,
   ];
-  const soakLine = buildSoakExceptionLine(soakExceptionReason);
+  const soakLine = canaryLine
+    ? sanitizeSoakExceptionReason(canaryLine)
+    : buildSoakExceptionLine(soakExceptionReason);
   if (soakLine) lines.push(soakLine);
   lines.push(
     ...formatTelegramFileSection('En la versión', versions, limit),
@@ -162,6 +199,7 @@ function formatSummaryFileSection(title, files) {
  *   versionFiles?: string[],
  *   toolFiles?: string[],
  *   soakExceptionReason?: string,
+ *   canaryLine?: string,
  * }} input
  * @returns {string}
  */
@@ -174,6 +212,7 @@ export function buildPromotionReadySummary({
   versionFiles = [],
   toolFiles = [],
   soakExceptionReason = '',
+  canaryLine = '',
 }) {
   const versions = Array.isArray(versionFiles) ? versionFiles : [];
   const tools = Array.isArray(toolFiles) ? toolFiles : [];
@@ -188,8 +227,10 @@ export function buildPromotionReadySummary({
     `| Flujo | ${runUrl} |`,
     `| Cambia OpenPath | ${openpathChanged ? 'sí' : 'no'} |`,
   ];
-  const soakLine = buildSoakExceptionLine(soakExceptionReason);
-  if (soakLine) lines.push('', soakLine);
+  const soakLine = canaryLine
+    ? sanitizeSoakExceptionReason(canaryLine)
+    : buildSoakExceptionLine(soakExceptionReason);
+  if (soakLine) lines.push('', `<code>${escapeSummaryHtml(soakLine)}</code>`);
   lines.push(
     '',
     ...formatSummaryFileSection('En la versión', versions),

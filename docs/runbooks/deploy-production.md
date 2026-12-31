@@ -26,45 +26,61 @@ When the classroom canary is approved, the operator gets a Telegram message with
 2. Leave `dry_run` ticked for a check that changes nothing: it resolves the RC, requires its soak
    and prints the plan. A dry run stops there and does not request approval.
 3. Run it again with `dry_run` unticked. The run first executes the staging and readiness gates on
-   the laboratory runner, then a GitHub-hosted job independently re-resolves the RC commit and the
-   next patch tag, writes the promotion summary, and sends a Spanish Telegram notice:
-   `Promoción lista: falta tu visto bueno`. The notice lists the version, commit, previous tag,
-   workflow link, whether OpenPath changes, the soak exception reason when set
-   (`Sin canario del aula: <reason>`), and two changed-file lists: `En la versión` (from the
-   previous tag to the RC) and `En las herramientas que la promueven` (from the RC to the workflow
-   commit `github.sha`). Both cover `.github/`, `scripts/`, `docker/`, `config/`, `package.json`
-   and `package-lock.json`. Telegram shows the count and at most ten files per list; the workflow
-   summary lists every file. Approve only when the workflow asking for approval is **Promote
-   Current Staging Candidate** or **Production Approval Rehearsal**, and review both lists: the
-   first is the code being released; the second is the workflow and tooling code that will run
-   the approval, tag, and verification steps and may be newer than the RC.
-4. Review the notice and approve the `production-promotion` environment from the GitHub web or
-   mobile UI. Only that environment holds `PRODUCTION_TAG_DEPLOY_KEY`, and only the tag push step
-   materializes it into a `0600` file under `RUNNER_TEMP` that is removed even on failure.
+   the laboratory runner, then a GitHub-hosted job independently re-resolves the RC commit, checks
+   that no remote `v*` tag already points at the RC commit, and checks the classroom canary against
+   the live production host and GitHub before it writes the promotion summary and sends a Spanish
+   Telegram notice: `Promoción lista: falta tu visto bueno`. The notice and summary always show
+   one classroom-canary line: `Canario del aula: aprobado`,
+   `Canario del aula: no hace falta` (Windows agent and extension unchanged), or
+   `Sin canario del aula: <reason>` when a non-empty `soak_exception_reason` was supplied. If the
+   canary is not approved and no reason was given, or the RC is already tagged, the job fails and
+   asks for no approval. The notice lists the version, commit, previous tag, workflow link, whether
+   OpenPath changes, and two changed-file lists: `En la versión` (from the previous tag to the RC)
+   and `En las herramientas que la promueven` (from the RC to the workflow commit `github.sha`).
+   Both cover `.github/`, `scripts/`, `docker/`, `config/`, `package.json` and
+   `package-lock.json`. Telegram shows the count and at most ten files per list; the workflow
+   summary lists every file.
+4. Approve the `production-promotion` environment from the GitHub web or mobile UI only after you
+   received the Telegram notice for **Promote Current Staging Candidate** for that exact RC and
+   reviewed both file lists: the first is the code being released; the second is the workflow and
+   tooling code that will run the approval, tag, and verification steps and may be newer than the
+   RC. Never approve a promotion without having received its notice. Approve a
+   **Production Approval Rehearsal** only if you launched that rehearsal yourself; never approve
+   an unsolicited or unexpected rehearsal. Only the environment holds
+   `PRODUCTION_TAG_DEPLOY_KEY`.
 5. The laboratory uploads only a sanitized `state.json` artifact. The GitHub-hosted jobs download
    it under `RUNNER_TEMP`, never into the orchestrator directory; each job re-resolves the exact
    release bundle from the RC run on GitHub and validates the five-line `staging-release.env`
-   before writing anything the orchestrator will load. After approval, the tag job repeats
-   `verify-staging-exact` against staging without the tag key, then creates and pushes the
-   annotated tag in a separate step with the key. A separate job waits for the Deploy workflow
-   (about 45 minutes), checks the real production host release state, and uploads its transcript.
-   The final notice checks the real tag existence and approval records, distinguishes rejection,
-   cancellation, failure before tagging, and a tag that exists even if deployment verification
-   failed, and arrives on Telegram.
+   before writing anything the orchestrator will load. The laboratory-reported `steps` for
+   `verify-candidate-tooling` and `release-preflight` are accepted as passed without being re-run
+   by the GitHub-hosted jobs; this is an accepted risk. In GitHub the promotion does re-check the
+   classroom canary in `describe-promotion`, re-runs `verify-staging-exact` against staging without
+   the tag key, re-runs canonical production readiness, re-verifies the package/bundle identity,
+   and creates and pushes the annotated tag only after approval. After approval, the no-key
+   local-tag step creates the annotated local tag; a separate minimal push step first verifies
+   that the local tag is annotated and points at the expected RC commit, then materializes the key
+   into a `0600` file under `RUNNER_TEMP` (removed even on failure) and only pushes the tag.
+   Re-running with the same exact remote tag succeeds; a conflicting tag fails. A separate job
+   waits for the Deploy workflow (about 45 minutes), checks the real production host release
+   state, and uploads its transcript. The final notice checks the real tag existence and approval
+   records, distinguishes rejection, cancellation, failure before tagging, failure with an unknown
+   tag state, and a tag that exists even if deployment verification failed, and arrives on
+   Telegram.
 6. Afterwards staging returns to current `main` through the nightly workflow.
 
 An RC that is already live is reported as such and gets no second tag. An RC that is tagged but not
 live fails: re-run the complete Deploy workflow of its tag.
 
 **Late approval or rejection.** Approval does not freeze staging forever: the tag job re-runs the
-exact staging check before pushing the tag. If staging changed while the approval was pending, that
-check fails and no tag is created; launch the promotion again once the intended RC is verified on
-staging. Rejecting the approval makes the workflow fail; the final Telegram notice checks the
-GitHub approval records and tag refs, and only claims the tag is absent after confirming that
-query. If the run is cancelled, the notice reports cancellation and the confirmed tag state.
+exact staging check before creating and pushing the tag. If staging changed while the approval was
+pending, that check fails and no tag is created; launch the promotion again once the intended RC is
+verified on staging. Rejecting the approval makes the workflow fail; the final Telegram notice
+checks the GitHub approval records and tag refs, and only claims the tag is absent after confirming
+that query. If the run is cancelled, the notice reports cancellation and the confirmed tag state.
 Approval requests expire after 30 days. The manual `Production Approval Rehearsal` workflow uses
 the same `production-promotion` environment and runs `git push --dry-run` with the tag deploy key
-against a test tag; it creates no local or remote ref.
+against a test tag; it creates no local or remote ref, and must only be approved when you started
+it yourself.
 
 **Queue while awaiting approval.** The promotion keeps sharing the `nightly-staging-candidate`
 concurrency group with the nightly. A promotion waiting for approval therefore retains the queue so
@@ -72,9 +88,13 @@ staging cannot change during the wait; approve, reject, or cancel it to release 
 
 **Classroom soak.** `verify-fleet-soak` compares the RC with the OpenPath that production is running
 now. If the Windows agent or extension changed, it requires a `fleet-canary/soak` success from the
-last 24 hours; `release-preflight` checks it again just before the tag. To promote without it, give a
-reason: the `soak_exception_reason` input, or `CLASSROOMPATH_FLEET_SOAK_OVERRIDE_REASON` locally. The
-reason is kept in the promotion transcript.
+last 24 hours; the GitHub-hosted `describe-promotion` job repeats this check before requesting
+approval, while the laboratory `release-preflight` gate is accepted from the recorded `steps`
+(see the accepted risk above). To promote without it, give a reason: the
+`soak_exception_reason` input, or `CLASSROOMPATH_FLEET_SOAK_OVERRIDE_REASON` locally. The reason is
+kept in the promotion transcript. The reason is passed through the environment, with control and
+text-direction characters removed; in the workflow summary it is rendered inside a `<code>`
+element with HTML escaped rather than active Markdown or HTML.
 
 **Mutual exclusion.** This workflow and the nightly share one concurrency group, because both deploy
 staging. GitHub keeps a single waiting run per group: if a waiting promotion shows as cancelled, a

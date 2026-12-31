@@ -141,9 +141,11 @@ exit 0
 set -euo pipefail
 printf 'ARGV=%s GIT_SSH_COMMAND=%s\\n' "$*" "\${GIT_SSH_COMMAND:-}" >> "$FAKE_GIT_LOG"
 if [ "\${1:-}" = "-c" ]; then
-  if [ "\${3:-}" = "push" ]; then
-    exit 0
-  fi
+  for argument in "$@"; do
+    if [ "$argument" = "push" ]; then
+      exit 0
+    fi
+  done
   exit 1
 fi
 case "\${1:-}" in
@@ -327,13 +329,16 @@ describe('production tag deploy key push', () => {
 
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
     const log = readFileSync(fixture.gitLog, 'utf8');
-    assert.match(log, /core\.sshCommand=ssh -i/u);
+    assert.match(log, /core\.sshCommand=ssh -F \/dev\/null -i/u);
+    assert.match(log, /GlobalKnownHostsFile=\/dev\/null/u);
     assert.match(log, /IdentitiesOnly=yes/u);
     assert.match(log, /StrictHostKeyChecking=yes/u);
     assert.match(log, /UserKnownHostsFile=.*config\/github-known-hosts/u);
     assert.match(log, new RegExp(fixture.keyFile.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    assert.match(log, /-c core\.hooksPath=\/dev\/null/u);
     assert.match(log, /push/u);
-    assert.match(log, new RegExp(`git@github\\.com:example/ClassroomPath\\.git`));
+    assert.match(log, /--no-recurse-submodules/u);
+    assert.match(log, / -- git@github\.com:example\/ClassroomPath\.git /u);
     assert.match(log, new RegExp(`refs/tags/${fixture.tagName}:refs/tags/${fixture.tagName}`));
     assert.doesNotMatch(log, new RegExp(KEY_MATERIAL));
     assert.equal(statSync(fixture.keyFile).mode & 0o777, 0o600);
@@ -367,5 +372,52 @@ describe('production tag deploy key push', () => {
     const log = readFileSync(fixture.gitLog, 'utf8');
     assert.doesNotMatch(log, /push/u);
     assert.doesNotMatch(log, /tag -a/u);
+  });
+});
+
+describe('production tag local verification helper', () => {
+  test('accepts only an annotated local tag pointing at the expected commit', () => {
+    const dir = makeTempDir('classroompath-tag-verify-');
+    const git = (...args: string[]) => spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
+    assert.equal(git('init', '--quiet').status, 0);
+    assert.equal(git('config', 'user.name', 'Tag Fixture').status, 0);
+    assert.equal(git('config', 'user.email', 'fixture@example.invalid').status, 0);
+    writeFileSync(join(dir, 'file.txt'), 'fixture\n', 'utf8');
+    assert.equal(git('add', 'file.txt').status, 0);
+    assert.equal(git('commit', '--quiet', '-m', 'first').status, 0);
+    const expectedSha = git('rev-parse', 'HEAD').stdout.trim();
+    assert.equal(git('tag', 'lightweight').status, 0);
+    assert.equal(git('tag', '-a', 'annotated', '-m', 'annotated tag').status, 0);
+    writeFileSync(join(dir, 'other.txt'), 'other\n', 'utf8');
+    assert.equal(git('add', 'other.txt').status, 0);
+    assert.equal(git('commit', '--quiet', '-m', 'second').status, 0);
+    assert.equal(git('tag', '-a', 'wrong', '-m', 'wrong tag').status, 0);
+
+    const runVerify = (tag: string, sha: string) =>
+      spawnSync(
+        'bash',
+        [
+          '-c',
+          [
+            'set -euo pipefail',
+            `source ${JSON.stringify(resolve(projectRoot, 'scripts/lib/production-tag-push.sh'))}`,
+            'die() { echo "$1" >&2; exit "${2:-1}"; }',
+            'production_tag_verify_local_annotated_tag "$1" "$2"',
+          ].join('\n'),
+          'verify-tag',
+          tag,
+          sha,
+        ],
+        { cwd: dir, encoding: 'utf8' }
+      );
+
+    const accepted = runVerify('annotated', expectedSha);
+    assert.equal(accepted.status, 0, accepted.stderr);
+    const lightweight = runVerify('lightweight', expectedSha);
+    assert.notEqual(lightweight.status, 0);
+    assert.match(lightweight.stderr, /not an annotated tag/u);
+    const wrong = runVerify('wrong', expectedSha);
+    assert.notEqual(wrong.status, 0);
+    assert.match(wrong.stderr, /points at/u);
   });
 });

@@ -645,6 +645,16 @@ function redactProvisionOutputs(outputs) {
   );
 }
 
+function resolveProductionDeployRoot(env) {
+  const root = String(env.CLASSROOMPATH_DEPLOY_ROOT ?? '')
+    .trim()
+    .replace(/\/+$/u, '');
+  if (!root || !/^\/[A-Za-z0-9._@+:-]+(?:\/[A-Za-z0-9._@+:-]+)*$/u.test(root)) {
+    throw new Error('CLASSROOMPATH_DEPLOY_ROOT must be an absolute production deploy root');
+  }
+  return root;
+}
+
 function resolveRemoteAccess(environment, env) {
   if (environment === 'staging') {
     return {
@@ -652,6 +662,7 @@ function resolveRemoteAccess(environment, env) {
       user: env.STAGING_USER ?? 'deploy',
       port: env.STAGING_PORT ?? '22',
       key: expandTilde(env.STAGING_SSH_KEY ?? ''),
+      root: '/srv/classroompath',
     };
   }
 
@@ -661,6 +672,7 @@ function resolveRemoteAccess(environment, env) {
     user: env.DEPLOY_USER ?? 'deploy',
     port: env.DEPLOY_PORT ?? '22',
     key: expandTilde(env.DEPLOY_SSH_KEY ?? ''),
+    root: resolveProductionDeployRoot(env),
   };
 }
 
@@ -668,8 +680,11 @@ function readRemoteEnvKey(access, key) {
   if (!access.key || !existsSync(access.key)) {
     throw new Error(`SSH key is required to read ${key} from the target host`);
   }
+  if (!/^[A-Z][A-Z0-9_]*$/u.test(key)) {
+    throw new Error('Unsupported production environment key');
+  }
 
-  const remote = `grep '^${key}=' /srv/classroompath/app/config/.env | sed 's/^${key}=//' | head -n1`;
+  const remote = `grep '^${key}=' '${access.root}/app/config/.env' | sed 's/^${key}=//' | head -n1`;
   return runCommand(
     [
       'ssh',

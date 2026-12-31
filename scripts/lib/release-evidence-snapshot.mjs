@@ -486,6 +486,18 @@ function buildCheck(params) {
  *   highRisk: boolean;
  * }} params
  */
+const CONTROL_CHARACTER_PATTERN = /[\u0000-\u001f\u007f]/u;
+
+function findControlCharacterErrors(state, label) {
+  const errors = [];
+  for (const [field, value] of Object.entries(state ?? {})) {
+    if (CONTROL_CHARACTER_PATTERN.test(String(value ?? ''))) {
+      errors.push(`::error::${label} field ${field} contains control characters`);
+    }
+  }
+  return errors;
+}
+
 export function evaluatePromotionEligibility({
   deploymentMode,
   imageSource,
@@ -509,8 +521,19 @@ export function evaluatePromotionEligibility({
     );
   }
 
-  const runtimeErrors = validateCurrentReleaseState(currentState, expectedRuntime);
-  const verificationErrors = validateStagingVerification(verificationState, expectedRuntime);
+  const currentControlErrors = findControlCharacterErrors(currentState, 'Current release state');
+  const verificationControlErrors = findControlCharacterErrors(
+    verificationState,
+    'Staging verification state'
+  );
+  const runtimeErrors = [
+    ...validateCurrentReleaseState(currentState, expectedRuntime),
+    ...currentControlErrors,
+  ];
+  const verificationErrors = [
+    ...validateStagingVerification(verificationState, expectedRuntime),
+    ...verificationControlErrors,
+  ];
   const signedFirefoxReleaseErrors =
     validateSignedFirefoxReleaseStagingVerification(verificationState);
   const windowsFirefoxErrors = highRisk

@@ -2,6 +2,7 @@
 # release-state.sh - Helpers for deployment release-state/evidence snapshots
 # shellcheck shell=bash
 
+# shellcheck disable=SC2034 # version marker read by remote helper contract checks
 RELEASE_STATE_HELPER_CONTRACT_VERSION=1
 
 release_state_cli_path() {
@@ -305,6 +306,7 @@ write_release_state_snapshot() {
   while IFS= read -r field; do
     [ -z "$field" ] && continue
     value="${!field:-}"
+    value="$(printf '%s' "$value" | LC_ALL=C tr '\000-\037\177' ' ')"
     printf '%s=%q\n' "$field" "$value" >> "$state_path" || return 1
   done <<< "$fields"
 }

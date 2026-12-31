@@ -8,20 +8,25 @@
  * Invoked by: `.github/workflows/promote-current-staging-candidate.yml`.
  * Usage: node scripts/describe-promotion.mjs --rc-run-id <id>
  *        --state-file <state.json> --promoted-sha <github.sha> [--repo <owner/repo>]
- *        [--run-url <url>] [--soak-exception-reason <reason>] [--message-file <path>]
- *        [--send-telegram]
- * Env: GH_TOKEN/GITHUB_TOKEN, GITHUB_STEP_SUMMARY, GITHUB_OUTPUT,
+ *        [--run-url <url>] [--message-file <path>] [--send-telegram]
+ * Env: SOAK_EXCEPTION_REASON, GH_TOKEN/GITHUB_TOKEN, GITHUB_STEP_SUMMARY, GITHUB_OUTPUT,
  *      TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, optional TELEGRAM_API_BASE.
  */
-import { execFileSync } from 'node:child_process';
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import {
+  buildCanaryLine,
   buildPromotionReadyMessage,
   buildPromotionReadySummary,
   parseChangedFiles,
   resolveNextPromotionTag,
+  sanitizeSoakExceptionReason,
 } from './lib/promotion-announcement.mjs';
+import { writeGitHubOutputs } from './lib/github-actions.mjs';
+import { FLEET_SOAK_RESULT_VALUES } from './lib/prepromotion-fleet-soak.mjs';
 import { viewGitHubWorkflowRun } from './lib/github-actions-artifacts.mjs';
 import { assertSuccessfulReleaseCandidateRun } from './lib/release-candidate-resolution.mjs';
 import {
@@ -46,7 +51,6 @@ function parseArgs(argv) {
     stateFile: '',
     promotedSha: '',
     runUrl: '',
-    soakExceptionReason: '',
     messageFile: '',
     sendMessageFile: '',
     sendTelegram: false,
@@ -70,7 +74,6 @@ function parseArgs(argv) {
         '--state-file',
         '--promoted-sha',
         '--run-url',
-        '--soak-exception-reason',
         '--message-file',
         '--send-message-file',
       ].includes(arg)
@@ -86,7 +89,6 @@ function parseArgs(argv) {
     if (arg === '--state-file') options.stateFile = value;
     if (arg === '--promoted-sha') options.promotedSha = value;
     if (arg === '--run-url') options.runUrl = value;
-    if (arg === '--soak-exception-reason') options.soakExceptionReason = value;
     if (arg === '--message-file') options.messageFile = value;
     if (arg === '--send-message-file') options.sendMessageFile = value;
   }
@@ -150,6 +152,104 @@ async function sendTelegramNotice({ message, env, fetchImpl, log }) {
   }
 }
 
+function defaultRunCandidateChecks({ rcRunId, repo, env, resultFile }) {
+  const childEnv = {
+    ...process.env,
+    ...env,
+    GITHUB_REPOSITORY: repo,
+    FLEET_SOAK_RESULT_FILE: resultFile,
+  };
+  if (!childEnv.CLASSROOMPATH_FLEET_SOAK_OVERRIDE_REASON && childEnv.SOAK_EXCEPTION_REASON) {
+    childEnv.CLASSROOMPATH_FLEET_SOAK_OVERRIDE_REASON = childEnv.SOAK_EXCEPTION_REASON;
+  }
+  const result = spawnSync(
+    'bash',
+    ['scripts/promote-current-staging-candidate.sh', '--rc-run-id', rcRunId, '--dry-run'],
+    {
+      encoding: 'utf8',
+      env: childEnv,
+    }
+  );
+  return {
+    status: result.status ?? 1,
+    stdout: String(result.stdout ?? ''),
+    stderr: String(result.stderr ?? ''),
+  };
+}
+
+function resolveCanaryLineFromCheck({ checkResult, resultFile, openpathSha, soakExceptionReason }) {
+  if (checkResult?.status !== 0) {
+    const detail = sanitizeSoakExceptionReason(
+      checkResult?.stderr || checkResult?.stdout || ''
+    ).slice(0, 300);
+    throw new Error(
+      `Classroom canary and tag preflight failed (exit ${String(checkResult?.status)})${detail ? `: ${detail}` : ''}`
+    );
+  }
+
+  let rawResult;
+  try {
+    rawResult = readFileSync(resultFile, 'utf8');
+  } catch {
+    throw new Error('Classroom canary check did not write its result file');
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(rawResult);
+  } catch {
+    throw new Error('Classroom canary result file is invalid JSON');
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Classroom canary result file is invalid');
+  }
+  const result = String(parsed.result ?? '');
+  if (!FLEET_SOAK_RESULT_VALUES.includes(result)) {
+    throw new Error('Classroom canary result is unknown');
+  }
+  const resultOpenpathSha = String(parsed.openpathSha ?? '');
+  if (!/^[0-9a-f]{40}$/u.test(resultOpenpathSha) || resultOpenpathSha !== openpathSha) {
+    throw new Error('Classroom canary result OpenPath commit does not match the release candidate');
+  }
+  if (result === 'blocked') {
+    throw new Error('Classroom canary is not approved; refusing to request approval');
+  }
+  if (result === 'overridden') {
+    const reason = sanitizeSoakExceptionReason(soakExceptionReason);
+    if (!reason) {
+      throw new Error(
+        'Classroom canary override is missing a reason; refusing to request approval'
+      );
+    }
+    return buildCanaryLine({ outcome: 'overridden', reason });
+  }
+  return buildCanaryLine({ outcome: result });
+}
+
+function assertNoRemoteTagForCandidate(remoteTagsOutput, candidateSha) {
+  for (const line of String(remoteTagsOutput ?? '').split(/\r?\n/u)) {
+    const [sha, ref] = line.trim().split(/\s+/u);
+    if (!sha || !ref || sha !== candidateSha || !ref.startsWith('refs/tags/')) continue;
+    const tagName = ref.slice('refs/tags/'.length).replace(/\^\{\}$/u, '');
+    if (!tagName.startsWith('v')) continue;
+    throw new Error(
+      `Remote tag ${tagName} already points at the release candidate commit ${candidateSha}; refusing to request approval`
+    );
+  }
+}
+
+function readRequiredOpenpathSha(runGit, ref, label) {
+  let raw;
+  try {
+    raw = String(runGit(['rev-parse', `${ref}:upstream/openpath`])).trim();
+  } catch {
+    throw new Error(`Unable to read the OpenPath commit from ${label} ${ref}`);
+  }
+  if (!/^[0-9a-f]{40}$/u.test(raw)) {
+    throw new Error(`Unable to read the OpenPath commit from ${label} ${ref}`);
+  }
+  return raw;
+}
+
 export async function describePromotion({
   rcRunId = '',
   repo = DEFAULT_REPO,
@@ -162,12 +262,13 @@ export async function describePromotion({
   env = process.env,
   viewRun = ({ repo: targetRepo, runId }) => viewGitHubWorkflowRun({ repo: targetRepo, runId }),
   runGit = (args) => execFileSync('git', args, { encoding: 'utf8' }),
+  runCandidateChecks = defaultRunCandidateChecks,
   fetchImpl = fetch,
   summaryPath = env.GITHUB_STEP_SUMMARY ?? '',
   outputPath = env.GITHUB_OUTPUT ?? '',
   log = console.log,
 } = {}) {
-  const normalizedRcRunId = String(rcRunId ?? '').trim();
+  const normalizedRcRunId = String(rcRunId ?? '');
   if (!/^\d+$/u.test(normalizedRcRunId)) {
     throw new Error('--rc-run-id must be a numeric GitHub workflow run id');
   }
@@ -186,7 +287,8 @@ export async function describePromotion({
     throw new Error('The release candidate run has no full head commit SHA');
   }
 
-  const remoteTagsOutput = runGit(['ls-remote', '--tags', '--refs', 'origin', 'v*']);
+  const remoteTagsOutput = runGit(['ls-remote', '--tags', 'origin', 'v*']);
+  assertNoRemoteTagForCandidate(remoteTagsOutput, candidateSha);
   const { previousTag, nextTag } = resolveNextPromotionTag(remoteTagsOutput);
 
   const labState = readSanitizedPromotionStateFile(stateFile);
@@ -206,21 +308,33 @@ export async function describePromotion({
     );
   }
 
-  let previousOpenpathSha = '';
-  let candidateOpenpathSha = '';
-  try {
-    previousOpenpathSha = String(runGit(['rev-parse', `${previousTag}:upstream/openpath`])).trim();
-  } catch {
-    previousOpenpathSha = '';
-  }
-  try {
-    candidateOpenpathSha = String(
-      runGit(['rev-parse', `${candidateSha}:upstream/openpath`])
-    ).trim();
-  } catch {
-    candidateOpenpathSha = '';
-  }
+  const previousOpenpathSha = readRequiredOpenpathSha(runGit, previousTag, 'the previous tag');
+  const candidateOpenpathSha = readRequiredOpenpathSha(
+    runGit,
+    candidateSha,
+    'the release candidate'
+  );
   const openpathChanged = previousOpenpathSha !== candidateOpenpathSha;
+
+  const checkRoot = mkdtempSync(join(tmpdir(), 'classroompath-describe-promotion-'));
+  let canaryLine;
+  try {
+    const resultFile = join(checkRoot, 'fleet-soak-result.json');
+    const checkResult = await runCandidateChecks({
+      rcRunId: normalizedRcRunId,
+      repo,
+      env,
+      resultFile,
+    });
+    canaryLine = resolveCanaryLineFromCheck({
+      checkResult,
+      resultFile,
+      openpathSha: candidateOpenpathSha,
+      soakExceptionReason,
+    });
+  } finally {
+    rmSync(checkRoot, { recursive: true, force: true });
+  }
 
   const versionFiles = parseChangedFiles(
     runGit([
@@ -262,6 +376,7 @@ export async function describePromotion({
     versionFiles,
     toolFiles,
     soakExceptionReason,
+    canaryLine,
   });
   const message = buildPromotionReadyMessage({
     tag: nextTag,
@@ -272,6 +387,7 @@ export async function describePromotion({
     versionFiles,
     toolFiles,
     soakExceptionReason,
+    canaryLine,
   });
 
   if (summaryPath) {
@@ -281,19 +397,14 @@ export async function describePromotion({
     writeFileSync(messageFile, `${message}\n`, 'utf8');
   }
   if (outputPath) {
-    appendFileSync(
-      outputPath,
-      [
-        `tag=${nextTag}`,
-        `sha=${candidateSha}`,
-        `previous_tag=${previousTag}`,
-        `openpath_changed=${openpathChanged ? 'true' : 'false'}`,
-        `version_file_count=${versionFiles.length}`,
-        `tool_file_count=${toolFiles.length}`,
-        '',
-      ].join('\n'),
-      'utf8'
-    );
+    writeGitHubOutputs(outputPath, {
+      tag: nextTag,
+      sha: candidateSha,
+      previous_tag: previousTag,
+      openpath_changed: openpathChanged ? 'true' : 'false',
+      version_file_count: versionFiles.length,
+      tool_file_count: toolFiles.length,
+    });
   }
 
   log(message);
@@ -314,6 +425,7 @@ export async function describePromotion({
     toolFiles,
     message,
     summary,
+    canaryLine,
     telegram,
   };
 }
@@ -322,7 +434,7 @@ async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) {
     console.log(
-      'Usage: node scripts/describe-promotion.mjs --rc-run-id <id> --state-file <state.json> --promoted-sha <sha> [--repo <owner/repo>] [--run-url <url>] [--soak-exception-reason <reason>] [--message-file <path>] [--send-telegram]'
+      'Usage: node scripts/describe-promotion.mjs --rc-run-id <id> --state-file <state.json> --promoted-sha <sha> [--repo <owner/repo>] [--run-url <url>] [--message-file <path>] [--send-telegram]'
     );
     console.log('       node scripts/describe-promotion.mjs --send-message-file <path>');
     return;
@@ -352,7 +464,7 @@ async function main() {
     stateFile,
     promotedSha,
     runUrl,
-    soakExceptionReason: options.soakExceptionReason || process.env.SOAK_EXCEPTION_REASON || '',
+    soakExceptionReason: process.env.SOAK_EXCEPTION_REASON || '',
     messageFile: options.messageFile,
     sendTelegram: options.sendTelegram,
   });

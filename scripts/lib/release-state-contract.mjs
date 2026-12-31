@@ -182,6 +182,17 @@ export const RELEASE_STATE_SNAPSHOT_DEFINITIONS = {
 
 const SAFE_SHELL_VALUE_RE = /^[A-Za-z0-9_@%+=:,./-]+$/;
 
+const CONTROL_CHARACTERS_PATTERN = /[\u0000-\u001f\u007f]/u;
+const CONTROL_CHARACTERS_GLOBAL_PATTERN = /[\u0000-\u001f\u007f]/gu;
+
+export function releaseStateValueHasControlCharacters(value) {
+  return CONTROL_CHARACTERS_PATTERN.test(String(value ?? ''));
+}
+
+export function sanitizeReleaseStateValue(value) {
+  return String(value ?? '').replace(CONTROL_CHARACTERS_GLOBAL_PATTERN, ' ');
+}
+
 function assertSnapshotType(snapshotType) {
   if (!(snapshotType in RELEASE_STATE_SNAPSHOT_DEFINITIONS)) {
     throw new Error(`Unknown release state snapshot type: ${snapshotType}`);
@@ -407,7 +418,7 @@ export function collectReleaseStateSnapshot(snapshotType, source = process.env) 
 export function serializeReleaseStateSnapshot(snapshotType, source = process.env) {
   const snapshot = collectReleaseStateSnapshot(snapshotType, source);
   return `${Object.entries(snapshot)
-    .map(([field, value]) => `${field}=${shellQuote(value)}`)
+    .map(([field, value]) => `${field}=${shellQuote(sanitizeReleaseStateValue(value))}`)
     .join('\n')}\n`;
 }
 

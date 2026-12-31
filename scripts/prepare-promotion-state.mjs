@@ -86,7 +86,7 @@ export function preparePromotionState({
   runResolve = defaultRunResolve,
   cwd = process.cwd(),
 }) {
-  const normalizedRcRunId = String(rcRunId ?? '').trim();
+  const normalizedRcRunId = String(rcRunId ?? '');
   if (!/^\d+$/u.test(normalizedRcRunId)) {
     throw new Error('--rc-run-id must be a numeric GitHub workflow run id');
   }
@@ -141,20 +141,21 @@ export function preparePromotionState({
       'release-bundle',
       'classroompath-release-bundle.json'
     );
-    if (existsSync(bundleFile)) {
-      let bundle;
-      try {
-        bundle = JSON.parse(readFileSync(bundleFile, 'utf8'));
-      } catch {
-        throw new Error('Re-resolved Release Bundle JSON is invalid');
-      }
-      if (
-        bundle?.classroomPathSha !== sanitized.classroomPathSha ||
-        bundle?.openPath?.sourceSha !== sanitized.openpathSha ||
-        bundle?.openPath?.contractSha256 !== sanitized.openpathContractSha256
-      ) {
-        throw new Error('Re-resolved Release Bundle identity does not match the RC lab state');
-      }
+    if (!existsSync(bundleFile)) {
+      throw new Error('Re-resolved Release Bundle is missing classroompath-release-bundle.json');
+    }
+    let bundle;
+    try {
+      bundle = JSON.parse(readFileSync(bundleFile, 'utf8'));
+    } catch {
+      throw new Error('Re-resolved Release Bundle JSON is invalid');
+    }
+    if (
+      bundle?.classroomPathSha !== sanitized.classroomPathSha ||
+      bundle?.openPath?.sourceSha !== sanitized.openpathSha ||
+      bundle?.openPath?.contractSha256 !== sanitized.openpathContractSha256
+    ) {
+      throw new Error('Re-resolved Release Bundle identity does not match the RC lab state');
     }
     const contractFile = join(
       workRoot,
@@ -162,11 +163,12 @@ export function preparePromotionState({
       'release-bundle',
       'openpath-promotion-contract.json'
     );
-    if (existsSync(contractFile)) {
-      const contractSha = createHash('sha256').update(readFileSync(contractFile)).digest('hex');
-      if (contractSha !== sanitized.openpathContractSha256) {
-        throw new Error('Re-resolved OpenPath contract bytes do not match the RC lab state');
-      }
+    if (!existsSync(contractFile)) {
+      throw new Error('Re-resolved Release Bundle is missing openpath-promotion-contract.json');
+    }
+    const contractSha = createHash('sha256').update(readFileSync(contractFile)).digest('hex');
+    if (contractSha !== sanitized.openpathContractSha256) {
+      throw new Error('Re-resolved OpenPath contract bytes do not match the RC lab state');
     }
 
     mkdirSync(orchestratorRoot, { recursive: true });

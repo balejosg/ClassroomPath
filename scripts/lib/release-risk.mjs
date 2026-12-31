@@ -4,8 +4,10 @@
  * Invoked by: Imported by `scripts/release-risk-cli.mjs`; tested by `release-risk.test.ts`.
  * Usage: (library module, not invoked directly)
  */
-import { appendFileSync, existsSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+
+import { writeGitHubOutputs } from './github-actions.mjs';
 
 import { gitMaybe as defaultGitMaybe, gitOutput as defaultGitOutput } from './git-process.mjs';
 import { listChangedFilesMergeBaseSafe } from './git-history-preflight.mjs';
@@ -90,11 +92,9 @@ export function emitReleaseRiskOutputs(outputPath, result) {
     return;
   }
 
-  const lines = [
-    `high_risk=${result.highRisk ? 'true' : 'false'}`,
-    `base_ref=${result.baseRef ?? ''}`,
-    `base_source=${result.baseSource ?? 'unknown'}`,
-  ];
-
-  appendFileSync(outputPath, `${lines.join('\n')}\n`, 'utf-8');
+  writeGitHubOutputs(outputPath, {
+    high_risk: result.highRisk ? 'true' : 'false',
+    base_ref: result.baseRef ?? '',
+    base_source: result.baseSource ?? 'unknown',
+  });
 }

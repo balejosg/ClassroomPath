@@ -53,7 +53,7 @@ describe('production promotion workflow separation', () => {
 
     const tagJob = findWorkflowJob(workflow, 'tag-production');
     assert.equal((tagJob as { environment?: string }).environment, 'production-promotion');
-    const pushStep = findWorkflowStepByName(tagJob, 'Create production tag');
+    const pushStep = findWorkflowStepByName(tagJob, 'Push production tag');
     assert.equal(
       pushStep.env?.PRODUCTION_TAG_DEPLOY_KEY,
       '${{ secrets.PRODUCTION_TAG_DEPLOY_KEY }}'
@@ -127,20 +127,79 @@ describe('production promotion workflow separation', () => {
     assert.ok(!workflowText.includes('check-promotion-artifact.mjs'));
   });
 
-  test('tag-production separates staging recheck from the key-gated tag push', () => {
+  test('tag-production separates staging recheck, local tag creation, and the key-gated push', () => {
     const tagJob = findWorkflowJob(workflow, 'tag-production');
     const steps = tagJob.steps ?? [];
     const recheck = steps.find((step) =>
       String(step.run ?? '').includes('--only verify-staging-exact')
     );
-    const push = steps.find((step) => String(step.run ?? '').includes('--only tag-production'));
+    const localCreate = steps.find((step) => String(step.run ?? '').includes('--local-only'));
+    const push = findWorkflowStepByName(tagJob, 'Push production tag');
     assert.ok(recheck, 'tag-production must repeat verify-staging-exact');
-    assert.ok(push, 'tag-production must create the tag');
+    assert.ok(localCreate, 'tag-production must create the local tag without the key');
     assert.ok(!String(recheck.run).includes('--only tag-production'));
-    assert.ok(!String(push.run).includes('--only verify-staging-exact'));
+    assert.ok(String(localCreate.run ?? '').includes('--only tag-production'));
+    assert.ok(!String(localCreate.run ?? '').includes('--only verify-staging-exact'));
+    assert.ok(!JSON.stringify(localCreate).includes('PRODUCTION_TAG_DEPLOY_KEY'));
     assert.ok(!JSON.stringify(recheck).includes('PRODUCTION_TAG_DEPLOY_KEY'));
+    assert.ok(
+      steps.indexOf(recheck) < steps.indexOf(localCreate) &&
+        steps.indexOf(localCreate) < steps.indexOf(push),
+      'recheck, local tag creation and push must run in that order'
+    );
     assert.equal(push.env?.PRODUCTION_TAG_DEPLOY_KEY, '${{ secrets.PRODUCTION_TAG_DEPLOY_KEY }}');
+    const pushRun = String(push.run ?? '');
+    assert.ok(!pushRun.includes('release-promote.mjs'));
+    assert.match(
+      pushRun,
+      /production_tag_verify_local_annotated_tag "\$EXPECTED_TAG" "\$EXPECTED_SHA"/u
+    );
+    assert.match(pushRun, /production_tag_push_remote "\$EXPECTED_TAG"/u);
+    assert.ok(
+      pushRun.indexOf('production_tag_verify_local_annotated_tag') <
+        pushRun.indexOf('printf \'%s\\n\' "$PRODUCTION_TAG_DEPLOY_KEY" > "$key_file"'),
+      'the local annotated tag must be verified before the key is written to disk'
+    );
     assert.equal((workflowText.match(/secrets\.PRODUCTION_TAG_DEPLOY_KEY/g) ?? []).length, 1);
+  });
+
+  test('run-promotion-gates validates rc_run_id strictly first and disables setup-node cache', () => {
+    const gatesJob = findWorkflowJob(workflow, 'run-promotion-gates');
+    const steps = gatesJob.steps ?? [];
+    const firstStep = steps[0];
+    assert.equal(firstStep?.name, 'Validate rc_run_id input');
+    assert.equal(firstStep?.env?.RC_RUN_ID, '${{ inputs.rc_run_id }}');
+    assert.match(String(firstStep?.run ?? ''), /\^\[0-9\]\+\$/u);
+    assert.ok(!String(firstStep?.run ?? '').includes('.trim'));
+    const setupNode = steps.find((step) => step.uses === './.github/actions/setup-node');
+    assert.equal(setupNode?.with?.['enable-cache'], 'false');
+  });
+
+  test('describe-promotion checks the canary itself with the read-only production key', () => {
+    const describeJob = findWorkflowJob(workflow, 'describe-promotion');
+    const keyStep = findWorkflowStepByName(describeJob, 'Prepare read-only production SSH key');
+    assert.equal(keyStep.env?.DEPLOY_SSH_KEY_SECRET, '${{ secrets.DEPLOY_SSH_KEY }}');
+    assert.equal(keyStep.env?.DEPLOY_HOST_VALUE, '${{ secrets.DEPLOY_HOST }}');
+    assert.equal(keyStep.env?.DEPLOY_USER_VALUE, '${{ secrets.DEPLOY_USER }}');
+    assert.equal(
+      keyStep.env?.CLASSROOMPATH_DEPLOY_ROOT_VALUE,
+      '${{ secrets.CLASSROOMPATH_DEPLOY_ROOT || vars.CLASSROOMPATH_DEPLOY_ROOT }}'
+    );
+    const describeCheckout = (describeJob.steps ?? []).find((step) =>
+      String(step.uses ?? '').startsWith('actions/checkout@')
+    );
+    assert.equal(describeCheckout?.with?.submodules, 'recursive');
+    assert.equal(describeCheckout?.with?.['fetch-depth'], 0);
+    assert.equal(describeCheckout?.with?.['persist-credentials'], false);
+    const describeSetupNode = (describeJob.steps ?? []).find(
+      (step) => step.uses === './.github/actions/setup-node'
+    );
+    assert.equal(describeSetupNode?.with?.['enable-cache'], 'false');
+    const describeStep = findWorkflowStepByName(describeJob, 'Describe promotion');
+    assert.equal(describeStep.env?.SOAK_EXCEPTION_REASON, '${{ inputs.soak_exception_reason }}');
+    assert.ok(!String(describeStep.run ?? '').includes('--soak-exception-reason'));
+    assert.ok(!JSON.stringify(describeJob).includes('PRODUCTION_TAG_DEPLOY_KEY'));
+    assert.match(workflowText, /SOAK_EXCEPTION_REASON: \$\{\{ inputs\.soak_exception_reason \}\}/u);
   });
 
   test('tag-production disables setup-node cache, ubuntu jobs omit Ensure GitHub CLI, and ports use secrets with 22 fallback', () => {
@@ -306,11 +365,13 @@ describe('promotion state and artifact guards', () => {
   });
 });
 
-test('after-promotion uses the shared result decision script', () => {
+test('after-promotion uses the shared result decision script with RC from env', () => {
   const workflow = readProjectWorkflow('.github/workflows/promote-current-staging-candidate.yml');
   const reportStep = findWorkflowStepByName(
     findWorkflowJob(workflow, 'after-promotion'),
     'Report the result on Telegram'
   );
   assert.match(String(reportStep.run ?? ''), /scripts\/promotion-result\.mjs/u);
+  assert.equal(reportStep.env?.RC_RUN_ID, '${{ inputs.rc_run_id }}');
+  assert.ok(!String(reportStep.run ?? '').includes('--rc-run-id'));
 });

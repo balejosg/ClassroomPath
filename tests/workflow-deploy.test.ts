@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, test } from 'node:test';
 
 import {
@@ -678,18 +680,25 @@ describe('Deploy workflow contracts', () => {
     assert.ok(!JSON.stringify(verifyStagingStep).includes('PRODUCTION_TAG_DEPLOY_KEY'));
     assert.match(String(verifyStagingStep.run), /--only verify-staging-exact/u);
     assert.doesNotMatch(String(verifyStagingStep.run), /--only tag-production/u);
-    const pushStep = findWorkflowStepByName(tagJob, 'Create production tag');
+    const localCreateStep = findWorkflowStepByName(tagJob, 'Create local production tag');
+    assert.ok(!JSON.stringify(localCreateStep).includes('PRODUCTION_TAG_DEPLOY_KEY'));
+    assert.match(String(localCreateStep.run), /node scripts\/release-promote\.mjs/u);
+    assert.match(String(localCreateStep.run), /--only tag-production/u);
+    assert.match(String(localCreateStep.run), /--local-only/u);
+    assert.doesNotMatch(String(localCreateStep.run), /--only verify-staging-exact/u);
+    const pushStep = findWorkflowStepByName(tagJob, 'Push production tag');
     assert.equal(
       pushStep.env?.PRODUCTION_TAG_DEPLOY_KEY,
       '${{ secrets.PRODUCTION_TAG_DEPLOY_KEY }}'
     );
+    assert.match(String(pushStep.run), /production_tag_verify_local_annotated_tag/u);
+    assert.match(String(pushStep.run), /production_tag_push_remote "\$EXPECTED_TAG"/u);
     assert.match(String(pushStep.run), /\$RUNNER_TEMP\/production-tag-deploy-key/u);
     assert.match(String(pushStep.run), /chmod 600 "\$key_file"/u);
     assert.match(String(pushStep.run), /trap 'rm -f "\$key_file"' EXIT/u);
     assert.match(String(pushStep.run), /unset PRODUCTION_TAG_DEPLOY_KEY/u);
     assert.match(String(pushStep.run), /export PROMOTION_TAG_PUSH_KEY_FILE="\$key_file"/u);
-    assert.match(String(pushStep.run), /node scripts\/release-promote\.mjs/u);
-    assert.match(String(pushStep.run), /--only tag-production/u);
+    assert.doesNotMatch(String(pushStep.run), /release-promote\.mjs/u);
     assert.doesNotMatch(String(pushStep.run), /--only verify-staging-exact/u);
     assert.equal(
       (workflowText.match(/secrets\.PRODUCTION_TAG_DEPLOY_KEY/g) ?? []).length,
@@ -731,7 +740,8 @@ describe('Deploy workflow contracts', () => {
     const reportStep = findWorkflowStepByName(afterJob, 'Report the result on Telegram');
     assert.match(String(reportStep.run), /node scripts\/promotion-result\.mjs/u);
     assert.match(String(reportStep.run), /--send-telegram/u);
-    assert.match(String(reportStep.run), /--rc-run-id "\$RC_RUN_ID"/u);
+    assert.equal(reportStep.env?.RC_RUN_ID, '${{ inputs.rc_run_id }}');
+    assert.ok(!String(reportStep.run).includes('--rc-run-id'));
     assert.equal(reportStep.env?.RESULT_TAG, '${{ needs.tag-production.result }}');
     assert.equal(reportStep.env?.RESULT_VERIFY, '${{ needs.verify-production.result }}');
     assert.equal(reportStep.env?.TAG, '${{ needs.describe-promotion.outputs.tag }}');
@@ -1382,70 +1392,81 @@ describe('Deploy workflow contracts', () => {
       /inputs\.staging_canary_public_url/,
       'Windows Firefox canary must export the caller-provided canary URL for deploy-targets.mjs'
     );
-    assert.match(
-      deployWorkflowText,
-      /"WINDOWS_FIREFOX_CANARY_RESULT": "\$\{\{ needs\.verify-staging-release-state\.outputs\.reuse_windows_canaries == 'true' && needs\.windows-firefox-canary\.result == 'skipped' && needs\.verify-staging-release-state\.outputs\.windows_firefox_canary_result \|\| needs\.windows-firefox-canary\.outputs\.canary_result \|\| needs\.windows-firefox-canary\.result \}\}"/
+    const releaseEvidenceStepForEnv = findWorkflowStepByName(
+      jobs['release-evidence'],
+      'Generate release evidence'
     );
-    assert.match(
-      deployWorkflowText,
-      /"WINDOWS_STAGING_BOOTSTRAP_CANARY_RESULT": "\$\{\{ needs\.verify-staging-release-state\.outputs\.reuse_windows_canaries == 'true' && needs\.windows-staging-bootstrap-canary\.result == 'skipped' && needs\.verify-staging-release-state\.outputs\.windows_staging_bootstrap_canary_result \|\| needs\.windows-staging-bootstrap-canary\.outputs\.canary_result \|\| needs\.windows-staging-bootstrap-canary\.result \}\}"/
+    assert.equal(
+      releaseEvidenceStepForEnv?.env?.WINDOWS_FIREFOX_CANARY_RESULT,
+      "${{ needs.verify-staging-release-state.outputs.reuse_windows_canaries == 'true' && needs.windows-firefox-canary.result == 'skipped' && needs.verify-staging-release-state.outputs.windows_firefox_canary_result || needs.windows-firefox-canary.outputs.canary_result || needs.windows-firefox-canary.result }}"
     );
-    assert.match(
-      deployWorkflowText,
-      /"STAGING_ENROLLMENT_DOWNLOAD_RESULT": "\$\{\{ needs\.verify-staging-release-state\.outputs\.staging_enrollment_download_result \}\}"/
+    assert.equal(
+      releaseEvidenceStepForEnv?.env?.WINDOWS_STAGING_BOOTSTRAP_CANARY_RESULT,
+      "${{ needs.verify-staging-release-state.outputs.reuse_windows_canaries == 'true' && needs.windows-staging-bootstrap-canary.result == 'skipped' && needs.verify-staging-release-state.outputs.windows_staging_bootstrap_canary_result || needs.windows-staging-bootstrap-canary.outputs.canary_result || needs.windows-staging-bootstrap-canary.result }}"
     );
-    assert.match(
-      deployWorkflowText,
-      /"STAGING_LINUX_ENROLLMENT_SCRIPT_RESULT": "\$\{\{ needs\.verify-staging-release-state\.outputs\.staging_linux_enrollment_script_result \}\}"/
+    assert.equal(
+      releaseEvidenceStepForEnv?.env?.STAGING_ENROLLMENT_DOWNLOAD_RESULT,
+      '${{ needs.verify-staging-release-state.outputs.staging_enrollment_download_result }}'
     );
-    assert.match(
-      deployWorkflowText,
-      /"STAGING_WINDOWS_ENROLLMENT_SCRIPT_RESULT": "\$\{\{ needs\.verify-staging-release-state\.outputs\.staging_windows_enrollment_script_result \}\}"/
+    assert.equal(
+      releaseEvidenceStepForEnv?.env?.STAGING_LINUX_ENROLLMENT_SCRIPT_RESULT,
+      '${{ needs.verify-staging-release-state.outputs.staging_linux_enrollment_script_result }}'
     );
-    assert.match(
-      deployWorkflowText,
-      /"PREPRODUCTION_WINDOWS_BOOTSTRAP_CANARY_RESULT": "\$\{\{ needs\.verify-staging-release-state\.outputs\.reuse_windows_canaries == 'true' && needs\.windows-staging-bootstrap-canary\.result == 'skipped' && needs\.verify-staging-release-state\.outputs\.windows_staging_bootstrap_canary_result \|\| needs\.windows-staging-bootstrap-canary\.outputs\.canary_result \|\| needs\.windows-staging-bootstrap-canary\.result \}\}"/
+    assert.equal(
+      releaseEvidenceStepForEnv?.env?.STAGING_WINDOWS_ENROLLMENT_SCRIPT_RESULT,
+      '${{ needs.verify-staging-release-state.outputs.staging_windows_enrollment_script_result }}'
     );
-    assert.match(
-      deployWorkflowText,
-      /"PREPRODUCTION_WINDOWS_BOOTSTRAP_CANARY_JOB_RESULT": "\$\{\{ needs\.windows-staging-bootstrap-canary\.result \}\}"/
+    assert.equal(
+      releaseEvidenceStepForEnv?.env?.PREPRODUCTION_WINDOWS_BOOTSTRAP_CANARY_RESULT,
+      "${{ needs.verify-staging-release-state.outputs.reuse_windows_canaries == 'true' && needs.windows-staging-bootstrap-canary.result == 'skipped' && needs.verify-staging-release-state.outputs.windows_staging_bootstrap_canary_result || needs.windows-staging-bootstrap-canary.outputs.canary_result || needs.windows-staging-bootstrap-canary.result }}"
     );
-    assert.match(
-      deployWorkflowText,
-      /"PREPRODUCTION_WINDOWS_BOOTSTRAP_FAILURE_BOUNDARY_ID": "\$\{\{ needs\.windows-staging-bootstrap-canary\.outputs\.failure_boundary_id \|\| 'preproduction-windows-bootstrap-canary' \}\}"/
+    assert.equal(
+      releaseEvidenceStepForEnv?.env?.PREPRODUCTION_WINDOWS_BOOTSTRAP_CANARY_JOB_RESULT,
+      '${{ needs.windows-staging-bootstrap-canary.result }}'
     );
-    assert.match(
-      deployWorkflowText,
-      /"LIVE_WINDOWS_PRODUCTION_BOOTSTRAP_CANARY_RESULT": "\$\{\{ needs\.windows-production-bootstrap-canary-retry\.outputs\.canary_result \|\| needs\.windows-production-bootstrap-canary\.outputs\.canary_result \|\| needs\.windows-production-bootstrap-canary\.result \}\}"/
+    assert.equal(
+      releaseEvidenceStepForEnv?.env?.PREPRODUCTION_WINDOWS_BOOTSTRAP_FAILURE_BOUNDARY_ID,
+      "${{ needs.windows-staging-bootstrap-canary.outputs.failure_boundary_id || 'preproduction-windows-bootstrap-canary' }}"
     );
-    assert.match(
-      deployWorkflowText,
-      /"LIVE_WINDOWS_PRODUCTION_BOOTSTRAP_CANARY_JOB_RESULT": "\$\{\{ needs\.windows-production-bootstrap-canary-retry\.result != 'skipped' && needs\.windows-production-bootstrap-canary-retry\.result \|\| needs\.windows-production-bootstrap-canary\.result \}\}"/
+    assert.equal(
+      releaseEvidenceStepForEnv?.env?.LIVE_WINDOWS_PRODUCTION_BOOTSTRAP_CANARY_RESULT,
+      '${{ needs.windows-production-bootstrap-canary-retry.outputs.canary_result || needs.windows-production-bootstrap-canary.outputs.canary_result || needs.windows-production-bootstrap-canary.result }}'
     );
-    assert.match(
-      deployWorkflowText,
-      /"LIVE_WINDOWS_PRODUCTION_BOOTSTRAP_CANARY_FAILURE_CLASS": "\$\{\{ needs\.windows-production-bootstrap-canary-retry\.outputs\.failure_class \|\| needs\.windows-production-bootstrap-canary\.outputs\.failure_class \}\}"/
+    assert.equal(
+      releaseEvidenceStepForEnv?.env?.LIVE_WINDOWS_PRODUCTION_BOOTSTRAP_CANARY_JOB_RESULT,
+      "${{ needs.windows-production-bootstrap-canary-retry.result != 'skipped' && needs.windows-production-bootstrap-canary-retry.result || needs.windows-production-bootstrap-canary.result }}"
     );
-    assert.match(
-      deployWorkflowText,
-      /"LIVE_WINDOWS_PRODUCTION_BOOTSTRAP_FAILURE_BOUNDARY_ID": "\$\{\{ needs\.windows-production-bootstrap-canary\.outputs\.failure_boundary_id \|\| 'windows-production-bootstrap-canary' \}\}"/
+    assert.equal(
+      releaseEvidenceStepForEnv?.env?.LIVE_WINDOWS_PRODUCTION_BOOTSTRAP_CANARY_FAILURE_CLASS,
+      '${{ needs.windows-production-bootstrap-canary-retry.outputs.failure_class || needs.windows-production-bootstrap-canary.outputs.failure_class }}'
+    );
+    assert.equal(
+      releaseEvidenceStepForEnv?.env?.LIVE_WINDOWS_PRODUCTION_BOOTSTRAP_FAILURE_BOUNDARY_ID,
+      "${{ needs.windows-production-bootstrap-canary.outputs.failure_boundary_id || 'windows-production-bootstrap-canary' }}"
+    );
+    assert.equal(
+      releaseEvidenceStepForEnv?.env?.STAGING_LINUX_BOOTSTRAP_FAILURE_BOUNDARY_MESSAGE,
+      '${{ needs.verify-staging-release-state.outputs.staging_linux_bootstrap_failure_boundary_message }}'
     );
     assert.match(
       deployWorkflowText,
       /Windows staging bootstrap canary did not produce a failure boundary/
     );
-    assert.match(
-      deployWorkflowText,
-      /"LINUX_PRODUCTION_BOOTSTRAP_CANARY_RESULT": "not_run_preproduction_authoritative"/
+    assert.equal(
+      releaseEvidenceStepForEnv?.env?.LINUX_PRODUCTION_BOOTSTRAP_CANARY_RESULT,
+      'not_run_preproduction_authoritative'
     );
-    assert.match(deployWorkflowText, /"LINUX_PRODUCTION_BOOTSTRAP_CANARY_JOB_RESULT": "skipped"/);
-    assert.match(
-      deployWorkflowText,
-      /"LINUX_PRODUCTION_BOOTSTRAP_FAILURE_BOUNDARY_ID": "preproduction-installed-client-evidence"/
+    assert.equal(
+      releaseEvidenceStepForEnv?.env?.LINUX_PRODUCTION_BOOTSTRAP_CANARY_JOB_RESULT,
+      'skipped'
     );
-    assert.match(
-      deployWorkflowText,
-      /Functional installed-client evidence is gated before production promotion/
+    assert.equal(
+      releaseEvidenceStepForEnv?.env?.LINUX_PRODUCTION_BOOTSTRAP_FAILURE_BOUNDARY_ID,
+      'preproduction-installed-client-evidence'
+    );
+    assert.equal(
+      releaseEvidenceStepForEnv?.env?.LINUX_PRODUCTION_BOOTSTRAP_FAILURE_BOUNDARY_MESSAGE,
+      'Functional installed-client evidence is gated before production promotion.'
     );
     assert.match(
       String(
@@ -1467,13 +1488,27 @@ describe('Deploy workflow contracts', () => {
     );
     assert.ok(deployWorkflowText.includes('Generate release timing summary'));
     assert.ok(deployWorkflowText.includes('scripts/run-github-run-timing-summary.mjs'));
-    assert.match(
-      deployWorkflowText,
-      /"RUN_TIMING_SUMMARY_PATH": "release-timing-summary\/run-timing-summary\.json"/
+    assert.equal(
+      releaseEvidenceStepForEnv?.env?.RUN_TIMING_SUMMARY_PATH,
+      'release-timing-summary/run-timing-summary.json'
+    );
+    const bundleStep = findWorkflowStepByName(
+      jobs['release-evidence'],
+      'Generate release evidence bundle'
+    );
+    assert.equal(bundleStep?.env?.EVIDENCE_DEPLOY_RUN, '${{ github.run_id }}');
+    assert.equal(bundleStep?.env?.EVIDENCE_TAG, '${{ github.ref_name }}');
+    assert.equal(
+      bundleStep?.env?.EVIDENCE_RELEASE_BUNDLE_RUN,
+      '${{ needs.resolve-release-images.outputs.rc_run_id }}'
+    );
+    assert.equal(
+      bundleStep?.env?.EVIDENCE_PRODUCTION_URL,
+      '${{ steps.production-target.outputs.public_url }}'
     );
     assert.match(
-      deployWorkflowText,
-      /node scripts\/release-evidence-bundle\.mjs \\\n+\s+--deploy-run "\$\{\{ github\.run_id \}\}" \\\n+\s+--tag "\$\{\{ github\.ref_name \}\}" \\\n+\s+--release-bundle-run "\$\{\{ needs\.resolve-release-images\.outputs\.rc_run_id \}\}" \\\n+\s+--production-url "\$\{\{ steps\.production-target\.outputs\.public_url \}\}" \\\n+\s+--output-dir release-evidence-bundle/
+      String(bundleStep?.run ?? ''),
+      /node scripts\/release-evidence-bundle\.mjs \\\n+\s+--deploy-run "\$EVIDENCE_DEPLOY_RUN" \\\n+\s+--tag "\$EVIDENCE_TAG" \\\n+\s+--release-bundle-run "\$EVIDENCE_RELEASE_BUNDLE_RUN" \\\n+\s+--production-url "\$EVIDENCE_PRODUCTION_URL" \\\n+\s+--output-dir release-evidence-bundle/
     );
     const uploadReleaseEvidenceStep = findWorkflowStepByName(
       jobs['release-evidence'],
@@ -1840,15 +1875,18 @@ test('deploy workflow can force Windows canaries and reuses only fresh verified 
     String(jobs['windows-staging-bootstrap-canary']?.if ?? ''),
     /needs\.verify-staging-release-state\.outputs\.reuse_windows_canaries != 'true'/
   );
-  assert.match(
-    String(releaseEvidenceStep?.run ?? ''),
-    /"REUSED_FROM_RUN_ID": "\$\{\{ needs\.verify-staging-release-state\.outputs\.windows_canary_reused_from_run_id \}\}"/u
+  assert.equal(
+    releaseEvidenceStep?.env?.REUSED_FROM_RUN_ID,
+    '${{ needs.verify-staging-release-state.outputs.windows_canary_reused_from_run_id }}'
   );
-  assert.match(
-    String(releaseEvidenceStep?.run ?? ''),
-    /"REUSED_VERIFIED_AT": "\$\{\{ needs\.verify-staging-release-state\.outputs\.windows_canary_reused_verified_at \}\}"/u
+  assert.equal(
+    releaseEvidenceStep?.env?.REUSED_VERIFIED_AT,
+    '${{ needs.verify-staging-release-state.outputs.windows_canary_reused_verified_at }}'
   );
-  assert.match(workflowText, /"WINDOWS_CANARIES_REUSED"/u);
+  assert.equal(
+    releaseEvidenceStep?.env?.WINDOWS_CANARIES_REUSED,
+    '${{ needs.verify-staging-release-state.outputs.reuse_windows_canaries }}'
+  );
 });
 
 test('Windows canary reuse accepts fresh exact-candidate staging evidence', () => {
@@ -1927,4 +1965,118 @@ test('Windows canary reuse fails closed for forced runs, stale evidence, and can
   assert.equal(nullish.reuse, false);
   assert.equal(nullish.windowsStagingBootstrapCanaryResult, '');
   assert.equal(nullish.windowsFirefoxCanaryResult, '');
+});
+
+describe('deploy workflow shell interpolation safety', () => {
+  test('no deploy run step interpolates needs outputs or github.ref_name', () => {
+    const workflow = readWorkflow('.github/workflows/deploy.yml');
+    for (const [jobName, job] of Object.entries(workflow.jobs ?? {})) {
+      for (const step of job.steps ?? []) {
+        const run = String(step.run ?? '');
+        if (!run) continue;
+        assert.doesNotMatch(
+          run,
+          /\$\{\{\s*needs\.[^}]*\.outputs\./u,
+          `${jobName} / ${String(step.name)} interpolates a needs output inside run`
+        );
+        assert.doesNotMatch(
+          run,
+          /\$\{\{\s*github\.ref_name\s*\}\}/u,
+          `${jobName} / ${String(step.name)} interpolates github.ref_name inside run`
+        );
+      }
+    }
+  });
+
+  test('release-evidence runs no expressions and keeps checkout credentials out of git config', () => {
+    const workflow = readWorkflow('.github/workflows/deploy.yml');
+    const job = findWorkflowJob(workflow, 'release-evidence');
+    assert.deepEqual((job as { permissions?: Record<string, string> }).permissions, {
+      actions: 'read',
+      contents: 'read',
+    });
+    const checkout = (job.steps ?? []).find((step) =>
+      String(step.uses ?? '').startsWith('actions/checkout@')
+    );
+    assert.equal(checkout?.with?.['persist-credentials'], false);
+    for (const step of job.steps ?? []) {
+      assert.ok(
+        !String(step.run ?? '').includes('${{'),
+        `release-evidence / ${String(step.name)} must not interpolate expressions in run`
+      );
+    }
+    const releaseStep = findWorkflowStepByName(job, 'Generate release evidence');
+    assert.match(String(releaseStep.run ?? ''), /write-release-evidence-input\.mjs/u);
+    assert.equal(releaseStep.env?.STAGING_URL, '${{ steps.staging-target.outputs.public_url }}');
+  });
+
+  test('all deploy setup-node steps disable the npm cache', () => {
+    const workflow = readWorkflow('.github/workflows/deploy.yml');
+    const setupSteps = Object.entries(workflow.jobs ?? {}).flatMap(([jobName, job]) =>
+      (job.steps ?? [])
+        .filter((step) => step.uses === './.github/actions/setup-node')
+        .map((step) => ({ jobName, step }))
+    );
+    assert.ok(setupSteps.length >= 4);
+    for (const { jobName, step } of setupSteps) {
+      assert.equal(
+        step.with?.['enable-cache'],
+        'false',
+        `${jobName} setup-node must disable the cache`
+      );
+    }
+  });
+});
+
+describe('canary workflow checkout requirements', () => {
+  test('every workflow job that runs the classroom canary checks out submodules with full history', () => {
+    const workflowsDir = resolve(import.meta.dirname, '..', '.github', 'workflows');
+    const workflowFiles = readdirSync(workflowsDir)
+      .filter((entry) => /\.ya?ml$/u.test(entry))
+      .sort();
+    const canaryEntrypoint =
+      /(?:^|[\s/])(?:prepromotion-fleet-soak\.mjs|promote-current-staging-candidate\.sh|describe-promotion\.mjs)\b|npm run verify:promotion-ready\b|verify-production-promotion-ready\.sh\b/u;
+    const checked: string[] = [];
+
+    for (const fileName of workflowFiles) {
+      const workflow = readWorkflow(`.github/workflows/${fileName}`);
+      for (const [jobName, job] of Object.entries(workflow.jobs ?? {})) {
+        const steps = job.steps ?? [];
+        if (!steps.some((step) => canaryEntrypoint.test(String(step.run ?? '')))) continue;
+        checked.push(`${fileName}:${jobName}`);
+        const checkouts = steps.filter((step) =>
+          String(step.uses ?? '').startsWith('actions/checkout@')
+        );
+        assert.ok(checkouts.length > 0, `${fileName}:${jobName} must checkout the repository`);
+        for (const checkout of checkouts) {
+          assert.equal(
+            checkout.with?.['fetch-depth'],
+            0,
+            `${fileName}:${jobName} must fetch full history for the OpenPath submodule diff`
+          );
+          assert.equal(
+            checkout.with?.submodules,
+            'recursive',
+            `${fileName}:${jobName} must download upstream/openpath for the canary`
+          );
+          if (
+            fileName === 'promote-current-staging-candidate.yml' &&
+            jobName === 'describe-promotion'
+          ) {
+            assert.equal(
+              checkout.with?.['persist-credentials'],
+              false,
+              'describe-promotion checkout must not persist credentials'
+            );
+          }
+        }
+      }
+    }
+
+    assert.ok(checked.includes('promote-current-staging-candidate.yml:run-promotion-gates'));
+    assert.ok(checked.includes('promote-current-staging-candidate.yml:describe-promotion'));
+    assert.ok(
+      checked.includes('nightly-staging-candidate.yml:verify-production-promotion-readiness')
+    );
+  });
 });

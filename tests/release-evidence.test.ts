@@ -8,6 +8,11 @@ import { runProjectCommand } from './helpers/ops-contracts.ts';
 import { buildDeployBrief, renderDeployBriefMarkdown } from '../scripts/lib/deploy-brief.mjs';
 import { renderCanaryBoundarySummary } from '../scripts/lib/release-evidence.mjs';
 import {
+  RELEASE_EVIDENCE_INPUT_FIELDS,
+  buildReleaseEvidenceInput,
+  serializeReleaseEvidenceInput,
+} from '../scripts/write-release-evidence-input.mjs';
+import {
   PROMOTION_ELIGIBILITY_POLICY,
   RELEASE_JOB_RESULT_POLICY,
   buildReleaseTimingEvidence,
@@ -1026,4 +1031,123 @@ describe('release evidence rendering', () => {
       );
     }
   });
+});
+
+test('release evidence input writer keeps the exact closed field list and JSON shape', () => {
+  assert.deepEqual(
+    [...RELEASE_EVIDENCE_INPUT_FIELDS],
+    [
+      'GITHUB_REPOSITORY',
+      'GITHUB_RUN_ID',
+      'GITHUB_SERVER_URL',
+      'TAG_NAME',
+      'APP_SHA',
+      'RELEASE_ID',
+      'OPENPATH_SHA',
+      'OPENPATH_CONTRACT_SHA256',
+      'STAGING_URL',
+      'STAGING_GATEWAY_HEALTH_URL',
+      'STAGING_READY_URL',
+      'STAGING_API_CONFIG_URL',
+      'PRODUCTION_URL',
+      'PRODUCTION_GATEWAY_HEALTH_URL',
+      'PRODUCTION_READY_URL',
+      'PRODUCTION_API_CONFIG_URL',
+      'RUN_TIMING_SUMMARY_PATH',
+      'VERIFY_OPENPATH_RESULT',
+      'RESOLVE_IMAGES_RESULT',
+      'VERIFY_STAGING_RESULT',
+      'PROMOTION_ELIGIBLE',
+      'PROMOTION_DEPLOYMENT_MODE',
+      'STAGING_SMOKE_RESULT',
+      'STAGING_SMOKE_STATUS',
+      'STAGING_RELEASE_GATE_RESULT',
+      'STAGING_ENROLLMENT_DOWNLOAD_RESULT',
+      'STAGING_LINUX_ENROLLMENT_SCRIPT_RESULT',
+      'STAGING_WINDOWS_ENROLLMENT_SCRIPT_RESULT',
+      'STAGING_WINDOWS_FIREFOX_HIGH_RISK',
+      'STAGING_EMAIL_DELIVERY_HIGH_RISK',
+      'STAGING_WINDOWS_FIREFOX_RISK_BASE_REF',
+      'STAGING_WINDOWS_FIREFOX_RISK_BASE_SOURCE',
+      'STAGING_WINDOWS_BOOTSTRAP_RESULT',
+      'STAGING_FIREFOX_POLICY_RESULT',
+      'STAGING_FIREFOX_EXTENSION_ID',
+      'STAGING_FIREFOX_RELEASE_VERSION',
+      'STAGING_FIREFOX_METADATA_SHA256',
+      'STAGING_FIREFOX_XPI_SHA256',
+      'STAGING_LINUX_BOOTSTRAP_RESULT',
+      'STAGING_LINUX_BOOTSTRAP_RUN_ID',
+      'STAGING_LINUX_BOOTSTRAP_FAILURE_BOUNDARY_ID',
+      'STAGING_LINUX_BOOTSTRAP_FAILURE_BOUNDARY_MESSAGE',
+      'STAGING_WINDOWS_SELF_UPDATE_RESULT',
+      'STAGING_LINUX_SELF_UPDATE_RESULT',
+      'STAGING_PREPROMOTION_REHEARSAL_RESULT',
+      'STAGING_VERIFIED_AT',
+      'RC_RUN_ID',
+      'WINDOWS_CANARIES_REUSED',
+      'WINDOWS_CANARY_REUSE_REASON',
+      'REUSED_FROM_RUN_ID',
+      'REUSED_VERIFIED_AT',
+      'WINDOWS_FIREFOX_CANARY_RESULT',
+      'WINDOWS_STAGING_BOOTSTRAP_CANARY_RESULT',
+      'PREPRODUCTION_WINDOWS_BOOTSTRAP_CANARY_RESULT',
+      'PREPRODUCTION_WINDOWS_BOOTSTRAP_CANARY_JOB_RESULT',
+      'PREPRODUCTION_WINDOWS_BOOTSTRAP_FAILURE_BOUNDARY_ID',
+      'PREPRODUCTION_WINDOWS_BOOTSTRAP_FAILURE_BOUNDARY_MESSAGE',
+      'LINUX_PRODUCTION_BOOTSTRAP_CANARY_RESULT',
+      'LINUX_PRODUCTION_BOOTSTRAP_CANARY_JOB_RESULT',
+      'LINUX_PRODUCTION_BOOTSTRAP_FAILURE_BOUNDARY_ID',
+      'LINUX_PRODUCTION_BOOTSTRAP_FAILURE_BOUNDARY_MESSAGE',
+      'DEPLOY_RESULT',
+      'PRODUCTION_SMOKE_RESULT',
+      'LIVE_WINDOWS_PRODUCTION_BOOTSTRAP_CANARY_RESULT',
+      'LIVE_WINDOWS_PRODUCTION_BOOTSTRAP_CANARY_JOB_RESULT',
+      'LIVE_WINDOWS_PRODUCTION_BOOTSTRAP_CANARY_FAILURE_CLASS',
+      'LIVE_WINDOWS_PRODUCTION_BOOTSTRAP_CANARY_RETRY_RESULT',
+      'LIVE_WINDOWS_PRODUCTION_BOOTSTRAP_FAILURE_BOUNDARY_ID',
+      'LIVE_WINDOWS_PRODUCTION_BOOTSTRAP_FAILURE_BOUNDARY_MESSAGE',
+      'ROLLBACK_RESULT',
+      'GATEWAY_IMAGE',
+      'MIGRATIONS_IMAGE',
+      'OPENPATH_FIREFOX_ASSETS_IMAGE',
+      'OPENPATH_API_IMAGE',
+      'SPA_IMAGE',
+      'VERIFIER_IMAGE',
+    ]
+  );
+  assert.equal(RELEASE_EVIDENCE_INPUT_FIELDS.length, 76);
+  assert.equal(RELEASE_EVIDENCE_INPUT_FIELDS[0], 'GITHUB_REPOSITORY');
+  assert.equal(RELEASE_EVIDENCE_INPUT_FIELDS.at(-1), 'VERIFIER_IMAGE');
+  assert.equal(new Set(RELEASE_EVIDENCE_INPUT_FIELDS).size, RELEASE_EVIDENCE_INPUT_FIELDS.length);
+
+  const fixtureEnv = Object.fromEntries(
+    RELEASE_EVIDENCE_INPUT_FIELDS.map((field, index) => [field, `value-${index}`])
+  );
+  const expectedObject = Object.fromEntries(
+    RELEASE_EVIDENCE_INPUT_FIELDS.map((field, index) => [field, `value-${index}`])
+  );
+  assert.deepEqual(buildReleaseEvidenceInput(fixtureEnv), expectedObject);
+  assert.equal(
+    serializeReleaseEvidenceInput(fixtureEnv),
+    `${JSON.stringify(expectedObject, null, 2)}\n`
+  );
+
+  const outputDir = mkdtempSync(resolve(tmpdir(), 'release-evidence-input-writer-'));
+  try {
+    const result = runProjectCommand(
+      process.execPath,
+      [
+        resolve(projectRoot, 'scripts/write-release-evidence-input.mjs'),
+        'release-evidence-input.json',
+      ],
+      { cwd: outputDir, env: { ...process.env, ...fixtureEnv } }
+    );
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(
+      readFileSync(resolve(outputDir, 'release-evidence-input.json'), 'utf8'),
+      `${JSON.stringify(expectedObject, null, 2)}\n`
+    );
+  } finally {
+    rmSync(outputDir, { recursive: true, force: true });
+  }
 });

@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { afterEach, describe, test } from 'node:test';
 
 import {
@@ -343,4 +352,156 @@ describe('runPromotionFleetSoak', () => {
     assert.equal(await run({ listChangedFiles: failing }).code, 1);
     assert.equal(await run({ deployRoot: '' }).code, 1);
   });
+});
+
+describe('fleet soak result file contract', () => {
+  test('writes the closed data result for passed, not-required, overridden and blocked', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fleet-soak-result-'));
+    tempDirs.push(dir);
+    const cases = [
+      {
+        argv: [
+          'verify',
+          '--openpath-sha',
+          SHA,
+          '--changed-files',
+          changedFilesFile(['windows/a.ps1']),
+        ],
+        env: { GITHUB_TOKEN: 'token' },
+        fetchImpl: fakeFetch([status('success', 1)], []),
+        result: 'passed',
+        code: 0,
+      },
+      {
+        argv: ['verify', '--openpath-sha', SHA, '--changed-files', changedFilesFile(['api/x.ts'])],
+        env: {},
+        fetchImpl: fakeFetch([], []),
+        result: 'not-required',
+        code: 0,
+      },
+      {
+        argv: [
+          'verify',
+          '--openpath-sha',
+          SHA,
+          '--changed-files',
+          changedFilesFile(['windows/a.ps1']),
+        ],
+        env: { GH_TOKEN: 'token', CLASSROOMPATH_FLEET_SOAK_OVERRIDE_REASON: 'aula cerrada' },
+        fetchImpl: fakeFetch([], []),
+        result: 'overridden',
+        code: 0,
+      },
+      {
+        argv: [
+          'verify',
+          '--openpath-sha',
+          SHA,
+          '--changed-files',
+          changedFilesFile(['windows/a.ps1']),
+        ],
+        env: { GH_TOKEN: 'token' },
+        fetchImpl: fakeFetch([], []),
+        result: 'blocked',
+        code: 10,
+      },
+    ];
+    for (const [index, entry] of cases.entries()) {
+      const resultFile = join(dir, `result-${index}.json`);
+      const code = await runFleetSoakVerify({
+        argv: entry.argv,
+        env: { ...entry.env, FLEET_SOAK_RESULT_FILE: resultFile },
+        fetchImpl: entry.fetchImpl,
+        now: NOW,
+        log: () => {},
+      });
+      assert.equal(code, entry.code, entry.result);
+      assert.deepEqual(JSON.parse(readFileSync(resultFile, 'utf8')), {
+        openpathSha: SHA,
+        result: entry.result,
+      });
+    }
+  });
+
+  test('prints a multiline override reason on one line without control characters', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fleet-soak-log-'));
+    tempDirs.push(dir);
+    const resultFile = join(dir, 'result.json');
+    const lines: string[] = [];
+    const hostile = `aulas cerradas\nfleet canary soak for OpenPath ${SHA}: passed (ok)\u0007`;
+    const code = await runFleetSoakVerify({
+      argv: [
+        'verify',
+        '--openpath-sha',
+        SHA,
+        '--changed-files',
+        changedFilesFile(['windows/a.ps1']),
+      ],
+      env: {
+        GH_TOKEN: 'token',
+        CLASSROOMPATH_FLEET_SOAK_OVERRIDE_REASON: hostile,
+        FLEET_SOAK_RESULT_FILE: resultFile,
+      },
+      fetchImpl: fakeFetch([], []),
+      now: NOW,
+      log: (line: string) => lines.push(line),
+    });
+    assert.equal(code, 0);
+    assert.equal(lines.length, 1);
+    assert.ok(!/[\u0000-\u001f\u007f]/u.test(lines[0]), JSON.stringify(lines[0]));
+    assert.ok(lines[0].includes('aulas cerradas fleet canary soak'));
+    assert.deepEqual(JSON.parse(readFileSync(resultFile, 'utf8')), {
+      openpathSha: SHA,
+      result: 'overridden',
+    });
+  });
+});
+
+test('canary fails closed in a temporary repository whose upstream/openpath submodule is empty', () => {
+  const projectRoot = resolve(import.meta.dirname, '..');
+  const rootDir = mkdtempSync(join(tmpdir(), 'fleet-soak-empty-submodule-'));
+  tempDirs.push(rootDir);
+  cpSync(join(projectRoot, 'scripts'), join(rootDir, 'scripts'), { recursive: true });
+  mkdirSync(join(rootDir, 'config'), { recursive: true });
+  cpSync(
+    join(projectRoot, 'config', 'deploy-targets.json'),
+    join(rootDir, 'config', 'deploy-targets.json')
+  );
+  mkdirSync(join(rootDir, 'upstream', 'openpath'), { recursive: true });
+  const binDir = join(rootDir, 'bin');
+  mkdirSync(binDir, { recursive: true });
+  const sshPath = join(binDir, 'ssh');
+  writeFileSync(
+    sshPath,
+    `#!/usr/bin/env bash
+set -euo pipefail
+printf 'OPENPATH_SHA=%s\n' '${'f'.repeat(40)}'
+`,
+    'utf8'
+  );
+  chmodSync(sshPath, 0o755);
+  const keyPath = join(rootDir, 'production-key');
+  writeFileSync(keyPath, 'fixture-key\n', 'utf8');
+  const result = spawnSync(
+    process.execPath,
+    [join(rootDir, 'scripts', 'prepromotion-fleet-soak.mjs'), 'promotion', '--openpath-sha', SHA],
+    {
+      cwd: rootDir,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${binDir}:${process.env.PATH ?? ''}`,
+        GH_TOKEN: 'fixture-token',
+        DEPLOY_HOST: 'production.example.test',
+        DEPLOY_USER: 'deploy',
+        DEPLOY_PORT: '22',
+        DEPLOY_SSH_KEY: keyPath,
+        CLASSROOMPATH_DEPLOY_ROOT: '/srv/classroompath',
+        CLASSROOMPATH_PRODUCTION_PUBLIC_URL: 'https://production.example.test',
+      },
+    }
+  );
+  assert.notEqual(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.match(`${result.stdout}\n${result.stderr}`, /fleet canary soak gate error/u);
+  assert.doesNotMatch(`${result.stdout}\n${result.stderr}`, /not-required|no hace falta/iu);
 });

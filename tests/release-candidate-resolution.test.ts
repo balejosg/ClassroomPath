@@ -15,6 +15,7 @@ test('resolves one successful push RC by explicit run id and derives its exact S
       event: 'push',
       status: 'completed',
       conclusion: 'success',
+      workflowName: 'Release Candidate Images',
     },
     resolveBundle: () => ({
       runId: '34124312483',
@@ -96,4 +97,31 @@ test('requires a non-empty repository before resolving the exact bundle', () => 
       }),
     /repository is required/i
   );
+});
+
+test('fails closed when the release candidate run omits event or workflow name', () => {
+  for (const run of [
+    {
+      databaseId: 10,
+      headSha: classroomPathSha,
+      status: 'completed',
+      conclusion: 'success',
+      workflowName: 'Release Candidate Images',
+    },
+    {
+      databaseId: 10,
+      headSha: classroomPathSha,
+      status: 'completed',
+      conclusion: 'success',
+      event: 'push',
+    },
+  ]) {
+    assert.throws(() =>
+      resolveExplicitReleaseCandidateBundle({
+        repository: 'owner/repo',
+        rcRunId: '10',
+        run,
+      })
+    );
+  }
 });

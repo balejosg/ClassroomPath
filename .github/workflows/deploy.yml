@@ -59,6 +59,8 @@ jobs:
 
       - name: Setup Node.js
         uses: ./.github/actions/setup-node
+        with:
+          enable-cache: 'false'
 
       - name: Resolve OpenPath required-check base
         id: openpath-base
@@ -125,6 +127,8 @@ jobs:
 
       - name: Setup Node.js
         uses: ./.github/actions/setup-node
+        with:
+          enable-cache: 'false'
 
       - name: Read exact Release Bundle identity from annotated tag
         id: tag-identity
@@ -167,6 +171,7 @@ jobs:
           RC_RUN_ID: ${{ steps.tag-identity.outputs.rc_run_id }}
           TAG_OPENPATH_SHA: ${{ steps.tag-identity.outputs.openpath_sha }}
           TAG_OPENPATH_CONTRACT_SHA256: ${{ steps.tag-identity.outputs.openpath_contract_sha256 }}
+          TAG_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
 
@@ -186,7 +191,7 @@ jobs:
           test -n "$TAG_OPENPATH_SHA" && test "$TAG_OPENPATH_SHA" = "$resolved_openpath_sha"
           test -n "$TAG_OPENPATH_CONTRACT_SHA256" && test "$TAG_OPENPATH_CONTRACT_SHA256" = "$resolved_contract_sha256"
 
-          printf 'TAG_NAME=%s\n' '${{ github.ref_name }}' >> release-images.env
+          printf 'TAG_NAME=%s\n' "$TAG_NAME" >> release-images.env
           echo "manifest_base64=$(base64 < release-manifest.env | tr -d '\n')" >> "$GITHUB_OUTPUT"
           echo "release_bundle_base64=$(base64 < release-bundle/classroompath-release-bundle.json | tr -d '\n')" >> "$GITHUB_OUTPUT"
           echo "openpath_contract_base64=$(base64 < release-bundle/openpath-promotion-contract.json | tr -d '\n')" >> "$GITHUB_OUTPUT"
@@ -894,7 +899,7 @@ jobs:
       - name: Setup Node.js
         uses: ./.github/actions/setup-node
         with:
-          enable-cache: false
+          enable-cache: 'false'
           cache-dependency-path: package-lock.json
 
       - name: Log in to GHCR
@@ -1121,13 +1126,20 @@ jobs:
         rollback-production,
       ]
     if: always() && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      actions: read
+      contents: read
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: ./.github/actions/setup-node
+        with:
+          enable-cache: 'false'
 
       - name: Load staging deploy target
         id: staging-target
@@ -1140,98 +1152,99 @@ jobs:
       - name: Generate release timing summary
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY_NAME: ${{ github.repository }}
+          GITHUB_RUN_ID_VALUE: ${{ github.run_id }}
         run: |
           set -euo pipefail
           mkdir -p release-timing-summary
           node scripts/run-github-run-timing-summary.mjs \
-            --repo "${{ github.repository }}" \
-            --run-id "${{ github.run_id }}" \
+            --repo "$GITHUB_REPOSITORY_NAME" \
+            --run-id "$GITHUB_RUN_ID_VALUE" \
             --artifact-dir release-timing-summary \
             > release-timing-summary/run-timing-summary.md
           cat release-timing-summary/run-timing-summary.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Generate release evidence
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          TAG_NAME: ${{ github.ref_name }}
+          APP_SHA: ${{ github.sha }}
+          RELEASE_ID: ${{ needs.resolve-release-images.outputs.release_id }}
+          OPENPATH_SHA: ${{ needs.verify-openpath-upstream.outputs.openpath_sha }}
+          OPENPATH_CONTRACT_SHA256: ${{ needs.resolve-release-images.outputs.openpath_contract_sha256 }}
+          STAGING_URL: ${{ steps.staging-target.outputs.public_url }}
+          STAGING_GATEWAY_HEALTH_URL: ${{ steps.staging-target.outputs.gateway_health_url }}
+          STAGING_READY_URL: ${{ steps.staging-target.outputs.ready_url }}
+          STAGING_API_CONFIG_URL: ${{ steps.staging-target.outputs.api_config_url }}
+          PRODUCTION_URL: ${{ steps.production-target.outputs.public_url }}
+          PRODUCTION_GATEWAY_HEALTH_URL: ${{ steps.production-target.outputs.gateway_health_url }}
+          PRODUCTION_READY_URL: ${{ steps.production-target.outputs.ready_url }}
+          PRODUCTION_API_CONFIG_URL: ${{ steps.production-target.outputs.api_config_url }}
+          RUN_TIMING_SUMMARY_PATH: release-timing-summary/run-timing-summary.json
+          VERIFY_OPENPATH_RESULT: ${{ needs.verify-openpath-upstream.result }}
+          RESOLVE_IMAGES_RESULT: ${{ needs.resolve-release-images.result }}
+          VERIFY_STAGING_RESULT: ${{ needs.verify-staging-release-state.result }}
+          PROMOTION_ELIGIBLE: ${{ needs.verify-staging-release-state.outputs.promotion_eligible }}
+          PROMOTION_DEPLOYMENT_MODE: ${{ needs.verify-staging-release-state.outputs.promotion_deployment_mode }}
+          STAGING_SMOKE_RESULT: ${{ needs.verify-staging-release-state.outputs.staging_smoke_result }}
+          STAGING_SMOKE_STATUS: ${{ needs.verify-staging-release-state.outputs.staging_smoke_status }}
+          STAGING_RELEASE_GATE_RESULT: ${{ needs.verify-staging-release-state.outputs.staging_release_gate_result }}
+          STAGING_ENROLLMENT_DOWNLOAD_RESULT: ${{ needs.verify-staging-release-state.outputs.staging_enrollment_download_result }}
+          STAGING_LINUX_ENROLLMENT_SCRIPT_RESULT: ${{ needs.verify-staging-release-state.outputs.staging_linux_enrollment_script_result }}
+          STAGING_WINDOWS_ENROLLMENT_SCRIPT_RESULT: ${{ needs.verify-staging-release-state.outputs.staging_windows_enrollment_script_result }}
+          STAGING_WINDOWS_FIREFOX_HIGH_RISK: ${{ needs.verify-staging-release-state.outputs.staging_windows_firefox_high_risk }}
+          STAGING_EMAIL_DELIVERY_HIGH_RISK: ${{ needs.verify-staging-release-state.outputs.staging_email_delivery_high_risk }}
+          STAGING_WINDOWS_FIREFOX_RISK_BASE_REF: ${{ needs.verify-staging-release-state.outputs.staging_windows_firefox_risk_base_ref }}
+          STAGING_WINDOWS_FIREFOX_RISK_BASE_SOURCE: ${{ needs.verify-staging-release-state.outputs.staging_windows_firefox_risk_base_source }}
+          STAGING_WINDOWS_BOOTSTRAP_RESULT: ${{ needs.verify-staging-release-state.outputs.staging_windows_bootstrap_result }}
+          STAGING_FIREFOX_POLICY_RESULT: ${{ needs.verify-staging-release-state.outputs.staging_firefox_policy_result }}
+          STAGING_FIREFOX_EXTENSION_ID: ${{ needs.verify-staging-release-state.outputs.staging_firefox_extension_id }}
+          STAGING_FIREFOX_RELEASE_VERSION: ${{ needs.verify-staging-release-state.outputs.staging_firefox_release_version }}
+          STAGING_FIREFOX_METADATA_SHA256: ${{ needs.verify-staging-release-state.outputs.staging_firefox_metadata_sha256 }}
+          STAGING_FIREFOX_XPI_SHA256: ${{ needs.verify-staging-release-state.outputs.staging_firefox_xpi_sha256 }}
+          STAGING_LINUX_BOOTSTRAP_RESULT: ${{ needs.verify-staging-release-state.outputs.staging_linux_bootstrap_result }}
+          STAGING_LINUX_BOOTSTRAP_RUN_ID: ${{ needs.verify-staging-release-state.outputs.staging_linux_bootstrap_run_id }}
+          STAGING_LINUX_BOOTSTRAP_FAILURE_BOUNDARY_ID: ${{ needs.verify-staging-release-state.outputs.staging_linux_bootstrap_failure_boundary_id }}
+          STAGING_LINUX_BOOTSTRAP_FAILURE_BOUNDARY_MESSAGE: ${{ needs.verify-staging-release-state.outputs.staging_linux_bootstrap_failure_boundary_message }}
+          STAGING_WINDOWS_SELF_UPDATE_RESULT: ${{ needs.verify-staging-release-state.outputs.staging_windows_self_update_result }}
+          STAGING_LINUX_SELF_UPDATE_RESULT: ${{ needs.verify-staging-release-state.outputs.staging_linux_self_update_result }}
+          STAGING_PREPROMOTION_REHEARSAL_RESULT: ${{ needs.verify-staging-release-state.outputs.staging_prepromotion_rehearsal_result }}
+          STAGING_VERIFIED_AT: ${{ needs.verify-staging-release-state.outputs.staging_verified_at }}
+          RC_RUN_ID: ${{ needs.resolve-release-images.outputs.rc_run_id }}
+          WINDOWS_CANARIES_REUSED: ${{ needs.verify-staging-release-state.outputs.reuse_windows_canaries }}
+          WINDOWS_CANARY_REUSE_REASON: ${{ needs.verify-staging-release-state.outputs.windows_canary_reuse_reason }}
+          REUSED_FROM_RUN_ID: ${{ needs.verify-staging-release-state.outputs.windows_canary_reused_from_run_id }}
+          REUSED_VERIFIED_AT: ${{ needs.verify-staging-release-state.outputs.windows_canary_reused_verified_at }}
+          WINDOWS_FIREFOX_CANARY_RESULT: ${{ needs.verify-staging-release-state.outputs.reuse_windows_canaries == 'true' && needs.windows-firefox-canary.result == 'skipped' && needs.verify-staging-release-state.outputs.windows_firefox_canary_result || needs.windows-firefox-canary.outputs.canary_result || needs.windows-firefox-canary.result }}
+          WINDOWS_STAGING_BOOTSTRAP_CANARY_RESULT: ${{ needs.verify-staging-release-state.outputs.reuse_windows_canaries == 'true' && needs.windows-staging-bootstrap-canary.result == 'skipped' && needs.verify-staging-release-state.outputs.windows_staging_bootstrap_canary_result || needs.windows-staging-bootstrap-canary.outputs.canary_result || needs.windows-staging-bootstrap-canary.result }}
+          PREPRODUCTION_WINDOWS_BOOTSTRAP_CANARY_RESULT: ${{ needs.verify-staging-release-state.outputs.reuse_windows_canaries == 'true' && needs.windows-staging-bootstrap-canary.result == 'skipped' && needs.verify-staging-release-state.outputs.windows_staging_bootstrap_canary_result || needs.windows-staging-bootstrap-canary.outputs.canary_result || needs.windows-staging-bootstrap-canary.result }}
+          PREPRODUCTION_WINDOWS_BOOTSTRAP_CANARY_JOB_RESULT: ${{ needs.windows-staging-bootstrap-canary.result }}
+          PREPRODUCTION_WINDOWS_BOOTSTRAP_FAILURE_BOUNDARY_ID: ${{ needs.windows-staging-bootstrap-canary.outputs.failure_boundary_id || 'preproduction-windows-bootstrap-canary' }}
+          PREPRODUCTION_WINDOWS_BOOTSTRAP_FAILURE_BOUNDARY_MESSAGE: ${{ needs.windows-staging-bootstrap-canary.outputs.failure_boundary_message || 'Windows staging bootstrap canary did not produce a failure boundary.' }}
+          LINUX_PRODUCTION_BOOTSTRAP_CANARY_RESULT: not_run_preproduction_authoritative
+          LINUX_PRODUCTION_BOOTSTRAP_CANARY_JOB_RESULT: skipped
+          LINUX_PRODUCTION_BOOTSTRAP_FAILURE_BOUNDARY_ID: preproduction-installed-client-evidence
+          LINUX_PRODUCTION_BOOTSTRAP_FAILURE_BOUNDARY_MESSAGE: Functional installed-client evidence is gated before production promotion.
+          DEPLOY_RESULT: ${{ needs.deploy-production.result }}
+          PRODUCTION_SMOKE_RESULT: ${{ needs.smoke-test-production.result }}
+          LIVE_WINDOWS_PRODUCTION_BOOTSTRAP_CANARY_RESULT: ${{ needs.windows-production-bootstrap-canary-retry.outputs.canary_result || needs.windows-production-bootstrap-canary.outputs.canary_result || needs.windows-production-bootstrap-canary.result }}
+          LIVE_WINDOWS_PRODUCTION_BOOTSTRAP_CANARY_JOB_RESULT: ${{ needs.windows-production-bootstrap-canary-retry.result != 'skipped' && needs.windows-production-bootstrap-canary-retry.result || needs.windows-production-bootstrap-canary.result }}
+          LIVE_WINDOWS_PRODUCTION_BOOTSTRAP_CANARY_FAILURE_CLASS: ${{ needs.windows-production-bootstrap-canary-retry.outputs.failure_class || needs.windows-production-bootstrap-canary.outputs.failure_class }}
+          LIVE_WINDOWS_PRODUCTION_BOOTSTRAP_CANARY_RETRY_RESULT: ${{ needs.windows-production-bootstrap-canary-retry.result }}
+          LIVE_WINDOWS_PRODUCTION_BOOTSTRAP_FAILURE_BOUNDARY_ID: ${{ needs.windows-production-bootstrap-canary.outputs.failure_boundary_id || 'windows-production-bootstrap-canary' }}
+          LIVE_WINDOWS_PRODUCTION_BOOTSTRAP_FAILURE_BOUNDARY_MESSAGE: ${{ needs.windows-production-bootstrap-canary.outputs.failure_boundary_message || 'Windows production bootstrap canary did not produce a failure boundary.' }}
+          ROLLBACK_RESULT: ${{ needs.rollback-production.result }}
+          GATEWAY_IMAGE: ${{ needs.resolve-release-images.outputs.gateway_image }}
+          MIGRATIONS_IMAGE: ${{ needs.resolve-release-images.outputs.migrations_image }}
+          OPENPATH_FIREFOX_ASSETS_IMAGE: ${{ needs.resolve-release-images.outputs.openpath_firefox_assets_image }}
+          OPENPATH_API_IMAGE: ${{ needs.resolve-release-images.outputs.openpath_api_image }}
+          SPA_IMAGE: ${{ needs.resolve-release-images.outputs.spa_image }}
+          VERIFIER_IMAGE: ${{ needs.resolve-release-images.outputs.verifier_image }}
         run: |
-          cat > release-evidence-input.json <<'EOF'
-          {
-            "GITHUB_REPOSITORY": "${{ github.repository }}",
-            "GITHUB_RUN_ID": "${{ github.run_id }}",
-            "GITHUB_SERVER_URL": "${{ github.server_url }}",
-            "TAG_NAME": "${{ github.ref_name }}",
-            "APP_SHA": "${{ github.sha }}",
-            "RELEASE_ID": "${{ needs.resolve-release-images.outputs.release_id }}",
-            "OPENPATH_SHA": "${{ needs.verify-openpath-upstream.outputs.openpath_sha }}",
-            "OPENPATH_CONTRACT_SHA256": "${{ needs.resolve-release-images.outputs.openpath_contract_sha256 }}",
-            "STAGING_URL": "${{ steps.staging-target.outputs.public_url }}",
-            "STAGING_GATEWAY_HEALTH_URL": "${{ steps.staging-target.outputs.gateway_health_url }}",
-            "STAGING_READY_URL": "${{ steps.staging-target.outputs.ready_url }}",
-            "STAGING_API_CONFIG_URL": "${{ steps.staging-target.outputs.api_config_url }}",
-            "PRODUCTION_URL": "${{ steps.production-target.outputs.public_url }}",
-            "PRODUCTION_GATEWAY_HEALTH_URL": "${{ steps.production-target.outputs.gateway_health_url }}",
-            "PRODUCTION_READY_URL": "${{ steps.production-target.outputs.ready_url }}",
-            "PRODUCTION_API_CONFIG_URL": "${{ steps.production-target.outputs.api_config_url }}",
-            "RUN_TIMING_SUMMARY_PATH": "release-timing-summary/run-timing-summary.json",
-            "VERIFY_OPENPATH_RESULT": "${{ needs.verify-openpath-upstream.result }}",
-            "RESOLVE_IMAGES_RESULT": "${{ needs.resolve-release-images.result }}",
-            "VERIFY_STAGING_RESULT": "${{ needs.verify-staging-release-state.result }}",
-            "PROMOTION_ELIGIBLE": "${{ needs.verify-staging-release-state.outputs.promotion_eligible }}",
-            "PROMOTION_DEPLOYMENT_MODE": "${{ needs.verify-staging-release-state.outputs.promotion_deployment_mode }}",
-            "STAGING_SMOKE_RESULT": "${{ needs.verify-staging-release-state.outputs.staging_smoke_result }}",
-            "STAGING_SMOKE_STATUS": "${{ needs.verify-staging-release-state.outputs.staging_smoke_status }}",
-            "STAGING_RELEASE_GATE_RESULT": "${{ needs.verify-staging-release-state.outputs.staging_release_gate_result }}",
-            "STAGING_ENROLLMENT_DOWNLOAD_RESULT": "${{ needs.verify-staging-release-state.outputs.staging_enrollment_download_result }}",
-            "STAGING_LINUX_ENROLLMENT_SCRIPT_RESULT": "${{ needs.verify-staging-release-state.outputs.staging_linux_enrollment_script_result }}",
-            "STAGING_WINDOWS_ENROLLMENT_SCRIPT_RESULT": "${{ needs.verify-staging-release-state.outputs.staging_windows_enrollment_script_result }}",
-            "STAGING_WINDOWS_FIREFOX_HIGH_RISK": "${{ needs.verify-staging-release-state.outputs.staging_windows_firefox_high_risk }}",
-            "STAGING_EMAIL_DELIVERY_HIGH_RISK": "${{ needs.verify-staging-release-state.outputs.staging_email_delivery_high_risk }}",
-            "STAGING_WINDOWS_FIREFOX_RISK_BASE_REF": "${{ needs.verify-staging-release-state.outputs.staging_windows_firefox_risk_base_ref }}",
-            "STAGING_WINDOWS_FIREFOX_RISK_BASE_SOURCE": "${{ needs.verify-staging-release-state.outputs.staging_windows_firefox_risk_base_source }}",
-            "STAGING_WINDOWS_BOOTSTRAP_RESULT": "${{ needs.verify-staging-release-state.outputs.staging_windows_bootstrap_result }}",
-            "STAGING_FIREFOX_POLICY_RESULT": "${{ needs.verify-staging-release-state.outputs.staging_firefox_policy_result }}",
-            "STAGING_FIREFOX_EXTENSION_ID": "${{ needs.verify-staging-release-state.outputs.staging_firefox_extension_id }}",
-            "STAGING_FIREFOX_RELEASE_VERSION": "${{ needs.verify-staging-release-state.outputs.staging_firefox_release_version }}",
-            "STAGING_FIREFOX_METADATA_SHA256": "${{ needs.verify-staging-release-state.outputs.staging_firefox_metadata_sha256 }}",
-            "STAGING_FIREFOX_XPI_SHA256": "${{ needs.verify-staging-release-state.outputs.staging_firefox_xpi_sha256 }}",
-            "STAGING_LINUX_BOOTSTRAP_RESULT": "${{ needs.verify-staging-release-state.outputs.staging_linux_bootstrap_result }}",
-            "STAGING_LINUX_BOOTSTRAP_RUN_ID": "${{ needs.verify-staging-release-state.outputs.staging_linux_bootstrap_run_id }}",
-            "STAGING_LINUX_BOOTSTRAP_FAILURE_BOUNDARY_ID": "${{ needs.verify-staging-release-state.outputs.staging_linux_bootstrap_failure_boundary_id }}",
-            "STAGING_LINUX_BOOTSTRAP_FAILURE_BOUNDARY_MESSAGE": "${{ needs.verify-staging-release-state.outputs.staging_linux_bootstrap_failure_boundary_message }}",
-            "STAGING_WINDOWS_SELF_UPDATE_RESULT": "${{ needs.verify-staging-release-state.outputs.staging_windows_self_update_result }}",
-            "STAGING_LINUX_SELF_UPDATE_RESULT": "${{ needs.verify-staging-release-state.outputs.staging_linux_self_update_result }}",
-            "STAGING_PREPROMOTION_REHEARSAL_RESULT": "${{ needs.verify-staging-release-state.outputs.staging_prepromotion_rehearsal_result }}",
-            "STAGING_VERIFIED_AT": "${{ needs.verify-staging-release-state.outputs.staging_verified_at }}",
-            "RC_RUN_ID": "${{ needs.resolve-release-images.outputs.rc_run_id }}",
-            "WINDOWS_CANARIES_REUSED": "${{ needs.verify-staging-release-state.outputs.reuse_windows_canaries }}",
-            "WINDOWS_CANARY_REUSE_REASON": "${{ needs.verify-staging-release-state.outputs.windows_canary_reuse_reason }}",
-            "REUSED_FROM_RUN_ID": "${{ needs.verify-staging-release-state.outputs.windows_canary_reused_from_run_id }}",
-            "REUSED_VERIFIED_AT": "${{ needs.verify-staging-release-state.outputs.windows_canary_reused_verified_at }}",
-            "WINDOWS_FIREFOX_CANARY_RESULT": "${{ needs.verify-staging-release-state.outputs.reuse_windows_canaries == 'true' && needs.windows-firefox-canary.result == 'skipped' && needs.verify-staging-release-state.outputs.windows_firefox_canary_result || needs.windows-firefox-canary.outputs.canary_result || needs.windows-firefox-canary.result }}",
-            "WINDOWS_STAGING_BOOTSTRAP_CANARY_RESULT": "${{ needs.verify-staging-release-state.outputs.reuse_windows_canaries == 'true' && needs.windows-staging-bootstrap-canary.result == 'skipped' && needs.verify-staging-release-state.outputs.windows_staging_bootstrap_canary_result || needs.windows-staging-bootstrap-canary.outputs.canary_result || needs.windows-staging-bootstrap-canary.result }}",
-            "PREPRODUCTION_WINDOWS_BOOTSTRAP_CANARY_RESULT": "${{ needs.verify-staging-release-state.outputs.reuse_windows_canaries == 'true' && needs.windows-staging-bootstrap-canary.result == 'skipped' && needs.verify-staging-release-state.outputs.windows_staging_bootstrap_canary_result || needs.windows-staging-bootstrap-canary.outputs.canary_result || needs.windows-staging-bootstrap-canary.result }}",
-            "PREPRODUCTION_WINDOWS_BOOTSTRAP_CANARY_JOB_RESULT": "${{ needs.windows-staging-bootstrap-canary.result }}",
-            "PREPRODUCTION_WINDOWS_BOOTSTRAP_FAILURE_BOUNDARY_ID": "${{ needs.windows-staging-bootstrap-canary.outputs.failure_boundary_id || 'preproduction-windows-bootstrap-canary' }}",
-            "PREPRODUCTION_WINDOWS_BOOTSTRAP_FAILURE_BOUNDARY_MESSAGE": "${{ needs.windows-staging-bootstrap-canary.outputs.failure_boundary_message || 'Windows staging bootstrap canary did not produce a failure boundary.' }}",
-            "LINUX_PRODUCTION_BOOTSTRAP_CANARY_RESULT": "not_run_preproduction_authoritative",
-            "LINUX_PRODUCTION_BOOTSTRAP_CANARY_JOB_RESULT": "skipped",
-            "LINUX_PRODUCTION_BOOTSTRAP_FAILURE_BOUNDARY_ID": "preproduction-installed-client-evidence",
-            "LINUX_PRODUCTION_BOOTSTRAP_FAILURE_BOUNDARY_MESSAGE": "Functional installed-client evidence is gated before production promotion.",
-            "DEPLOY_RESULT": "${{ needs.deploy-production.result }}",
-            "PRODUCTION_SMOKE_RESULT": "${{ needs.smoke-test-production.result }}",
-            "LIVE_WINDOWS_PRODUCTION_BOOTSTRAP_CANARY_RESULT": "${{ needs.windows-production-bootstrap-canary-retry.outputs.canary_result || needs.windows-production-bootstrap-canary.outputs.canary_result || needs.windows-production-bootstrap-canary.result }}",
-            "LIVE_WINDOWS_PRODUCTION_BOOTSTRAP_CANARY_JOB_RESULT": "${{ needs.windows-production-bootstrap-canary-retry.result != 'skipped' && needs.windows-production-bootstrap-canary-retry.result || needs.windows-production-bootstrap-canary.result }}",
-            "LIVE_WINDOWS_PRODUCTION_BOOTSTRAP_CANARY_FAILURE_CLASS": "${{ needs.windows-production-bootstrap-canary-retry.outputs.failure_class || needs.windows-production-bootstrap-canary.outputs.failure_class }}",
-            "LIVE_WINDOWS_PRODUCTION_BOOTSTRAP_CANARY_RETRY_RESULT": "${{ needs.windows-production-bootstrap-canary-retry.result }}",
-            "LIVE_WINDOWS_PRODUCTION_BOOTSTRAP_FAILURE_BOUNDARY_ID": "${{ needs.windows-production-bootstrap-canary.outputs.failure_boundary_id || 'windows-production-bootstrap-canary' }}",
-            "LIVE_WINDOWS_PRODUCTION_BOOTSTRAP_FAILURE_BOUNDARY_MESSAGE": "${{ needs.windows-production-bootstrap-canary.outputs.failure_boundary_message || 'Windows production bootstrap canary did not produce a failure boundary.' }}",
-            "ROLLBACK_RESULT": "${{ needs.rollback-production.result }}",
-            "GATEWAY_IMAGE": "${{ needs.resolve-release-images.outputs.gateway_image }}",
-            "MIGRATIONS_IMAGE": "${{ needs.resolve-release-images.outputs.migrations_image }}",
-            "OPENPATH_FIREFOX_ASSETS_IMAGE": "${{ needs.resolve-release-images.outputs.openpath_firefox_assets_image }}",
-            "OPENPATH_API_IMAGE": "${{ needs.resolve-release-images.outputs.openpath_api_image }}",
-            "SPA_IMAGE": "${{ needs.resolve-release-images.outputs.spa_image }}",
-            "VERIFIER_IMAGE": "${{ needs.resolve-release-images.outputs.verifier_image }}"
-          }
-          EOF
+          set -euo pipefail
+          node scripts/write-release-evidence-input.mjs release-evidence-input.json
           RELEASE_EVIDENCE_INPUT_PATH=release-evidence-input.json node scripts/write-release-evidence.mjs
           cat release-evidence.md >> "$GITHUB_STEP_SUMMARY"
 
@@ -1240,17 +1253,26 @@ jobs:
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVIDENCE_DEPLOY_RUN: ${{ github.run_id }}
+          EVIDENCE_TAG: ${{ github.ref_name }}
+          EVIDENCE_RELEASE_BUNDLE_RUN: ${{ needs.resolve-release-images.outputs.rc_run_id }}
+          EVIDENCE_PRODUCTION_URL: ${{ steps.production-target.outputs.public_url }}
         run: |
           set -euo pipefail
           node scripts/release-evidence-bundle.mjs \
-            --deploy-run "${{ github.run_id }}" \
-            --tag "${{ github.ref_name }}" \
-            --release-bundle-run "${{ needs.resolve-release-images.outputs.rc_run_id }}" \
-            --production-url "${{ steps.production-target.outputs.public_url }}" \
+            --deploy-run "$EVIDENCE_DEPLOY_RUN" \
+            --tag "$EVIDENCE_TAG" \
+            --release-bundle-run "$EVIDENCE_RELEASE_BUNDLE_RUN" \
+            --production-url "$EVIDENCE_PRODUCTION_URL" \
             --output-dir release-evidence-bundle
 
       - name: Record release evidence bundle follow-up command
         if: always() && steps.bundle.outcome != 'success'
+        env:
+          EVIDENCE_DEPLOY_RUN: ${{ github.run_id }}
+          EVIDENCE_TAG: ${{ github.ref_name }}
+          EVIDENCE_RELEASE_BUNDLE_RUN: ${{ needs.resolve-release-images.outputs.rc_run_id }}
+          EVIDENCE_PRODUCTION_URL: ${{ steps.production-target.outputs.public_url }}
         run: |
           {
             echo "## Release Evidence Bundle Follow-up"
@@ -1258,7 +1280,7 @@ jobs:
             echo "Current-run artifact download was unavailable or incomplete during this workflow."
             echo "Re-run after the deploy completes from a local shell in the artifact directory that contains \`release-evidence.json\`:"
             echo ""
-            echo '\`npm run release:evidence-bundle -- --deploy-run "${{ github.run_id }}" --tag "${{ github.ref_name }}" --release-bundle-run "${{ needs.resolve-release-images.outputs.rc_run_id }}" --production-url "${{ steps.production-target.outputs.public_url }}" --output-dir release-evidence-bundle\`'
+            printf '\`npm run release:evidence-bundle -- --deploy-run "%s" --tag "%s" --release-bundle-run "%s" --production-url "%s" --output-dir release-evidence-bundle\`\n' "$EVIDENCE_DEPLOY_RUN" "$EVIDENCE_TAG" "$EVIDENCE_RELEASE_BUNDLE_RUN" "$EVIDENCE_PRODUCTION_URL"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Generate deploy brief

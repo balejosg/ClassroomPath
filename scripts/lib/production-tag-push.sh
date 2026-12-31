@@ -37,6 +37,31 @@ production_tag_push_require_key() {
   export PRODUCTION_TAG_PUSH_KEY_PATH
 }
 
+production_tag_verify_local_annotated_tag() {
+  local tag_name="${1:-}"
+  local expected_sha="${2:-}"
+  local ref=""
+  local object_type=""
+  local tagged_commit=""
+
+  if [ -z "$tag_name" ] || [[ ! "$tag_name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+    die "production tag name contains unsupported characters" 1
+  fi
+  if [[ ! "$expected_sha" =~ ^[0-9a-f]{40}$ ]]; then
+    die "expected production tag commit must be a full lowercase 40-character SHA" 1
+  fi
+
+  ref="refs/tags/$tag_name"
+  object_type="$(git cat-file -t "$ref" 2>/dev/null || true)"
+  if [ "$object_type" != "tag" ]; then
+    die "Local production tag $tag_name is not an annotated tag" 1
+  fi
+  tagged_commit="$(git rev-parse "$ref^{commit}" 2>/dev/null || true)"
+  if [ "$tagged_commit" != "$expected_sha" ]; then
+    die "Local production tag $tag_name points at ${tagged_commit:-missing}, expected $expected_sha" 1
+  fi
+}
+
 production_tag_push_remote() {
   local tag_name="${1:-}"
   shift || true
@@ -87,7 +112,7 @@ production_tag_push_remote() {
   printf -v quoted_key_path '%q' "$key_path"
   printf -v quoted_known_hosts '%q' "$PRODUCTION_TAG_PUSH_KNOWN_HOSTS_FILE"
   local ssh_command
-  ssh_command="ssh -i $quoted_key_path -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$quoted_known_hosts -o BatchMode=yes"
+  ssh_command="ssh -F /dev/null -i $quoted_key_path -o GlobalKnownHostsFile=/dev/null -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$quoted_known_hosts -o BatchMode=yes"
 
   local push_args=(push)
   if [ -n "$dry_run" ]; then
@@ -95,8 +120,11 @@ production_tag_push_remote() {
   fi
 
   GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="$ssh_command" \
-    git -c "core.sshCommand=$ssh_command" \
+    git -c core.hooksPath=/dev/null \
+      -c "core.sshCommand=$ssh_command" \
       "${push_args[@]}" \
+      --no-recurse-submodules \
+      -- \
       "git@github.com:${remote_path}.git" \
       "${source_ref}:refs/tags/${tag_name}"
 }
