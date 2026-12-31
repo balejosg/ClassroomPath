@@ -20,9 +20,12 @@ import {
   ALLOWED_MESSAGES,
   GATEWAY_RATE_LIMIT_BUCKETS,
   buildFilterConditions,
+  buildSessionFilterConditions,
+  buildSessionStatements,
   collectRateLimitBuckets,
   collectReasonCodes,
   collectRouteSegments,
+  collectTableNames,
   collectTrpcProcedureNames,
   extractSegmentsFromLiteral,
   renderGeneratedFilter,
@@ -86,6 +89,16 @@ function createMiniGeneratorRoot(t: { after: (fn: () => void) => void }): string
     root,
     'upstream/openpath/api/src/app-middleware.ts',
     "export const route = '/api/items';\ncreateRateLimiter('global', {});\n"
+  );
+  writeFile(
+    root,
+    'api/src/db/schema.ts',
+    "export const cpDemo = pgTable('cp_demo', { id: integer('id') });\n"
+  );
+  writeFile(
+    root,
+    'upstream/openpath/domain-db/src/schema.ts',
+    "export const machines = pgTable('machines', { id: integer('id') });\n"
   );
   writeFile(
     root,
@@ -319,6 +332,16 @@ test('trpc extraction fails loudly on router shapes it does not understand', (t)
   const root = createTempRoot(t);
   writeFile(
     root,
+    'api/src/db/schema.ts',
+    "export const cpDemo = pgTable('cp_demo', { id: integer('id') });\n"
+  );
+  writeFile(
+    root,
+    'upstream/openpath/domain-db/src/schema.ts',
+    "export const machines = pgTable('machines', { id: integer('id') });\n"
+  );
+  writeFile(
+    root,
     'api/src/trpc/router.ts',
     `import { router } from './trpc.js';
 const procedures = getProcedures();
@@ -504,4 +527,104 @@ test('generated filter keeps the three separate discard conditions', () => {
   const generated = parseYaml(readFileSync(GENERATED_PATH, 'utf8'));
   assert.equal(generated.processors.filter.error_mode, 'silent');
   assert.deepEqual(generated.processors.filter.logs.log_record, conditions);
+});
+
+test('table allow-list comes from pgTable literals in both database schemas', () => {
+  const tables = collectTableNames();
+  assert.ok(tables.length > 20, `expected schema tables, got ${tables.length}`);
+  for (const table of [
+    'machines',
+    'users',
+    'classrooms',
+    'whitelist_groups',
+    'cp_organizations',
+    'cp_memberships',
+    'cp_audit_events',
+  ]) {
+    assert.ok(tables.includes(table), `missing schema table ${table}`);
+  }
+  assert.equal(new Set(tables).size, tables.length);
+  assert.deepEqual([...tables].sort(), tables);
+});
+
+test('table extraction fails with location on missing files, non-literals and empty schemas', (t) => {
+  const missing = createTempRoot(t);
+  writeFile(missing, 'api/src/db/schema.ts', "export const cpDemo = pgTable('cp_demo', {});\n");
+  assert.throws(
+    () => collectTableNames(missing),
+    /Database schema source not found: upstream\/openpath\/domain-db\/src\/schema\.ts/u
+  );
+
+  const nonLiteral = createTempRoot(t);
+  writeFile(
+    nonLiteral,
+    'api/src/db/schema.ts',
+    "const tableName = 'demo';\nexport const cpDemo = pgTable(tableName, {});\n"
+  );
+  writeFile(
+    nonLiteral,
+    'upstream/openpath/domain-db/src/schema.ts',
+    "export const machines = pgTable('machines', {});\n"
+  );
+  assert.throws(
+    () => collectTableNames(nonLiteral),
+    /pgTable first argument must be a string literal in api\/src\/db\/schema\.ts:2:/u
+  );
+
+  const empty = createTempRoot(t);
+  writeFile(empty, 'api/src/db/schema.ts', 'export const placeholder = 1;\n');
+  writeFile(empty, 'upstream/openpath/domain-db/src/schema.ts', 'export const other = 2;\n');
+  assert.throws(
+    () => collectTableNames(empty),
+    /No pgTable\(\) table names found in api\/src\/db\/schema\.ts, upstream\/openpath\/domain-db\/src\/schema\.ts/u
+  );
+});
+
+test('generated sessions processors close the table allow-list and keep only allowed session fields', async () => {
+  const generated = parseYaml(readFileSync(GENERATED_PATH, 'utf8'));
+  const transform = generated.processors['transform/sessions'];
+  assert.equal(transform.error_mode, 'silent');
+  assert.deepEqual(
+    transform.log_statements.map((entry: { context: string }) => entry.context),
+    ['resource', 'log']
+  );
+  const statements: string[] = transform.log_statements[1].statements;
+  assert.ok(statements.some((statement) => statement === 'set(body, "Database session sample")'));
+  assert.ok(
+    statements.some((statement) => statement.includes('postgresql.blocking.lock.relation'))
+  );
+  assert.ok(statements.some((statement) => statement.includes('db.collection.name')));
+  assert.ok(statements.some((statement) => statement.includes('db.operation.name')));
+  for (const table of ['machines', 'users', 'classrooms', 'cp_organizations']) {
+    assert.ok(
+      statements.some(
+        (statement) =>
+          statement.includes('postgresql.blocking.lock.relation') && statement.includes(table)
+      ),
+      `missing relation allow-list entry ${table}`
+    );
+  }
+  assert.ok(
+    statements.some(
+      (statement) =>
+        statement.startsWith('set(attributes["postgresql.blocking.lock.relation"], "unlisted")') &&
+        statement.includes('cache["postgresql.blocking.lock.relation"]')
+    )
+  );
+  assert.ok(
+    statements.some(
+      (statement) =>
+        statement.startsWith('set(attributes["db.collection.name"], "unlisted")') &&
+        statement.includes('IsString(cache["q_table"])')
+    )
+  );
+  const filter = generated.processors['filter/sessions'];
+  assert.equal(filter.error_mode, 'silent');
+  assert.deepEqual(filter.logs.log_record, buildSessionFilterConditions());
+  assert.equal(filter.logs.log_record.length, 3);
+
+  const built = buildSessionStatements({ tables: ['machines'] });
+  assert.ok(
+    built.some((statement) => statement.includes('IsMatch(cache["q_table"], "^(?:machines)$")'))
+  );
 });

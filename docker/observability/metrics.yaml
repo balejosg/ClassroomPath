@@ -1,0 +1,136 @@
+# Optional metrics configuration for the ClassroomPath observability Collector.
+# Loaded only together with collector.yaml and log-filter.generated.yaml when
+# PostgreSQL monitoring credentials are configured.
+
+receivers:
+  host_metrics:
+    collection_interval: ${env:OBSERVABILITY_METRICS_INTERVAL:-60s}
+    scrapers:
+      cpu:
+      load:
+      memory:
+      disk:
+        include:
+          devices: ['^(sd[a-z]{1,2}|vd[a-z]|nvme[0-9]+n[0-9]+)$']
+          match_type: regexp
+      filesystem:
+        # A Docker volume is mounted as a bind mount; without this the Collector
+        # silently discards the /state volume and no filesystem metrics appear.
+        include_virtual_filesystems: true
+        include_mount_points:
+          mount_points: [/state]
+          match_type: strict
+      system:
+  postgresql/metrics:
+    endpoint: ${env:OBSERVABILITY_PG_ENDPOINT}
+    username: ${env:OBSERVABILITY_PG_USER}
+    password: ${env:OBSERVABILITY_PG_PASSWORD}
+    databases:
+      - ${env:OBSERVABILITY_PG_DATABASE}
+    # Without connect_database the receiver connects to the postgres database
+    # and cannot translate the blocked table name.
+    connect_database: ${env:OBSERVABILITY_PG_DATABASE}
+    collection_interval: ${env:OBSERVABILITY_METRICS_INTERVAL:-60s}
+    timeout: 10s
+    tls: { insecure: true }
+    metrics:
+      postgresql.bgwriter.buffers.allocated: { enabled: false }
+      postgresql.bgwriter.buffers.writes: { enabled: false }
+      postgresql.bgwriter.checkpoint.count: { enabled: false }
+      postgresql.bgwriter.duration: { enabled: false }
+      postgresql.bgwriter.maxwritten: { enabled: false }
+      postgresql.blocks_read: { enabled: false }
+      postgresql.database.count: { enabled: false }
+      postgresql.index.scans: { enabled: false }
+      postgresql.index.size: { enabled: false }
+      postgresql.operations: { enabled: false }
+      postgresql.replication.data_delay: { enabled: false }
+      postgresql.rows: { enabled: false }
+      postgresql.table.count: { enabled: false }
+      postgresql.table.size: { enabled: false }
+      postgresql.table.vacuum.count: { enabled: false }
+      postgresql.wal.age: { enabled: false }
+      postgresql.wal.lag: { enabled: false }
+      postgresql.blks_hit: { enabled: true }
+      postgresql.blks_read: { enabled: true }
+      postgresql.deadlocks: { enabled: true }
+  postgresql/sessions:
+    endpoint: ${env:OBSERVABILITY_PG_ENDPOINT}
+    username: ${env:OBSERVABILITY_PG_USER}
+    password: ${env:OBSERVABILITY_PG_PASSWORD}
+    # Without connect_database the receiver connects to the postgres database
+    # and cannot translate the blocked table name.
+    connect_database: ${env:OBSERVABILITY_PG_DATABASE}
+    collection_interval: ${env:OBSERVABILITY_SESSIONS_INTERVAL:-15s}
+    timeout: 10s
+    tls: { insecure: true }
+    events:
+      db.server.query_sample: { enabled: true }
+    query_sample_collection:
+      max_rows_per_query: 100
+
+processors:
+  transform/metrics:
+    error_mode: silent
+    metric_statements:
+      - context: resource
+        statements:
+          - 'set(attributes, {})'
+      - context: datapoint
+        statements:
+          - 'set(cache, attributes)'
+          - 'set(attributes, {})'
+          - 'set(attributes["state"], cache["state"]) where IsString(cache["state"]) and IsMatch(cache["state"], "^(?:user|system|nice|idle|wait|interrupt|softirq|steal|used|free|reserved|cached|buffered|inactive|slab_reclaimable|slab_unreclaimable)$")'
+          - 'set(attributes["direction"], cache["direction"]) where IsString(cache["direction"]) and IsMatch(cache["direction"], "^(?:read|write)$")'
+          - 'set(attributes["device"], cache["device"]) where IsString(cache["device"]) and IsMatch(cache["device"], "^(?:sd[a-z]{1,2}|vd[a-z]|nvme[0-9]{1,2}n[0-9]{1,2})$")'
+  filter/metrics:
+    error_mode: silent
+    metrics:
+      metric:
+        - 'IsMatch(name, "^(?:system\\.cpu\\.time|system\\.cpu\\.logical\\.count|system\\.cpu\\.load_average\\.(?:1|5|15)m|system\\.memory\\.usage|system\\.disk\\.(?:io|operations|io_time)|system\\.filesystem\\.(?:usage|inodes\\.usage)|system\\.uptime|postgresql\\.(?:backends|connection\\.max|commits|rollbacks|deadlocks|db_size|blks_hit|blks_read))$") == false'
+  resource/host:
+    attributes:
+      - { key: service.name, value: host, action: upsert }
+      - {
+          key: deployment.environment.name,
+          value: '${env:OBSERVABILITY_ENVIRONMENT}',
+          action: upsert,
+        }
+  resource/postgresql:
+    attributes:
+      - { key: service.name, value: postgresql, action: upsert }
+      - {
+          key: deployment.environment.name,
+          value: '${env:OBSERVABILITY_ENVIRONMENT}',
+          action: upsert,
+        }
+
+exporters:
+  otlp_http/metrics:
+    endpoint: ${env:OBSERVABILITY_OTLP_ENDPOINT}
+    auth:
+      authenticator: basic_auth/otlp
+    # Metrics use an in-memory queue. A stale metric is worthless, so an export
+    # failure must never block the Collector or the log pipeline.
+    sending_queue:
+      enabled: true
+    retry_on_failure:
+      enabled: true
+      initial_interval: 1s
+      max_interval: 30s
+      max_elapsed_time: 5m
+
+service:
+  pipelines:
+    metrics/host:
+      receivers: [host_metrics]
+      processors: [memory_limiter, transform/metrics, filter/metrics, resource/host]
+      exporters: [otlp_http/metrics]
+    metrics/postgresql:
+      receivers: [postgresql/metrics]
+      processors: [memory_limiter, transform/metrics, filter/metrics, resource/postgresql]
+      exporters: [otlp_http/metrics]
+    logs/sessions:
+      receivers: [postgresql/sessions]
+      processors: [memory_limiter, transform/sessions, filter/sessions, resource/postgresql]
+      exporters: [otlp_http]

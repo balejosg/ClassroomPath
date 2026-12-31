@@ -1,0 +1,18 @@
+# Overlay for the optional metrics pipelines. Use together with
+# docker-compose.yml; the image and container hardening stay defined there.
+services:
+  collector:
+    command:
+      - --config=/etc/otelcol-contrib/collector.yaml
+      - --config=/etc/otelcol-contrib/log-filter.generated.yaml
+      - --config=/etc/otelcol-contrib/metrics.yaml
+      - --feature-gates=stanza.synchronousLogEmitter
+    environment:
+      OBSERVABILITY_PG_ENDPOINT: ${OBSERVABILITY_PG_ENDPOINT:-host.docker.internal:5432}
+      OBSERVABILITY_PG_USER: ${OBSERVABILITY_PG_USER:?OBSERVABILITY_PG_USER is required}
+      OBSERVABILITY_PG_PASSWORD: ${OBSERVABILITY_PG_PASSWORD:?OBSERVABILITY_PG_PASSWORD is required}
+      OBSERVABILITY_PG_DATABASE: ${OBSERVABILITY_PG_DATABASE:?OBSERVABILITY_PG_DATABASE is required}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    volumes:
+      - ./metrics.yaml:/etc/otelcol-contrib/metrics.yaml:ro

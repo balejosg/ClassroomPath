@@ -64,6 +64,13 @@ small allow-list and sends it over OTLP/HTTP. It lives in its own Compose projec
 (`docker/observability/docker-compose.yml`) so it never affects the application stack, deploys or
 rollbacks. The generated allow-lists are in `docker/observability/log-filter.generated.yaml`
 (`npm run observability:filter` rewrites them, `npm run observability:filter:check` checks them).
+The same generated file also carries the PostgreSQL session transform and filter, whose table
+allow-list comes from the `pgTable(...)` declarations in both database schemas.
+
+Optional server and PostgreSQL metrics live in `docker/observability/metrics.yaml` and are added by
+the overlay `docker/observability/docker-compose.metrics.yml`. The overlay only changes the
+Collector service, uses an in-memory queue for metrics so a rejected metrics token cannot block
+logs, and keeps the image and container hardening in the base Compose file.
 
 Configuration is a file owned by the deploying user outside the checkout,
 `<deploy root>/observability.env` (for staging `/srv/classroompath/observability.env`), with mode
@@ -79,6 +86,21 @@ observability is not configured and exits 0 without starting anything. With it c
 script checks the log volumes and disk, validates the Collector configuration, starts the project
 and checks that the container stays running. Deploys call it as a best-effort last phase.
 
+Metrics stay off unless all three PostgreSQL variables are present in `observability.env`:
+`OBSERVABILITY_PG_USER`, `OBSERVABILITY_PG_PASSWORD` and `OBSERVABILITY_PG_DATABASE`
+(`OBSERVABILITY_PG_ENDPOINT` is optional and defaults to `host.docker.internal:5432` in the
+overlay). With all three the start script uses both Compose files and validates the three Collector
+files. With only one or two it names the missing variables and starts logs only. It never prints
+the database user or password. Create or rotate the read-only database role manually once with:
+
+```bash
+bash scripts/provision-observability-db-user.sh
+```
+
+The script is idempotent, writes the three database variables atomically to `observability.env`
+with mode `0600`, and verifies that the role can read `pg_stat_database` but no application table.
+It does not restart the Collector; run `scripts/start-observability.sh` afterwards.
+
 Start, inspect and stop it manually:
 
 ```bash
@@ -92,9 +114,11 @@ docker compose --env-file /srv/classroompath/observability.env \
 ```
 
 The last command stops the Collector without removing its state volume (`classroompath-observability-state`)
-or the API log volumes. The leak smoke test is `npm run test:observability-leak`; before bumping the Collector image version,
-repeat that test and its small-queue restart phase because the feature gate and filter behavior must
-still hold.
+or the API log volumes. When metrics are enabled, pass both Compose files to the manual commands:
+`-f docker/observability/docker-compose.yml -f docker/observability/docker-compose.metrics.yml`.
+The leak smoke test is `npm run test:observability-leak`; it includes the log, queue, metrics and
+PostgreSQL session phases. Before bumping the Collector image version, repeat that test because the
+feature gate, filter and session receiver behavior must still hold.
 
 ## Nginx Proxy Manager Setup
 

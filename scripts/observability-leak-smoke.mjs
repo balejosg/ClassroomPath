@@ -163,39 +163,6 @@ function parseAttributeValue(value) {
   return value;
 }
 
-function readReceivedRecords(filePath) {
-  if (!statSync(filePath, { throwIfNoEntry: false })?.isFile()) return [];
-  const records = [];
-  for (const line of readFileSync(filePath, 'utf8').split(/\r?\n/u)) {
-    if (!line.trim()) continue;
-    const payload = JSON.parse(line);
-    for (const resourceLogs of payload.resourceLogs ?? []) {
-      const resource = {};
-      for (const attribute of resourceLogs.resource?.attributes ?? []) {
-        resource[attribute.key] = parseAttributeValue(attribute.value);
-      }
-      for (const scopeLogs of resourceLogs.scopeLogs ?? []) {
-        for (const record of scopeLogs.logRecords ?? []) {
-          const attributes = {};
-          for (const attribute of record.attributes ?? []) {
-            attributes[attribute.key] = parseAttributeValue(attribute.value);
-          }
-          records.push({
-            resource,
-            body: parseAttributeValue(record.body),
-            severityText: record.severityText,
-            severityNumber: record.severityNumber,
-            timeUnixNano: record.timeUnixNano,
-            observedTimeUnixNano: record.observedTimeUnixNano,
-            attributes,
-          });
-        }
-      }
-    }
-  }
-  return records;
-}
-
 function stateQueueText(containerName) {
   // The sending queue is the file the exporter keeps under /state; the
   // receiver's own offset database is not the outgoing queue.
@@ -1505,6 +1472,1295 @@ function assertQueuePhase({ tempRoot, marks, prefix, network, names }) {
   };
 }
 
+const REAL_METRICS_CONFIG = resolve(PROJECT_ROOT, 'docker/observability/metrics.yaml');
+const PROVISION_DB_USER_SCRIPT = resolve(
+  PROJECT_ROOT,
+  'scripts/provision-observability-db-user.sh'
+);
+const POSTGRES_IMAGE = 'postgres:16-alpine';
+
+const EXPECTED_METRIC_NAMES = [
+  'postgresql.backends',
+  'postgresql.blks_hit',
+  'postgresql.blks_read',
+  'postgresql.commits',
+  'postgresql.connection.max',
+  'postgresql.db_size',
+  'postgresql.deadlocks',
+  'postgresql.rollbacks',
+  'system.cpu.load_average.15m',
+  'system.cpu.load_average.1m',
+  'system.cpu.load_average.5m',
+  'system.cpu.logical.count',
+  'system.cpu.time',
+  'system.disk.io',
+  'system.disk.io_time',
+  'system.disk.operations',
+  'system.filesystem.inodes.usage',
+  'system.filesystem.usage',
+  'system.memory.usage',
+  'system.uptime',
+].sort();
+
+const EXPECTED_METRIC_ATTRIBUTE_KEYS = ['device', 'direction', 'state'];
+
+const EXPECTED_SESSION_ATTRIBUTE_KEYS = [
+  'db.collection.name',
+  'db.operation.name',
+  'postgresql.backend.type',
+  'postgresql.blocking.lock.mode',
+  'postgresql.blocking.lock.relation',
+  'postgresql.blocking.lock.type',
+  'postgresql.blocking.pids',
+  'postgresql.blocking.transaction.start_time',
+  'postgresql.blocking.wait_duration',
+  'postgresql.pid',
+  'postgresql.state',
+  'postgresql.total_exec_time',
+  'postgresql.wait_event',
+  'postgresql.wait_event_type',
+].sort();
+
+const ALLOWED_METRIC_STATES = new Set([
+  'user',
+  'system',
+  'nice',
+  'idle',
+  'wait',
+  'interrupt',
+  'softirq',
+  'steal',
+  'used',
+  'free',
+  'reserved',
+  'cached',
+  'buffered',
+  'inactive',
+  'slab_reclaimable',
+  'slab_unreclaimable',
+]);
+const ALLOWED_DEVICE_PATTERN = /^(?:sd[a-z]{1,2}|vd[a-z]|nvme[0-9]{1,2}n[0-9]{1,2})$/u;
+
+function shellQuote(value) {
+  return `'${String(value).replaceAll("'", "'\\''")}'`;
+}
+
+function readAttributeMap(attributes) {
+  const result = {};
+  for (const attribute of attributes ?? []) {
+    result[attribute.key] = parseAttributeValue(attribute.value);
+  }
+  return result;
+}
+
+function readReceivedRecords(filePath) {
+  if (!statSync(filePath, { throwIfNoEntry: false })?.isFile()) return [];
+  const records = [];
+  for (const line of readFileSync(filePath, 'utf8').split(/\r?\n/u)) {
+    if (!line.trim()) continue;
+    const payload = JSON.parse(line);
+    if (!payload) continue;
+    for (const resourceLogs of payload.resourceLogs ?? []) {
+      const resource = readAttributeMap(resourceLogs.resource?.attributes);
+      for (const scopeLogs of resourceLogs.scopeLogs ?? []) {
+        for (const record of scopeLogs.logRecords ?? []) {
+          const attributes = readAttributeMap(record.attributes);
+          records.push({
+            resource,
+            body: parseAttributeValue(record.body),
+            eventName: record.eventName,
+            severityText: record.severityText,
+            severityNumber: record.severityNumber,
+            timeUnixNano: record.timeUnixNano,
+            observedTimeUnixNano: record.observedTimeUnixNano,
+            attributes,
+          });
+        }
+      }
+    }
+  }
+  return records;
+}
+
+function readReceivedMetrics(filePath) {
+  if (!statSync(filePath, { throwIfNoEntry: false })?.isFile()) return [];
+  const points = [];
+  for (const line of readFileSync(filePath, 'utf8').split(/\r?\n/u)) {
+    if (!line.trim()) continue;
+    const payload = JSON.parse(line);
+    if (!payload) continue;
+    for (const resourceMetrics of payload.resourceMetrics ?? []) {
+      const resource = readAttributeMap(resourceMetrics.resource?.attributes);
+      for (const scopeMetrics of resourceMetrics.scopeMetrics ?? []) {
+        for (const metric of scopeMetrics.metrics ?? []) {
+          for (const kind of ['gauge', 'sum']) {
+            for (const dataPoint of metric[kind]?.dataPoints ?? []) {
+              points.push({
+                resource,
+                name: metric.name,
+                kind,
+                attributes: readAttributeMap(dataPoint.attributes),
+                timeUnixNano: dataPoint.timeUnixNano,
+                value:
+                  dataPoint.asInt !== undefined
+                    ? Number(dataPoint.asInt)
+                    : dataPoint.asDouble !== undefined
+                      ? Number(dataPoint.asDouble)
+                      : undefined,
+              });
+            }
+          }
+        }
+      }
+    }
+  }
+  return points;
+}
+
+function stateVolumeTarText(containerName) {
+  const result = docker(['cp', `${containerName}:/state`, '-'], { encoding: 'buffer' });
+  if (result.status !== 0) {
+    const stderr = Buffer.isBuffer(result.stderr)
+      ? result.stderr.toString('utf8')
+      : String(result.stderr ?? '');
+    throw new Error(
+      `docker cp ${containerName}:/state - failed (status ${String(result.status)}): ${stderr.trim() || result.error || ''}`
+    );
+  }
+  return result.stdout.toString('latin1');
+}
+
+function createMetricsDestinationConfig(filePath, { includeMetrics }) {
+  const lines = [
+    'receivers:',
+    '  otlp:',
+    '    protocols:',
+    '      http:',
+    '        endpoint: 0.0.0.0:4318',
+    'exporters:',
+    '  file:',
+    '    path: /out/received.jsonl',
+    '    flush_interval: 100ms',
+    'service:',
+    '  telemetry:',
+    '    logs:',
+    '      level: warn',
+    '    metrics:',
+    '      level: none',
+    '  pipelines:',
+    '    logs:',
+    '      receivers: [otlp]',
+    '      exporters: [file]',
+  ];
+  if (includeMetrics) {
+    lines.push('    metrics:', '      receivers: [otlp]', '      exporters: [file]');
+  }
+  writeFileSync(filePath, `${lines.join('\n')}\n`, { mode: 0o644 });
+}
+
+/**
+ * @param {string} filePath
+ * @param {{ endpoint: string, token: string, environment?: string, metricsInterval?: string, sessionsInterval?: string, extraLines?: string[] }} options
+ */
+function writeMetricsEnvFile(
+  filePath,
+  {
+    endpoint,
+    token,
+    environment = 'staging',
+    metricsInterval = '1s',
+    sessionsInterval = '1s',
+    extraLines = [],
+  }
+) {
+  writeFileSync(
+    filePath,
+    [
+      `OBSERVABILITY_OTLP_ENDPOINT=${endpoint}`,
+      'OBSERVABILITY_OTLP_USER=smoke-user',
+      `OBSERVABILITY_OTLP_TOKEN=${token}`,
+      `OBSERVABILITY_ENVIRONMENT=${environment}`,
+      `OBSERVABILITY_METRICS_INTERVAL=${metricsInterval}`,
+      `OBSERVABILITY_SESSIONS_INTERVAL=${sessionsInterval}`,
+      ...extraLines,
+      '',
+    ].join('\n'),
+    { mode: 0o600 }
+  );
+}
+
+function envFileValue(filePath, key) {
+  for (const line of readFileSync(filePath, 'utf8').split(/\r?\n/u)) {
+    if (line.startsWith(`${key}=`)) return line.slice(key.length + 1);
+  }
+  return undefined;
+}
+
+function copyEnvFileWithEndpoint(sourcePath, targetPath, endpoint) {
+  const lines = readFileSync(sourcePath, 'utf8').split(/\r?\n/u);
+  let replaced = false;
+  const output = lines.map((line) => {
+    if (line.startsWith('OBSERVABILITY_OTLP_ENDPOINT=')) {
+      replaced = true;
+      return `OBSERVABILITY_OTLP_ENDPOINT=${endpoint}`;
+    }
+    return line;
+  });
+  if (!replaced) output.unshift(`OBSERVABILITY_OTLP_ENDPOINT=${endpoint}`);
+  writeFileSync(targetPath, output.join('\n'), { mode: 0o600 });
+}
+
+function createMetricsMarks() {
+  const suffix = randomBytes(4).toString('hex');
+  const marks = {
+    suffix,
+    email1: `alumno.${suffix}@example.invalid`,
+    email2: `profe.${suffix}@example.invalid`,
+    hostHyphen: `portatil-maria-${suffix}`,
+    hostPlain: `pc_lucia_${suffix}`,
+    tablePlain: `tabla_ajena_${suffix}`,
+    tableHyphen: `tabla-ajena-${suffix}`,
+    indexMachinePlain: `idx_maquinas_${suffix}`,
+    indexMachineHyphen: `idx-maquinas-${suffix}`,
+    indexForeignPlain: `idx_ajeno_${suffix}`,
+    indexForeignHyphen: `idx-ajeno-${suffix}`,
+    ownerPlain: `owner_${suffix}`,
+    ownerHyphen: `owner-${suffix}`,
+    commentPlain: `comentario_${suffix}`,
+    commentHyphen: `comentario-${suffix}`,
+    valuePlain: `valor_${suffix}`,
+    valueHyphen: `valor-${suffix}`,
+    envToken: `metrics-env-token-${suffix}`,
+    inactiveApp: `inactiva_${suffix}`,
+    foreignBlockerApp: `bloqueo_${suffix}`,
+    foreignWaiterPlainApp: `portatil_${suffix}`,
+    foreignWaiterHyphenApp: `pc_${suffix}`,
+    foreignWaiterIndexApp: `pc_${suffix}_idx`,
+    sentinelRequestId: `metricsphase_${suffix}`,
+  };
+  marks.marksToCheck = [
+    marks.email1,
+    marks.email2,
+    marks.hostHyphen,
+    marks.hostPlain,
+    marks.tablePlain,
+    marks.tableHyphen,
+    marks.indexMachinePlain,
+    marks.indexMachineHyphen,
+    marks.indexForeignPlain,
+    marks.indexForeignHyphen,
+    marks.ownerPlain,
+    marks.ownerHyphen,
+    marks.commentPlain,
+    marks.commentHyphen,
+    marks.valuePlain,
+    marks.valueHyphen,
+    marks.envToken,
+  ];
+  return marks;
+}
+
+function parseBlockingPids(value) {
+  if (typeof value !== 'string') return [];
+  const match = /^\{([0-9,]*)\}$/u.exec(value);
+  if (!match) return [];
+  return match[1]
+    .split(',')
+    .filter(Boolean)
+    .map((entry) => Number(entry));
+}
+
+function startMetricsDestination({ name, network, configPath, outDir }) {
+  mustDocker([
+    'run',
+    '-d',
+    '--name',
+    name,
+    '--network',
+    network,
+    '--user',
+    '10001:10001',
+    '-v',
+    `${configPath}:/etc/otelcol-contrib/dest.yaml:ro`,
+    '-v',
+    `${outDir}:/out`,
+    collectorImage,
+    '--config',
+    '/etc/otelcol-contrib/dest.yaml',
+  ]);
+  return name;
+}
+
+function startMetricsSourceCollector({
+  name,
+  network,
+  envFile,
+  gatewayLogsDir,
+  apiLogsDir,
+  stateDir,
+}) {
+  mustDocker([
+    'run',
+    '-d',
+    '--name',
+    name,
+    '--network',
+    network,
+    '--user',
+    '10001:10001',
+    '--read-only',
+    '--tmpfs',
+    '/tmp:rw,noexec,nosuid,size=16m',
+    '--env-file',
+    envFile,
+    '-v',
+    `${REAL_CONFIG}:/etc/otelcol-contrib/collector.yaml:ro`,
+    '-v',
+    `${REAL_FILTER}:/etc/otelcol-contrib/log-filter.generated.yaml:ro`,
+    '-v',
+    `${REAL_METRICS_CONFIG}:/etc/otelcol-contrib/metrics.yaml:ro`,
+    '-v',
+    `${gatewayLogsDir}:/logs/gateway:ro`,
+    '-v',
+    `${apiLogsDir}:/logs/api:ro`,
+    '-v',
+    `${stateDir}:/state`,
+    collectorImage,
+    '--config',
+    '/etc/otelcol-contrib/collector.yaml',
+    '--config',
+    '/etc/otelcol-contrib/log-filter.generated.yaml',
+    '--config',
+    '/etc/otelcol-contrib/metrics.yaml',
+    '--feature-gates=stanza.synchronousLogEmitter',
+  ]);
+  return name;
+}
+
+function containerStateLine(name) {
+  return mustDocker([
+    'inspect',
+    '--format',
+    '{{.State.Status}} {{.State.Running}} {{.RestartCount}}',
+    name,
+  ]).trim();
+}
+
+function waitForPostgresReady(pgName, database) {
+  waitFor(
+    'PostgreSQL container to accept connections',
+    () => {
+      const result = docker([
+        'exec',
+        pgName,
+        'psql',
+        '-X',
+        '-q',
+        '-U',
+        'postgres',
+        '-d',
+        database,
+        '-c',
+        'SELECT 1',
+      ]);
+      return result.status === 0;
+    },
+    { timeoutMs: 60_000, intervalMs: 250 }
+  );
+}
+
+function runPsql(pgName, database, user, sql) {
+  return mustDocker([
+    'exec',
+    pgName,
+    'psql',
+    '-X',
+    '-q',
+    '-v',
+    'ON_ERROR_STOP=1',
+    '-U',
+    user,
+    '-d',
+    database,
+    '-At',
+    '-F',
+    '|',
+    '-c',
+    sql,
+  ]);
+}
+
+function startDetachedPsql({ pgName, database, user, appName, sql, keepOpen }) {
+  if (keepOpen) {
+    const command = `(printf '%s\\n' ${shellQuote(sql)}; sleep 300) | psql -X -q -U ${shellQuote(user)} -d ${shellQuote(database)}`;
+    mustDocker(['exec', '-d', '-e', `PGAPPNAME=${appName}`, pgName, 'sh', '-c', command]);
+    return;
+  }
+  mustDocker([
+    'exec',
+    '-d',
+    '-e',
+    `PGAPPNAME=${appName}`,
+    pgName,
+    'psql',
+    '-X',
+    '-q',
+    '-v',
+    'ON_ERROR_STOP=1',
+    '-U',
+    user,
+    '-d',
+    database,
+    '-c',
+    sql,
+  ]);
+}
+
+function readFixtureActivity(pgName, database) {
+  const output = mustDocker([
+    'exec',
+    pgName,
+    'psql',
+    '-X',
+    '-q',
+    '-U',
+    'postgres',
+    '-d',
+    database,
+    '-At',
+    '-F',
+    '|',
+    '-c',
+    "SELECT application_name, pid, state, COALESCE(wait_event_type, ''), pg_blocking_pids(pid)::text FROM pg_stat_activity WHERE datname = current_database() AND application_name <> '' ORDER BY pid",
+  ]);
+  const activity = new Map();
+  for (const line of output.split(/\r?\n/u)) {
+    if (!line) continue;
+    const [applicationName, pid, state, waitEventType, blocking] = line.split('|');
+    activity.set(applicationName, {
+      pid: Number(pid),
+      state,
+      waitEventType,
+      blocking: parseBlockingPids(blocking),
+    });
+  }
+  return activity;
+}
+
+function isSessionLogRecord(record) {
+  return record.resource['service.name'] === 'postgresql';
+}
+
+function assertMetricsPhase({ tempRoot, prefix, network, names }) {
+  const startedAt = Date.now();
+  const metricsDir = join(tempRoot, 'metrics');
+  const configDir = join(metricsDir, 'config');
+  const logsRoot = join(metricsDir, 'logs');
+  const outFull = join(metricsDir, 'out-full');
+  const outReject = join(metricsDir, 'out-reject');
+  const outDown = join(metricsDir, 'out-down');
+  const stateMain = join(metricsDir, 'state-main');
+  const stateReject = join(metricsDir, 'state-reject');
+  const stateDown = join(metricsDir, 'state-down');
+  for (const dir of [
+    configDir,
+    join(logsRoot, 'gateway'),
+    join(logsRoot, 'api'),
+    outFull,
+    outReject,
+    outDown,
+    stateMain,
+    stateReject,
+    stateDown,
+  ]) {
+    mkdirSync(dir, { recursive: true });
+  }
+  for (const dir of [outFull, outReject, outDown, stateMain, stateReject, stateDown]) {
+    chmodSync(dir, 0o777);
+  }
+  for (const stateDir of [stateMain, stateReject, stateDown]) {
+    mkdirSync(join(stateDir, 'compaction'), { recursive: true });
+    chmodSync(join(stateDir, 'compaction'), 0o777);
+  }
+  for (const dir of [join(logsRoot, 'gateway'), join(logsRoot, 'api')]) {
+    chmodSync(dir, 0o755);
+  }
+
+  const marks = createMetricsMarks();
+  const database = 'classroompath';
+  const pgName = `${prefix}-mpg`;
+  const fullDestName = `${prefix}-mfull`;
+  const rejectDestName = `${prefix}-mreject`;
+  const mainSourceName = `${prefix}-msrc`;
+  const rejectSourceName = `${prefix}-mrsrc`;
+  const downDestName = `${prefix}-mdown-dest`;
+  const downSourceName = `${prefix}-mdown-src`;
+  names.push(
+    pgName,
+    fullDestName,
+    rejectDestName,
+    mainSourceName,
+    rejectSourceName,
+    downDestName,
+    downSourceName
+  );
+
+  const fixtureSql = [
+    `CREATE TABLE users (id int primary key, name text);`,
+    `INSERT INTO users VALUES (1, ${shellQuote(marks.valuePlain)}), (2, ${shellQuote(marks.valueHyphen)});`,
+    `CREATE TABLE machines (id int primary key, name text);`,
+    `INSERT INTO machines VALUES (1, ${shellQuote(marks.valuePlain)}), (2, ${shellQuote(marks.valueHyphen)});`,
+    `COMMENT ON TABLE machines IS ${shellQuote(`${marks.commentPlain} ${marks.commentHyphen}`)};`,
+    `CREATE INDEX ${marks.indexMachinePlain} ON machines(name);`,
+    `CREATE INDEX "${marks.indexMachineHyphen}" ON machines(id);`,
+    `CREATE ROLE ${marks.ownerPlain} LOGIN;`,
+    `CREATE ROLE "${marks.ownerHyphen}" LOGIN;`,
+    `CREATE TABLE ${marks.tablePlain} (uid int primary key, label text);`,
+    `ALTER TABLE ${marks.tablePlain} OWNER TO ${marks.ownerPlain};`,
+    `INSERT INTO ${marks.tablePlain} VALUES (1, ${shellQuote(marks.valuePlain)});`,
+    `CREATE TABLE "${marks.tableHyphen}" (uid int primary key, label text);`,
+    `ALTER TABLE "${marks.tableHyphen}" OWNER TO "${marks.ownerHyphen}";`,
+    `INSERT INTO "${marks.tableHyphen}" VALUES (1, ${shellQuote(marks.valueHyphen)});`,
+  ];
+
+  const sessionDefinitions = [
+    {
+      key: 'rowBlocker',
+      app: marks.email1,
+      user: 'postgres',
+      keepOpen: true,
+      sql: `BEGIN; UPDATE users SET name = ${shellQuote(marks.valuePlain)} WHERE id = 1; /* ${marks.commentPlain} */`,
+    },
+    {
+      key: 'rowWaiter',
+      app: marks.hostHyphen,
+      user: 'postgres',
+      sql: `UPDATE users SET name = ${shellQuote(marks.valueHyphen)} WHERE id = 1 /* ${marks.commentHyphen} */`,
+    },
+    {
+      key: 'tableBlocker',
+      app: marks.email2,
+      user: 'postgres',
+      keepOpen: true,
+      sql: 'BEGIN; LOCK TABLE machines IN ACCESS EXCLUSIVE MODE;',
+    },
+    {
+      key: 'tableWaiter',
+      app: marks.hostPlain,
+      user: 'postgres',
+      sql: `UPDATE machines SET name = ${shellQuote(marks.valuePlain)} WHERE id = 1`,
+    },
+    {
+      key: 'inactive',
+      app: marks.inactiveApp,
+      user: 'postgres',
+      keepOpen: true,
+      inactive: true,
+      sql: 'SELECT 1;',
+    },
+    {
+      key: 'foreignBlocker',
+      app: marks.foreignBlockerApp,
+      user: 'postgres',
+      keepOpen: true,
+      sql: `BEGIN; LOCK TABLE ${marks.tablePlain}, "${marks.tableHyphen}" IN ACCESS EXCLUSIVE MODE; /* ${marks.commentPlain} ${marks.commentHyphen} */`,
+    },
+    {
+      key: 'foreignWaiterPlain',
+      app: marks.foreignWaiterPlainApp,
+      user: marks.ownerPlain,
+      sql: `UPDATE ${marks.tablePlain} SET label = ${shellQuote(marks.valuePlain)} WHERE uid = 1 /* ${marks.indexForeignPlain} */`,
+    },
+    {
+      key: 'foreignWaiterHyphen',
+      app: marks.foreignWaiterHyphenApp,
+      user: marks.ownerHyphen,
+      sql: `CREATE INDEX "${marks.indexForeignHyphen}" ON "${marks.tableHyphen}"(uid)`,
+    },
+  ];
+
+  const fixtureText = [
+    ...fixtureSql,
+    ...sessionDefinitions.map((session) => `${session.app}\n${session.sql}`),
+  ].join('\n');
+  for (const mark of marks.marksToCheck) {
+    if (mark === marks.envToken) continue;
+    if (!fixtureText.includes(mark)) {
+      throw new Error(`Metrics fixture does not contain mark ${mark}`);
+    }
+  }
+
+  mustDocker([
+    'run',
+    '-d',
+    '--name',
+    pgName,
+    '--network',
+    network,
+    '-e',
+    'POSTGRES_USER=postgres',
+    '-e',
+    'POSTGRES_PASSWORD=fixture-admin-password',
+    '-e',
+    `POSTGRES_DB=${database}`,
+    POSTGRES_IMAGE,
+  ]);
+  waitForPostgresReady(pgName, database);
+  runPsql(pgName, database, 'postgres', fixtureSql.join('\n'));
+
+  for (const session of sessionDefinitions) {
+    startDetachedPsql({
+      pgName,
+      database,
+      user: session.user,
+      appName: session.app,
+      sql: session.sql,
+      keepOpen: Boolean(session.keepOpen),
+    });
+  }
+
+  const expectedSessionApps = new Set(sessionDefinitions.map((session) => session.app));
+  let activity = new Map();
+  waitFor(
+    'blocked database sessions to be visible in pg_stat_activity',
+    () => {
+      activity = readFixtureActivity(pgName, database);
+      if (![...expectedSessionApps].every((app) => activity.has(app))) return false;
+      const rowBlocker = activity.get(marks.email1);
+      const rowWaiter = activity.get(marks.hostHyphen);
+      const tableBlocker = activity.get(marks.email2);
+      const tableWaiter = activity.get(marks.hostPlain);
+      const foreignBlocker = activity.get(marks.foreignBlockerApp);
+      const foreignWaiterPlain = activity.get(marks.foreignWaiterPlainApp);
+      const foreignWaiterHyphen = activity.get(marks.foreignWaiterHyphenApp);
+      if (
+        !rowBlocker ||
+        !rowWaiter ||
+        !tableBlocker ||
+        !tableWaiter ||
+        !foreignBlocker ||
+        !foreignWaiterPlain ||
+        !foreignWaiterHyphen
+      ) {
+        return false;
+      }
+      return (
+        rowWaiter.blocking.includes(rowBlocker.pid) &&
+        tableWaiter.blocking.includes(tableBlocker.pid) &&
+        foreignWaiterPlain.blocking.includes(foreignBlocker.pid) &&
+        foreignWaiterHyphen.blocking.includes(foreignBlocker.pid)
+      );
+    },
+    { timeoutMs: 25_000, intervalMs: 250 }
+  );
+  const expectedPids = {};
+  for (const session of sessionDefinitions) {
+    expectedPids[session.key] = activity.get(session.app).pid;
+  }
+
+  const sentinelLine = JSON.stringify({
+    timestamp: new Date().toISOString(),
+    level: 'info',
+    message: 'HTTP request completed',
+    'service.version': '5'.repeat(40),
+    requestId: marks.sentinelRequestId,
+    'http.request.method': 'GET',
+    'http.route': '/cp/health',
+    'http.response.status_code': 200,
+    durationMs: 1.5,
+    aborted: false,
+    slow: false,
+  });
+  writeFileSync(join(logsRoot, 'gateway/combined.log'), `${sentinelLine}\n`, { mode: 0o644 });
+  writeFileSync(join(logsRoot, 'api/combined.log'), '', { mode: 0o644 });
+
+  const envBase = join(configDir, 'base.env');
+  writeMetricsEnvFile(envBase, {
+    endpoint: `http://${fullDestName}:4318`,
+    token: marks.envToken,
+    extraLines: [`OBSERVABILITY_PG_ENDPOINT=${pgName}:5432`],
+  });
+  const provisionResult = spawnSync('bash', [PROVISION_DB_USER_SCRIPT], {
+    encoding: 'utf8',
+    timeout: 30_000,
+    env: {
+      ...process.env,
+      OBSERVABILITY_ENV_FILE: envBase,
+      POSTGRES_CONTAINER: pgName,
+      OBSERVABILITY_PG_DATABASE: database,
+    },
+  });
+  if (provisionResult.status !== 0) {
+    throw new Error(
+      `Provision script failed in metrics phase: ${provisionResult.stderr || provisionResult.stdout || provisionResult.error}`
+    );
+  }
+  const pgUser = envFileValue(envBase, 'OBSERVABILITY_PG_USER');
+  const pgPassword = envFileValue(envBase, 'OBSERVABILITY_PG_PASSWORD');
+  const pgDatabase = envFileValue(envBase, 'OBSERVABILITY_PG_DATABASE');
+  if (!pgUser || !pgPassword || !pgDatabase) {
+    throw new Error('Provision script did not write all three PostgreSQL variables');
+  }
+  marks.marksToCheck.push(pgPassword);
+
+  const envMain = join(configDir, 'main.env');
+  const envReject = join(configDir, 'reject.env');
+  const envDown = join(configDir, 'down.env');
+  copyEnvFileWithEndpoint(envBase, envMain, `http://${fullDestName}:4318`);
+  copyEnvFileWithEndpoint(envBase, envReject, `http://${rejectDestName}:4318`);
+  copyEnvFileWithEndpoint(envBase, envDown, `http://${downDestName}:4318`);
+
+  const destFullConfig = join(configDir, 'dest-full.yaml');
+  const destRejectConfig = join(configDir, 'dest-reject.yaml');
+  createMetricsDestinationConfig(destFullConfig, { includeMetrics: true });
+  createMetricsDestinationConfig(destRejectConfig, { includeMetrics: false });
+
+  const fullReceivedFile = join(outFull, 'received.jsonl');
+  const rejectReceivedFile = join(outReject, 'received.jsonl');
+  const keptPids = new Set(
+    sessionDefinitions
+      .filter((session) => !session.inactive)
+      .map((session) => expectedPids[session.key])
+  );
+  const inactivePid = expectedPids.inactive;
+
+  // Run the logs-only destination first, while the fixture sessions are alive
+  // and before the database-down phase stops them, so the role's 5-connection
+  // limit is never shared by two Collectors.
+  startMetricsDestination({
+    name: rejectDestName,
+    network,
+    configPath: destRejectConfig,
+    outDir: outReject,
+  });
+  startMetricsSourceCollector({
+    name: rejectSourceName,
+    network,
+    envFile: envReject,
+    gatewayLogsDir: join(logsRoot, 'gateway'),
+    apiLogsDir: join(logsRoot, 'api'),
+    stateDir: stateReject,
+  });
+  let rejectReady;
+  try {
+    rejectReady = waitFor(
+      'logs at a destination that rejects metrics',
+      () => {
+        const records = readReceivedRecords(rejectReceivedFile);
+        const sessionPids = new Set(
+          records
+            .filter(isSessionLogRecord)
+            .map((record) => Number(record.attributes['postgresql.pid']))
+        );
+        if (![...keptPids].every((pid) => sessionPids.has(pid))) return null;
+        if (!records.some((record) => record.attributes.requestId === marks.sentinelRequestId)) {
+          return null;
+        }
+        return records;
+      },
+      { timeoutMs: 30_000, intervalMs: 300 }
+    );
+  } catch (error) {
+    const records = readReceivedRecords(rejectReceivedFile);
+    const sessionPids = [
+      ...new Set(
+        records
+          .filter(isSessionLogRecord)
+          .map((record) => Number(record.attributes['postgresql.pid']))
+      ),
+    ].sort((left, right) => left - right);
+    throw new Error(
+      `${error.message}; sessionPids=${sessionPids.join(',')}; keptPids=${[...keptPids].join(',')}; sentinel=${records.some((record) => record.attributes.requestId === marks.sentinelRequestId)}; rejectDestState=${containerStateLine(rejectDestName)}; rejectSourceState=${containerStateLine(rejectSourceName)}; pgConns=${runPsql(pgName, database, 'postgres', "SELECT count(*) FROM pg_stat_activity WHERE usename = 'observability_monitor'")}; sourceLogs=${containerLogs(rejectSourceName)}; destLogs=${containerLogs(rejectDestName)}`
+    );
+  }
+  const rejectMetrics = readReceivedMetrics(rejectReceivedFile);
+  if (rejectMetrics.length !== 0) {
+    throw new Error(`A logs-only destination received ${rejectMetrics.length} metric points`);
+  }
+  const rejectState = containerStateLine(rejectSourceName);
+  if (rejectState !== 'running true 0') {
+    throw new Error(`Logs-only destination source Collector state is ${rejectState}`);
+  }
+  const rejectRaw = readFileSync(rejectReceivedFile, 'utf8');
+  const rejectStateTar = stateVolumeTarText(rejectSourceName);
+  const rejectCollectorLogs = containerLogs(rejectSourceName);
+  const rejectDestinationLogs = containerLogs(rejectDestName);
+  docker(['rm', '-f', '-v', rejectSourceName, rejectDestName], { timeout: 30_000 });
+
+  startMetricsDestination({
+    name: fullDestName,
+    network,
+    configPath: destFullConfig,
+    outDir: outFull,
+  });
+  startMetricsSourceCollector({
+    name: mainSourceName,
+    network,
+    envFile: envMain,
+    gatewayLogsDir: join(logsRoot, 'gateway'),
+    apiLogsDir: join(logsRoot, 'api'),
+    stateDir: stateMain,
+  });
+
+  try {
+    waitFor(
+      'all metrics and session logs from the real Collector configuration',
+      () => {
+        const metrics = readReceivedMetrics(fullReceivedFile);
+        const records = readReceivedRecords(fullReceivedFile);
+        const namesSeen = new Set(metrics.map((metric) => metric.name));
+        if (!EXPECTED_METRIC_NAMES.every((name) => namesSeen.has(name))) return false;
+        const sessionPids = new Set(
+          records
+            .filter(isSessionLogRecord)
+            .map((record) => Number(record.attributes['postgresql.pid']))
+        );
+        if (![...keptPids].every((pid) => sessionPids.has(pid))) return false;
+        return records.some((record) => record.attributes.requestId === marks.sentinelRequestId);
+      },
+      { timeoutMs: 30_000, intervalMs: 300 }
+    );
+  } catch (error) {
+    const metrics = readReceivedMetrics(fullReceivedFile);
+    const records = readReceivedRecords(fullReceivedFile);
+    const namesSeen = [...new Set(metrics.map((metric) => metric.name))].sort();
+    const sessionPids = [
+      ...new Set(
+        records
+          .filter(isSessionLogRecord)
+          .map((record) => Number(record.attributes['postgresql.pid']))
+      ),
+    ].sort((left, right) => left - right);
+    throw new Error(
+      `${error.message}; metricNames=${namesSeen.join(',')}; sessionPids=${sessionPids.join(',')}; keptPids=${[...keptPids].join(',')}; sentinel=${records.some((record) => record.attributes.requestId === marks.sentinelRequestId)}; fullState=${containerStateLine(fullDestName)}; sourceState=${containerStateLine(mainSourceName)}; sourceLogs=${containerLogs(mainSourceName).slice(-3000)}; fullLogs=${containerLogs(fullDestName).slice(-2000)}`
+    );
+  }
+
+  // Database down: stop PostgreSQL, verify three new host scrapes arrive, verify
+  // a fresh Collector starts while the database is down, and verify PostgreSQL
+  // metrics resume after restarting PostgreSQL without restarting the Collector.
+  const mainStateBeforeStop = containerStateLine(mainSourceName);
+  if (mainStateBeforeStop !== 'running true 0') {
+    throw new Error(
+      `Metrics source Collector state before database stop is ${mainStateBeforeStop}`
+    );
+  }
+  mustDocker(['stop', '-t', '1', pgName], { timeout: 30_000 });
+  const stoppedAtMs = Date.now();
+  const stoppedAtNs = BigInt(stoppedAtMs) * 1_000_000n;
+
+  startMetricsDestination({
+    name: downDestName,
+    network,
+    configPath: destFullConfig,
+    outDir: outDown,
+  });
+  const downStartMs = Date.now();
+  const downStartNs = BigInt(downStartMs) * 1_000_000n;
+  startMetricsSourceCollector({
+    name: downSourceName,
+    network,
+    envFile: envDown,
+    gatewayLogsDir: join(logsRoot, 'gateway'),
+    apiLogsDir: join(logsRoot, 'api'),
+    stateDir: stateDown,
+  });
+  const downOutFile = join(outDown, 'received.jsonl');
+  const downMetrics = waitFor(
+    'a Collector started with PostgreSQL down to emit host metrics',
+    () => {
+      const state = containerStateLine(downSourceName);
+      if (state !== 'running true 0') return null;
+      const points = readReceivedMetrics(downOutFile);
+      const freshHost = points.filter(
+        (point) =>
+          point.resource['service.name'] === 'host' &&
+          !point.name.startsWith('postgresql.') &&
+          BigInt(point.timeUnixNano) >= downStartNs
+      );
+      return freshHost.length > 0 ? points : null;
+    },
+    { timeoutMs: 20_000, intervalMs: 300 }
+  );
+  const downStalePostgres = downMetrics.filter(
+    (point) => point.name.startsWith('postgresql.') && BigInt(point.timeUnixNano) > stoppedAtNs
+  );
+
+  const hostTimesAfterStop = waitFor(
+    'three new host scrapes after PostgreSQL stopped',
+    () => {
+      const points = readReceivedMetrics(fullReceivedFile);
+      const times = new Set(
+        points
+          .filter(
+            (point) =>
+              point.resource['service.name'] === 'host' &&
+              point.name === 'system.cpu.load_average.1m' &&
+              BigInt(point.timeUnixNano) > stoppedAtNs
+          )
+          .map((point) => String(point.timeUnixNano))
+      );
+      return times.size >= 3 ? times : null;
+    },
+    { timeoutMs: 20_000, intervalMs: 300 }
+  );
+  const pointsWhileDown = readReceivedMetrics(fullReceivedFile);
+  const postgresWhileDown = pointsWhileDown.filter(
+    (point) => point.name.startsWith('postgresql.') && BigInt(point.timeUnixNano) > stoppedAtNs
+  );
+
+  const downLogsBeforeRemove = containerLogs(downSourceName);
+  const downDestLogs = containerLogs(downDestName);
+  docker(['rm', '-f', '-v', downSourceName, downDestName], { timeout: 30_000 });
+
+  mustDocker(['start', pgName], { timeout: 30_000 });
+  waitForPostgresReady(pgName, database);
+  const restartedAtMs = Date.now();
+  const restartedAtNs = BigInt(restartedAtMs) * 1_000_000n;
+  const recoveredPoints = waitFor(
+    'PostgreSQL metrics to resume after the database starts again',
+    () => {
+      const points = readReceivedMetrics(fullReceivedFile).filter(
+        (point) =>
+          point.name.startsWith('postgresql.') && BigInt(point.timeUnixNano) > restartedAtNs
+      );
+      return points.length > 0 ? points : null;
+    },
+    { timeoutMs: 20_000, intervalMs: 300 }
+  );
+  const mainStateAfterRestart = containerStateLine(mainSourceName);
+  if (mainStateAfterRestart !== 'running true 0') {
+    throw new Error(
+      `Metrics source Collector state after database restart is ${mainStateAfterRestart}`
+    );
+  }
+
+  const finalRecords = readReceivedRecords(fullReceivedFile);
+  const finalMetrics = readReceivedMetrics(fullReceivedFile);
+  const finalRaw = readFileSync(fullReceivedFile, 'utf8');
+  const mainStateTar = stateVolumeTarText(mainSourceName);
+  const mainCollectorLogs = containerLogs(mainSourceName);
+  const fullDestinationLogs = containerLogs(fullDestName);
+  const memoryUsage = mustDocker([
+    'stats',
+    '--no-stream',
+    '--format',
+    '{{.MemUsage}}',
+    mainSourceName,
+  ]).trim();
+
+  const failures = [];
+  assertNoMarks('metrics received records and metrics', finalRaw, marks.marksToCheck, failures);
+  assertNoMarks('logs-only destination received records', rejectRaw, marks.marksToCheck, failures);
+  assertNoMarks('metrics Collector state volume', mainStateTar, marks.marksToCheck, failures);
+  assertNoMarks(
+    'logs-only source Collector state volume',
+    rejectStateTar,
+    marks.marksToCheck,
+    failures
+  );
+  for (const [label, text] of [
+    ['metrics source Collector logs', mainCollectorLogs],
+    ['logs-only source Collector logs', rejectCollectorLogs],
+    ['metrics destination Collector logs', fullDestinationLogs],
+    ['logs-only destination Collector logs', rejectDestinationLogs],
+  ]) {
+    assertNoMarks(label, text, marks.marksToCheck, failures);
+  }
+  assertNoMarks(
+    'Collector logs started with database down',
+    downLogsBeforeRemove,
+    marks.marksToCheck,
+    failures
+  );
+  assertNoMarks(
+    'destination logs for database-down Collector',
+    downDestLogs,
+    marks.marksToCheck,
+    failures
+  );
+
+  if (postgresWhileDown.length > 0) {
+    failures.push(
+      `received ${postgresWhileDown.length} postgresql.* point(s) after the database stopped (${postgresWhileDown
+        .slice(0, 3)
+        .map((point) => `${point.name}@${point.timeUnixNano}`)
+        .join(', ')})`
+    );
+  }
+  if (downStalePostgres.length > 0) {
+    failures.push(
+      `a Collector started with the database down emitted ${downStalePostgres.length} postgresql.* point(s)`
+    );
+  }
+  if (hostTimesAfterStop.size < 3) {
+    failures.push('host metrics did not continue for three scrapes after the database stopped');
+  }
+  if (recoveredPoints.length === 0) {
+    failures.push('PostgreSQL metrics did not resume after the database started again');
+  }
+
+  const seenMetricNames = new Set();
+  const seenMetricAttributeKeys = new Set();
+  const seenSeries = new Set();
+  let filesystemStateSeen = false;
+  for (const point of finalMetrics) {
+    seenMetricNames.add(point.name);
+    const resourceKeys = Object.keys(point.resource).sort();
+    if (
+      JSON.stringify(resourceKeys) !==
+      JSON.stringify(['deployment.environment.name', 'service.name'])
+    ) {
+      failures.push(`unexpected metric resource keys: ${resourceKeys.join(', ')}`);
+    }
+    if (point.resource['deployment.environment.name'] !== 'staging') {
+      failures.push('metric resource is missing staging deployment.environment.name');
+    }
+    const expectedService = point.name.startsWith('postgresql.') ? 'postgresql' : 'host';
+    if (point.resource['service.name'] !== expectedService) {
+      failures.push(
+        `metric ${point.name} has service.name ${String(point.resource['service.name'])} instead of ${expectedService}`
+      );
+    }
+    for (const [key, value] of Object.entries(point.attributes)) {
+      seenMetricAttributeKeys.add(key);
+      if (!EXPECTED_METRIC_ATTRIBUTE_KEYS.includes(key)) {
+        failures.push(`unexpected metric attribute key ${key} on ${point.name}`);
+      }
+      if (key === 'state') {
+        if (!ALLOWED_METRIC_STATES.has(String(value))) {
+          failures.push(`unexpected metric state value ${String(value)} on ${point.name}`);
+        }
+        if (
+          point.name === 'system.filesystem.usage' ||
+          point.name === 'system.filesystem.inodes.usage'
+        ) {
+          filesystemStateSeen = true;
+        }
+      }
+      if (key === 'direction' && !['read', 'write'].includes(String(value))) {
+        failures.push(`unexpected metric direction value ${String(value)} on ${point.name}`);
+      }
+      if (key === 'device' && !ALLOWED_DEVICE_PATTERN.test(String(value))) {
+        failures.push(`unexpected metric device value ${String(value)} on ${point.name}`);
+      }
+    }
+    const seriesKey = JSON.stringify([
+      point.resource['service.name'],
+      point.name,
+      Object.entries(point.attributes).sort(([left], [right]) => left.localeCompare(right)),
+    ]);
+    seenSeries.add(seriesKey);
+  }
+  const missingMetrics = EXPECTED_METRIC_NAMES.filter((name) => !seenMetricNames.has(name));
+  const extraMetrics = [...seenMetricNames].filter((name) => !EXPECTED_METRIC_NAMES.includes(name));
+  if (missingMetrics.length > 0)
+    failures.push(`missing metric names: ${missingMetrics.join(', ')}`);
+  if (extraMetrics.length > 0) failures.push(`unexpected metric names: ${extraMetrics.join(', ')}`);
+  const seenMetricAttributeKeysSorted = [...seenMetricAttributeKeys].sort();
+  if (
+    JSON.stringify(seenMetricAttributeKeysSorted) !==
+    JSON.stringify([...EXPECTED_METRIC_ATTRIBUTE_KEYS].sort())
+  ) {
+    failures.push(
+      `metric attribute keys are ${seenMetricAttributeKeysSorted.join(', ')}, expected ${EXPECTED_METRIC_ATTRIBUTE_KEYS.join(', ')}`
+    );
+  }
+  if (!filesystemStateSeen)
+    failures.push('filesystem state attribute is missing from disk metrics');
+  if (seenSeries.size >= 200) {
+    failures.push(`received ${seenSeries.size} series (must be under 200)`);
+  }
+
+  const sessionRecords = finalRecords.filter(isSessionLogRecord);
+  const sessionRecordsByPid = new Map();
+  const seenSessionAttributeKeys = new Set();
+  for (const record of sessionRecords) {
+    const resourceKeys = Object.keys(record.resource).sort();
+    if (
+      JSON.stringify(resourceKeys) !==
+      JSON.stringify(['deployment.environment.name', 'service.name'])
+    ) {
+      failures.push(`unexpected session resource keys: ${resourceKeys.join(', ')}`);
+    }
+    if (record.resource['service.name'] !== 'postgresql') {
+      failures.push(`session record service.name is ${String(record.resource['service.name'])}`);
+    }
+    if (record.resource['deployment.environment.name'] !== 'staging') {
+      failures.push('session resource is missing staging deployment.environment.name');
+    }
+    if (record.body !== 'Database session sample') {
+      failures.push(`unexpected session body: ${String(record.body)}`);
+    }
+    for (const key of Object.keys(record.attributes)) {
+      seenSessionAttributeKeys.add(key);
+      if (!EXPECTED_SESSION_ATTRIBUTE_KEYS.includes(key)) {
+        failures.push(`unexpected session attribute key ${key}`);
+      }
+    }
+    const pid = Number(record.attributes['postgresql.pid']);
+    if (!sessionRecordsByPid.has(pid)) sessionRecordsByPid.set(pid, []);
+    sessionRecordsByPid.get(pid).push(record);
+  }
+  const missingSessionKeys = EXPECTED_SESSION_ATTRIBUTE_KEYS.filter(
+    (key) => !seenSessionAttributeKeys.has(key)
+  );
+  const extraSessionKeys = [...seenSessionAttributeKeys].filter(
+    (key) => !EXPECTED_SESSION_ATTRIBUTE_KEYS.includes(key)
+  );
+  if (missingSessionKeys.length > 0) {
+    failures.push(`missing session attribute keys: ${missingSessionKeys.join(', ')}`);
+  }
+  if (extraSessionKeys.length > 0) {
+    failures.push(`unexpected session attribute keys: ${extraSessionKeys.join(', ')}`);
+  }
+  if (sessionRecordsByPid.has(inactivePid)) {
+    failures.push('the normal idle session was exported');
+  }
+  for (const pid of keptPids) {
+    if (!sessionRecordsByPid.has(pid))
+      failures.push(`expected session pid ${pid} was not exported`);
+  }
+  const recordsFor = (key) => sessionRecordsByPid.get(expectedPids[key]) ?? [];
+  for (const key of ['rowBlocker', 'tableBlocker', 'foreignBlocker']) {
+    const records = recordsFor(key);
+    if (records.length === 0) {
+      failures.push(`${key} session was not exported`);
+      continue;
+    }
+    for (const record of records) {
+      if (record.attributes['postgresql.state'] !== 'idle in transaction') {
+        failures.push(`${key} session state is ${String(record.attributes['postgresql.state'])}`);
+      }
+      if (Object.hasOwn(record.attributes, 'postgresql.blocking.pids')) {
+        failures.push(`${key} blocker unexpectedly has blocking.pids`);
+      }
+    }
+  }
+  const rowWaiterRecords = recordsFor('rowWaiter');
+  if (
+    rowWaiterRecords.length === 0 ||
+    !rowWaiterRecords.some(
+      (record) =>
+        record.attributes['postgresql.state'] === 'active' &&
+        record.attributes['postgresql.blocking.lock.type'] === 'transactionid' &&
+        parseBlockingPids(record.attributes['postgresql.blocking.pids']).length === 1 &&
+        parseBlockingPids(record.attributes['postgresql.blocking.pids'])[0] ===
+          expectedPids.rowBlocker
+    )
+  ) {
+    failures.push('row lock waiter does not point to the row blocker');
+  }
+  const tableWaiterRecords = recordsFor('tableWaiter');
+  if (
+    tableWaiterRecords.length === 0 ||
+    !tableWaiterRecords.some(
+      (record) =>
+        record.attributes['postgresql.state'] === 'active' &&
+        record.attributes['postgresql.blocking.lock.type'] === 'relation' &&
+        record.attributes['postgresql.blocking.lock.relation'] === 'machines' &&
+        record.attributes['db.collection.name'] === 'machines' &&
+        parseBlockingPids(record.attributes['postgresql.blocking.pids']).length === 1 &&
+        parseBlockingPids(record.attributes['postgresql.blocking.pids'])[0] ===
+          expectedPids.tableBlocker
+    )
+  ) {
+    failures.push('table lock waiter does not point to the table blocker on machines');
+  }
+  for (const key of ['foreignWaiterPlain', 'foreignWaiterHyphen']) {
+    const records = recordsFor(key);
+    if (
+      records.length === 0 ||
+      !records.some(
+        (record) =>
+          record.attributes['postgresql.state'] === 'active' &&
+          record.attributes['postgresql.blocking.lock.type'] === 'relation' &&
+          record.attributes['postgresql.blocking.lock.relation'] === 'unlisted' &&
+          parseBlockingPids(record.attributes['postgresql.blocking.pids']).length === 1 &&
+          parseBlockingPids(record.attributes['postgresql.blocking.pids'])[0] ===
+            expectedPids.foreignBlocker
+      )
+    ) {
+      failures.push(
+        `${key} does not point to the foreign table blocker with relation unlisted: ${JSON.stringify(
+          records.map((record) => ({
+            state: record.attributes['postgresql.state'],
+            pids: record.attributes['postgresql.blocking.pids'],
+            lockType: record.attributes['postgresql.blocking.lock.type'],
+            relation: record.attributes['postgresql.blocking.lock.relation'],
+            operation: record.attributes['db.operation.name'],
+          }))
+        )}`
+      );
+    }
+  }
+  if (
+    !recordsFor('foreignWaiterPlain').some(
+      (record) =>
+        record.attributes['db.collection.name'] === 'unlisted' &&
+        record.attributes['db.operation.name'] === 'UPDATE'
+    )
+  ) {
+    failures.push('unlisted table query did not map db.collection.name to unlisted');
+  }
+  if (
+    !recordsFor('foreignWaiterHyphen').some(
+      (record) => record.attributes['db.operation.name'] === 'CREATE'
+    )
+  ) {
+    failures.push('unlisted index query did not map db.operation.name to CREATE');
+  }
+
+  const rejectSessionPids = new Set(
+    rejectReady
+      .filter(isSessionLogRecord)
+      .map((record) => Number(record.attributes['postgresql.pid']))
+  );
+  const missingRejectPids = [...keptPids].filter((pid) => !rejectSessionPids.has(pid));
+  if (missingRejectPids.length > 0) {
+    failures.push(`logs-only destination is missing session pids: ${missingRejectPids.join(', ')}`);
+  }
+  if (!rejectReady.some((record) => record.attributes.requestId === marks.sentinelRequestId)) {
+    failures.push('logs-only destination is missing the gateway sentinel log');
+  }
+
+  if (failures.length > 0) {
+    throw new Error(`Metrics leak smoke failed:\n- ${failures.join('\n- ')}`);
+  }
+
+  const durationMs = Date.now() - startedAt;
+  if (durationMs >= 60_000) {
+    throw new Error(`Metrics phase took ${durationMs} ms (must be under 60000 ms)`);
+  }
+  return {
+    durationMs,
+    series: seenSeries.size,
+    memory: memoryUsage,
+    metricNames: [...seenMetricNames].sort(),
+    metricAttributeKeys: seenMetricAttributeKeysSorted,
+    sessionAttributeKeys: [...seenSessionAttributeKeys].sort(),
+    sessionRecords: sessionRecords.length,
+    keptSessionPids: [...keptPids].sort((left, right) => left - right),
+    inactiveSessionPid: inactivePid,
+    logsOnlyDestinationRecords: rejectReady.length,
+    logsOnlySessionPids: [...rejectSessionPids].sort((left, right) => left - right),
+    filesystemState: filesystemStateSeen,
+    databaseDown: {
+      stoppedAtMs,
+      hostScrapesAfterStop: hostTimesAfterStop.size,
+      postgresqlPointsAfterStop: postgresWhileDown.length,
+      downCollectorHostPoints: downMetrics.filter(
+        (point) => point.resource['service.name'] === 'host'
+      ).length,
+      downCollectorPostgresqlPoints: downMetrics.filter((point) =>
+        point.name.startsWith('postgresql.')
+      ).length,
+      restartedAtMs,
+      recoveredPostgresqlPoints: recoveredPoints.length,
+    },
+  };
+}
+
 async function main() {
   if (!statSync(REAL_CONFIG, { throwIfNoEntry: false })?.isFile()) {
     throw new Error(`Missing Collector config: ${REAL_CONFIG}`);
@@ -1512,15 +2768,23 @@ async function main() {
   if (!statSync(REAL_FILTER, { throwIfNoEntry: false })?.isFile()) {
     throw new Error(`Missing generated filter: ${REAL_FILTER}`);
   }
+  if (!statSync(REAL_METRICS_CONFIG, { throwIfNoEntry: false })?.isFile()) {
+    throw new Error(`Missing metrics config: ${REAL_METRICS_CONFIG}`);
+  }
+  if (!statSync(PROVISION_DB_USER_SCRIPT, { throwIfNoEntry: false })?.isFile()) {
+    throw new Error(`Missing database role provision script: ${PROVISION_DB_USER_SCRIPT}`);
+  }
   const tempRoot = mkdtempSync(join(tmpdir(), 'obs-leak-'));
   const prefix = `obs-leak-${process.pid}-${randomBytes(3).toString('hex')}`;
   const network = `${prefix}-net`;
+  const metricsNetwork = `${prefix}-mnet`;
   const names = [];
   let result;
   const cleanup = () => {
     for (const name of names) {
-      docker(['rm', '-f', name], { timeout: 30_000 });
+      docker(['rm', '-f', '-v', name], { timeout: 30_000 });
     }
+    docker(['network', 'rm', metricsNetwork], { timeout: 30_000 });
     docker(['network', 'rm', network], { timeout: 30_000 });
     try {
       rmSync(tempRoot, { recursive: true, force: true });
@@ -1534,9 +2798,23 @@ async function main() {
     const serverToken = `smoke-env-token-${randomBytes(4).toString('hex')}`;
     const marks = createMarks(serverToken);
     mustDocker(['network', 'create', '--internal', network], { timeout: 30_000 });
+    mustDocker(['network', 'create', '--internal', metricsNetwork], { timeout: 30_000 });
     const content = assertContentPhase({ tempRoot, marks, prefix, network, names });
     const queue = assertQueuePhase({ tempRoot, marks, prefix, network, names });
-    result = { content, queue, expectedAttributeKeys: EXPECTED_ATTRIBUTE_KEYS };
+    const metricsStart = Date.now();
+    const metrics = assertMetricsPhase({
+      tempRoot,
+      prefix,
+      network: metricsNetwork,
+      names,
+    });
+    const metricsDurationMs = Date.now() - metricsStart;
+    result = {
+      content,
+      queue,
+      metrics: { ...metrics, phaseDurationMs: metricsDurationMs },
+      expectedAttributeKeys: EXPECTED_ATTRIBUTE_KEYS,
+    };
     console.log(
       JSON.stringify(
         {
@@ -1549,6 +2827,7 @@ async function main() {
             versions: content.versions.filter(Boolean),
           },
           queue: result.queue,
+          metrics: result.metrics,
         },
         null,
         2

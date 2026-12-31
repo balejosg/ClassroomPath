@@ -7,7 +7,9 @@ import { parse as parseYaml } from 'yaml';
 
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const COMPOSE_PATH = join(PROJECT_ROOT, 'docker/observability/docker-compose.yml');
+const METRICS_COMPOSE_PATH = join(PROJECT_ROOT, 'docker/observability/docker-compose.metrics.yml');
 const COLLECTOR_PATH = join(PROJECT_ROOT, 'docker/observability/collector.yaml');
+const METRICS_PATH = join(PROJECT_ROOT, 'docker/observability/metrics.yaml');
 const GENERATED_PATH = join(PROJECT_ROOT, 'docker/observability/log-filter.generated.yaml');
 const IMAGE =
   'otel/opentelemetry-collector-contrib@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0';
@@ -152,6 +154,17 @@ test('collector configuration keeps the reading, queue and privacy settings', ()
   assert.match(conditions[1], /unlisted message/u);
   assert.match(conditions[2], /severity_text/u);
   for (const condition of conditions) assert.ok(!condition.includes(' or '));
+
+  const sessionsTransform = generated.processors['transform/sessions'];
+  assert.equal(sessionsTransform.error_mode, 'silent');
+  assert.ok(
+    sessionsTransform.log_statements[1].statements.some((statement: string) =>
+      statement.includes('set(body, "Database session sample")')
+    )
+  );
+  const sessionsFilter = generated.processors['filter/sessions'];
+  assert.equal(sessionsFilter.error_mode, 'silent');
+  assert.equal(sessionsFilter.logs.log_record.length, 3);
 });
 
 test('the internal OpenPath API service does not publish host ports', () => {
@@ -229,8 +242,153 @@ test('CI checks the generated filter and runs the leak smoke, and sync regenerat
       'OBSERVABILITY_OTLP_USER',
       'OBSERVABILITY_OTLP_TOKEN',
       'OBSERVABILITY_ENVIRONMENT',
+      'OBSERVABILITY_PG_USER',
+      'OBSERVABILITY_PG_PASSWORD',
+      'OBSERVABILITY_PG_DATABASE',
     ]) {
       assert.ok(docs.includes(variable), `docs missing ${variable}`);
     }
+  }
+  for (const docs of [dockerDocs, envDocs]) {
+    assert.match(docs, /provision-observability-db-user\.sh/u);
+  }
+  assert.match(dockerDocs, /docker-compose\.metrics\.yml/u);
+  assert.match(dockerDocs, /metrics\.yaml/u);
+});
+
+test('metrics overlay extends the Compose collector without relaxing its hardening', () => {
+  const baseText = readFileSync(COMPOSE_PATH, 'utf8');
+  const overlayText = readFileSync(METRICS_COMPOSE_PATH, 'utf8');
+  const overlay = parseYaml(overlayText);
+
+  assert.deepEqual(Object.keys(overlay.services), ['collector']);
+  const collector = overlay.services.collector;
+  assert.equal(collector.image, undefined, 'overlay must not repeat the image digest');
+  assert.equal(collector.user, undefined);
+  assert.equal(collector.privileged, undefined);
+  assert.equal(collector.ports, undefined);
+  assert.equal(collector.network_mode, undefined);
+  assert.equal(collector.pid, undefined);
+  assert.equal(collector.devices, undefined);
+  assert.doesNotMatch(overlayText, /docker\.sock/u);
+  assert.doesNotMatch(overlayText, /read_only\s*:\s*false/u);
+  assert.doesNotMatch(overlayText, /priviledged|privileged\s*:\s*true/u);
+
+  const command: string[] = collector.command;
+  assert.ok(command.includes('--config=/etc/otelcol-contrib/collector.yaml'));
+  assert.ok(command.includes('--config=/etc/otelcol-contrib/log-filter.generated.yaml'));
+  assert.ok(command.includes('--config=/etc/otelcol-contrib/metrics.yaml'));
+  assert.ok(command.includes('--feature-gates=stanza.synchronousLogEmitter'));
+
+  assert.deepEqual(collector.extra_hosts, ['host.docker.internal:host-gateway']);
+  assert.deepEqual(collector.volumes, ['./metrics.yaml:/etc/otelcol-contrib/metrics.yaml:ro']);
+  assert.equal(
+    collector.environment.OBSERVABILITY_PG_ENDPOINT,
+    '${OBSERVABILITY_PG_ENDPOINT:-host.docker.internal:5432}'
+  );
+  for (const key of [
+    'OBSERVABILITY_PG_USER',
+    'OBSERVABILITY_PG_PASSWORD',
+    'OBSERVABILITY_PG_DATABASE',
+  ]) {
+    assert.equal(
+      collector.environment[key],
+      '${' + key + ':?' + key + ' is required}',
+      `${key} must be required`
+    );
+  }
+
+  const base = parseYaml(baseText);
+  assert.equal(base.services.collector.user, '10001:10001');
+  assert.equal(base.services.collector.read_only, true);
+  assert.equal(base.services.collector.ports, undefined);
+  assert.ok(base.services.collector.cap_drop.includes('ALL'));
+  assert.ok(base.services.collector.security_opt.includes('no-new-privileges:true'));
+});
+
+test('metrics configuration has no credentials, no per-table metrics and closed filters', () => {
+  const text = readFileSync(METRICS_PATH, 'utf8');
+  const config = parseYaml(text);
+
+  for (const receiverName of ['postgresql/metrics', 'postgresql/sessions']) {
+    const receiver = config.receivers[receiverName];
+    assert.ok(receiver, `missing ${receiverName}`);
+    assert.equal(receiver.endpoint, '${env:OBSERVABILITY_PG_ENDPOINT}');
+    assert.equal(receiver.username, '${env:OBSERVABILITY_PG_USER}');
+    assert.equal(receiver.password, '${env:OBSERVABILITY_PG_PASSWORD}');
+    assert.equal(receiver.connect_database, '${env:OBSERVABILITY_PG_DATABASE}');
+  }
+  const metricsReceiver = config.receivers['postgresql/metrics'];
+  assert.deepEqual(metricsReceiver.databases, ['${env:OBSERVABILITY_PG_DATABASE}']);
+  assert.equal(metricsReceiver.collection_interval, '${env:OBSERVABILITY_METRICS_INTERVAL:-60s}');
+  assert.equal(metricsReceiver.timeout, '10s');
+  assert.equal(
+    config.receivers['postgresql/sessions'].collection_interval,
+    '${env:OBSERVABILITY_SESSIONS_INTERVAL:-15s}'
+  );
+  assert.equal(config.receivers['postgresql/sessions'].timeout, '10s');
+  assert.equal(
+    config.receivers['host_metrics'].collection_interval,
+    '${env:OBSERVABILITY_METRICS_INTERVAL:-60s}'
+  );
+  assert.equal(config.receivers.host_metrics.scrapers.filesystem.include_virtual_filesystems, true);
+  assert.match(text, /A Docker volume is mounted as a bind mount/u);
+
+  const disabledMetrics = Object.keys(metricsReceiver.metrics);
+  for (const metric of [
+    'postgresql.table.size',
+    'postgresql.table.count',
+    'postgresql.index.size',
+    'postgresql.index.scans',
+    'postgresql.rows',
+    'postgresql.operations',
+  ]) {
+    assert.ok(disabledMetrics.includes(metric), `missing disabled metric ${metric}`);
+    assert.equal(metricsReceiver.metrics[metric].enabled, false);
+  }
+  assert.equal(metricsReceiver.metrics['postgresql.blks_hit'].enabled, true);
+  assert.equal(metricsReceiver.metrics['postgresql.blks_read'].enabled, true);
+  assert.equal(metricsReceiver.metrics['postgresql.deadlocks'].enabled, true);
+  assert.doesNotMatch(text, /(?:password|token)\s*:\s*['"]?[0-9a-zA-Z_-]{6,}/u);
+
+  assert.ok(config.processors['transform/metrics']);
+  assert.ok(config.processors['filter/metrics']);
+  assert.equal(config.processors['transform/sessions'], undefined);
+  assert.equal(config.processors['filter/sessions'], undefined);
+  assert.equal(config.service.extensions, undefined);
+
+  const exporter = config.exporters['otlp_http/metrics'];
+  assert.equal(exporter.endpoint, '${env:OBSERVABILITY_OTLP_ENDPOINT}');
+  assert.equal(exporter.auth.authenticator, 'basic_auth/otlp');
+  assert.equal(exporter.sending_queue.enabled, true);
+  assert.equal(exporter.sending_queue.storage, undefined);
+  assert.notEqual(exporter.sending_queue.block_on_overflow, true);
+  assert.equal(exporter.retry_on_failure.enabled, true);
+  assert.equal(exporter.retry_on_failure.max_elapsed_time, '5m');
+
+  for (const [pipelineName, receiver, processors, exporterName] of [
+    [
+      'metrics/host',
+      'host_metrics',
+      ['memory_limiter', 'transform/metrics', 'filter/metrics', 'resource/host'],
+      'otlp_http/metrics',
+    ],
+    [
+      'metrics/postgresql',
+      'postgresql/metrics',
+      ['memory_limiter', 'transform/metrics', 'filter/metrics', 'resource/postgresql'],
+      'otlp_http/metrics',
+    ],
+    [
+      'logs/sessions',
+      'postgresql/sessions',
+      ['memory_limiter', 'transform/sessions', 'filter/sessions', 'resource/postgresql'],
+      'otlp_http',
+    ],
+  ] as const) {
+    const pipeline = config.service.pipelines[pipelineName];
+    assert.deepEqual(pipeline.receivers, [receiver]);
+    assert.deepEqual(pipeline.processors, processors);
+    assert.deepEqual(pipeline.exporters, [exporterName]);
   }
 });

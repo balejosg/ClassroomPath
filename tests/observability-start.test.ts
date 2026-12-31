@@ -47,7 +47,13 @@ function createSandbox(): Sandbox {
   const script = join(appDir, 'scripts/start-observability.sh');
   copyFileSync(START_SCRIPT, script);
   chmodSync(script, 0o755);
-  for (const file of ['docker-compose.yml', 'collector.yaml', 'log-filter.generated.yaml']) {
+  for (const file of [
+    'docker-compose.yml',
+    'docker-compose.metrics.yml',
+    'collector.yaml',
+    'log-filter.generated.yaml',
+    'metrics.yaml',
+  ]) {
     copyFileSync(
       join(PROJECT_ROOT, 'docker/observability', file),
       join(appDir, 'docker/observability', file)
@@ -492,5 +498,116 @@ test('every start failure leaves the deployment wrapper successful', (t) => {
     assert.equal(result.status, 0, `${JSON.stringify(overrides)}: ${result.stderr}`);
     assert.match(result.stdout, /DEPLOY_OK/u);
     assert.ok(!result.stdout.includes('ERR_TRAP'));
+  }
+});
+
+function writeEnvWithPg(
+  sandbox: Sandbox,
+  pg: Partial<Record<'user' | 'password' | 'database', string>>
+): void {
+  const lines = [
+    'OBSERVABILITY_OTLP_ENDPOINT=http://collector.invalid:4318',
+    'OBSERVABILITY_OTLP_USER=smoke-user',
+    `OBSERVABILITY_OTLP_TOKEN=${SECRET}`,
+    'OBSERVABILITY_ENVIRONMENT=staging',
+  ];
+  if (pg.user !== undefined) lines.push(`OBSERVABILITY_PG_USER=${pg.user}`);
+  if (pg.password !== undefined) lines.push(`OBSERVABILITY_PG_PASSWORD=${pg.password}`);
+  if (pg.database !== undefined) lines.push(`OBSERVABILITY_PG_DATABASE=${pg.database}`);
+  lines.push('');
+  writeFileSync(sandbox.envFile, lines.join('\n'), { mode: 0o600 });
+}
+
+test('start script enables the metrics overlay only with all three PostgreSQL variables', (t) => {
+  const sandbox = createSandbox();
+  t.after(() => cleanupSandbox(sandbox));
+  const pgUser = 'observability_monitor_test';
+  const pgPassword = 'pg-password-secret-value';
+  writeEnvWithPg(sandbox, {
+    user: pgUser,
+    password: pgPassword,
+    database: 'classroompath',
+  });
+  const result = runStart(sandbox, {
+    DOCKER_IMAGE_PRESENT: '1',
+    OBSERVABILITY_SETTLE_SECONDS: '0',
+  });
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.match(result.stdout, /Observability Collector is running/u);
+  const output = `${result.stdout}${result.stderr}`;
+  for (const secret of [SECRET, pgUser, pgPassword]) {
+    assert.ok(!output.includes(secret), `output leaked ${secret}`);
+  }
+  const log = readFileSync(sandbox.dockerLog, 'utf8');
+  for (const secret of [SECRET, pgUser, pgPassword]) {
+    assert.ok(!log.includes(secret), `docker arguments leaked ${secret}`);
+  }
+  const composeLines = log.split('\n').filter((line) => line.startsWith('compose '));
+  assert.ok(composeLines.length >= 3);
+  for (const line of composeLines) {
+    assert.match(line, /-f \S*docker-compose\.yml/u);
+    assert.match(line, /-f \S*docker-compose\.metrics\.yml/u);
+  }
+  assert.match(
+    log,
+    /validate --config \/etc\/otelcol-contrib\/collector\.yaml --config \/etc\/otelcol-contrib\/log-filter\.generated\.yaml --config \/etc\/otelcol-contrib\/metrics\.yaml --feature-gates=stanza\.synchronousLogEmitter/u
+  );
+});
+
+test('start script keeps the logs-only setup unchanged when no PostgreSQL variables exist', (t) => {
+  const sandbox = createSandbox();
+  t.after(() => cleanupSandbox(sandbox));
+  const result = runStart(sandbox, {
+    DOCKER_IMAGE_PRESENT: '1',
+    OBSERVABILITY_SETTLE_SECONDS: '0',
+  });
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.doesNotMatch(`${result.stdout}${result.stderr}`, /Metrics disabled/u);
+  const log = readFileSync(sandbox.dockerLog, 'utf8');
+  assert.doesNotMatch(log, /docker-compose\.metrics\.yml/u);
+  assert.doesNotMatch(log, /metrics\.yaml/u);
+  assert.match(
+    log,
+    /validate --config \/etc\/otelcol-contrib\/collector\.yaml --config \/etc\/otelcol-contrib\/log-filter\.generated\.yaml --feature-gates=stanza\.synchronousLogEmitter/u
+  );
+});
+
+test('start script warns only about missing PostgreSQL variable names and starts logs only', (t) => {
+  for (const [pg, expectedMissing] of [
+    [
+      { user: 'observability_monitor_test' },
+      ['OBSERVABILITY_PG_PASSWORD', 'OBSERVABILITY_PG_DATABASE'],
+    ],
+    [
+      { user: 'observability_monitor_test', password: 'pg-password-secret-value' },
+      ['OBSERVABILITY_PG_DATABASE'],
+    ],
+  ] as const) {
+    const sandbox = createSandbox();
+    t.after(() => cleanupSandbox(sandbox));
+    writeEnvWithPg(sandbox, pg);
+    const result = runStart(sandbox, {
+      DOCKER_IMAGE_PRESENT: '1',
+      OBSERVABILITY_SETTLE_SECONDS: '0',
+    });
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    const output = `${result.stdout}${result.stderr}`;
+    assert.match(output, /Metrics disabled: missing/u);
+    for (const name of expectedMissing) {
+      assert.ok(output.includes(name), `warning must name missing ${name}`);
+    }
+    for (const value of [SECRET, 'observability_monitor_test', 'pg-password-secret-value']) {
+      assert.ok(!output.includes(value), `output leaked ${value}`);
+    }
+    const log = readFileSync(sandbox.dockerLog, 'utf8');
+    assert.doesNotMatch(log, /docker-compose\.metrics\.yml/u);
+    assert.doesNotMatch(log, /metrics\.yaml/u);
+    assert.match(
+      log,
+      /validate --config \/etc\/otelcol-contrib\/collector\.yaml --config \/etc\/otelcol-contrib\/log-filter\.generated\.yaml --feature-gates=stanza\.synchronousLogEmitter/u
+    );
+    for (const value of [SECRET, 'observability_monitor_test', 'pg-password-secret-value']) {
+      assert.ok(!log.includes(value), `docker arguments leaked ${value}`);
+    }
   }
 });

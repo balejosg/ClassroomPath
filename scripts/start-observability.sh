@@ -20,8 +20,10 @@ DEPLOY_ROOT="${OBSERVABILITY_DEPLOY_ROOT:-$(dirname "$APP_DIR")}"
 ENV_FILE="${OBSERVABILITY_ENV_FILE:-$DEPLOY_ROOT/observability.env}"
 COMPOSE_DIR="${OBSERVABILITY_COMPOSE_DIR:-$APP_DIR/docker/observability}"
 COMPOSE_FILE="$COMPOSE_DIR/docker-compose.yml"
+METRICS_COMPOSE_FILE="$COMPOSE_DIR/docker-compose.metrics.yml"
 COLLECTOR_CONFIG="$COMPOSE_DIR/collector.yaml"
 GENERATED_FILTER="$COMPOSE_DIR/log-filter.generated.yaml"
+METRICS_CONFIG="$COMPOSE_DIR/metrics.yaml"
 
 COMPOSE_PROJECT="classroompath-observability"
 STATE_VOLUME="classroompath-observability-state"
@@ -104,7 +106,26 @@ case "${observability_environment:-}" in
     ;;
 esac
 
-for required_path in "$COMPOSE_FILE" "$COLLECTOR_CONFIG" "$GENERATED_FILTER"; do
+metrics_enabled=0
+missing_pg_vars=()
+for key in OBSERVABILITY_PG_USER OBSERVABILITY_PG_PASSWORD OBSERVABILITY_PG_DATABASE; do
+  raw_value="$(read_env_value "$key" | tr -d '\r')"
+  value="$(strip_quotes "${raw_value:-}")"
+  if [ -z "$value" ]; then
+    missing_pg_vars+=("$key")
+  fi
+done
+if [ "${#missing_pg_vars[@]}" -eq 0 ]; then
+  metrics_enabled=1
+elif [ "${#missing_pg_vars[@]}" -lt 3 ]; then
+  log_warn "Metrics disabled: missing ${missing_pg_vars[*]} in $ENV_FILE; starting logs only"
+fi
+
+required_paths=("$COMPOSE_FILE" "$COLLECTOR_CONFIG" "$GENERATED_FILTER")
+if [ "$metrics_enabled" -eq 1 ]; then
+  required_paths+=("$METRICS_COMPOSE_FILE" "$METRICS_CONFIG")
+fi
+for required_path in "${required_paths[@]}"; do
   if [ ! -f "$required_path" ]; then
     log_error "Observability file not found: $required_path"
     exit 1
@@ -116,11 +137,16 @@ if ! command -v docker >/dev/null 2>&1; then
   exit 1
 fi
 
+COMPOSE_FILES=(-f "$COMPOSE_FILE")
+if [ "$metrics_enabled" -eq 1 ]; then
+  COMPOSE_FILES+=(-f "$METRICS_COMPOSE_FILE")
+fi
+
 docker_compose() {
   docker compose --env-file "$ENV_FILE" \
     --project-name "$COMPOSE_PROJECT" \
     --project-directory "$COMPOSE_DIR" \
-    -f "$COMPOSE_FILE" \
+    "${COMPOSE_FILES[@]}" \
     "$@"
 }
 
@@ -193,9 +219,16 @@ if ! docker run --rm --network none --user 0:0 \
   exit 1
 fi
 
+VALIDATE_CONFIG_ARGS=(
+  --config /etc/otelcol-contrib/collector.yaml
+  --config /etc/otelcol-contrib/log-filter.generated.yaml
+)
+if [ "$metrics_enabled" -eq 1 ]; then
+  VALIDATE_CONFIG_ARGS+=(--config /etc/otelcol-contrib/metrics.yaml)
+fi
+
 if ! docker_compose run --rm --no-deps -T collector validate \
-  --config /etc/otelcol-contrib/collector.yaml \
-  --config /etc/otelcol-contrib/log-filter.generated.yaml \
+  "${VALIDATE_CONFIG_ARGS[@]}" \
   --feature-gates=stanza.synchronousLogEmitter </dev/null; then
   log_error "Observability Collector configuration is invalid"
   exit 1

@@ -195,8 +195,21 @@ Variables (no values are committed):
 - `OBSERVABILITY_ENVIRONMENT`: `staging` or `production` (also selects the
   `classroompath-<environment>_gateway-logs` and `_api-logs` volumes)
 
+Optional metrics variables, written by `scripts/provision-observability-db-user.sh`:
+
+- `OBSERVABILITY_PG_USER`: read-only PostgreSQL monitoring role name
+- `OBSERVABILITY_PG_PASSWORD`: role password (64 hex characters on provisioning)
+- `OBSERVABILITY_PG_DATABASE`: database that hosts the application tables
+- `OBSERVABILITY_PG_ENDPOINT`: optional `host:port`; the metrics Compose overlay defaults it to
+  `host.docker.internal:5432`
+- `OBSERVABILITY_METRICS_INTERVAL` and `OBSERVABILITY_SESSIONS_INTERVAL`: optional Collector
+  collection intervals (defaults `60s` and `15s`)
+
 If the file is missing or any variable is empty, `scripts/start-observability.sh` exits 0 without
-starting anything. See `docs/DOCKER.md` for start, inspection and stop commands.
+starting anything. If only some of the three PostgreSQL credentials are present, it warns with the
+missing variable names and starts logs only; with all three it loads
+`docker/observability/docker-compose.metrics.yml` and `docker/observability/metrics.yaml` as well.
+See `docs/DOCKER.md` for start, provisioning, inspection and stop commands.
 
 ## Local Staging Deploy File (`.env.local`)
 

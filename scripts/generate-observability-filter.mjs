@@ -38,6 +38,8 @@ export const TRPC_ROUTER_SOURCES = [
 
 export const RATE_LIMIT_SOURCE_DIRS = ['upstream/openpath/api/src'];
 
+export const SCHEMA_SOURCES = ['api/src/db/schema.ts', 'upstream/openpath/domain-db/src/schema.ts'];
+
 export const GATEWAY_RATE_LIMIT_BUCKETS = ['agent_delivery', 'auth', 'global', 'onboarding'];
 
 export const ALLOWED_MESSAGES = [
@@ -249,6 +251,50 @@ export function collectRateLimitBuckets(root = PROJECT_ROOT) {
     throw new Error('No createRateLimiter() calls found in upstream/openpath/api/src');
   }
   return [...new Set([...GATEWAY_RATE_LIMIT_BUCKETS, ...openpathBuckets])].sort();
+}
+
+export function collectTableNames(root = PROJECT_ROOT) {
+  const tableNames = new Set();
+  for (const relativePath of SCHEMA_SOURCES) {
+    const filePath = resolve(root, relativePath);
+    if (!existsSync(filePath)) {
+      throw new Error(`Database schema source not found: ${relativePath}`);
+    }
+    const source = readFileSync(filePath, 'utf8');
+    const sourceFile = ts.createSourceFile(filePath, source, ts.ScriptTarget.Latest, true);
+    const visit = (node) => {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === 'pgTable'
+      ) {
+        const first = node.arguments[0];
+        const unwrapped = first ? unwrapExpression(first) : undefined;
+        if (
+          !unwrapped ||
+          (!ts.isStringLiteral(unwrapped) && !ts.isNoSubstitutionTemplateLiteral(unwrapped))
+        ) {
+          const { line, snippet } = lineAndSnippet(sourceFile, node);
+          throw new Error(
+            `pgTable first argument must be a string literal in ${relativePath}:${line}: ${snippet}`
+          );
+        }
+        if (unwrapped.text.length === 0) {
+          const { line, snippet } = lineAndSnippet(sourceFile, node);
+          throw new Error(
+            `pgTable first argument must not be empty in ${relativePath}:${line}: ${snippet}`
+          );
+        }
+        tableNames.add(unwrapped.text);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sourceFile);
+  }
+  if (tableNames.size === 0) {
+    throw new Error(`No pgTable() table names found in ${SCHEMA_SOURCES.join(', ')}`);
+  }
+  return [...tableNames].sort();
 }
 
 // --- tRPC router catalogue -------------------------------------------------
@@ -823,6 +869,43 @@ export function buildFilterConditions() {
   ];
 }
 
+export function buildSessionStatements({ tables }) {
+  const allowedTablesPattern = `^(?:${tables.map(escapeRegex).join('|')})$`;
+  const quoted = (value) => JSON.stringify(value);
+  return [
+    'set(cache, attributes)',
+    'set(attributes, {})',
+    'set(body, "Database session sample")',
+    'set(attributes["postgresql.pid"], Int(cache["postgresql.pid"])) where Int(cache["postgresql.pid"]) != nil',
+    `set(attributes["postgresql.state"], cache["postgresql.state"]) where IsString(cache["postgresql.state"]) and IsMatch(cache["postgresql.state"], ${quoted(String.raw`^(?:active|idle|idle in transaction|idle in transaction \(aborted\)|fastpath function call|disabled)$`)})`,
+    `set(attributes["postgresql.backend.type"], cache["postgresql.backend.type"]) where IsString(cache["postgresql.backend.type"]) and IsMatch(cache["postgresql.backend.type"], ${quoted(String.raw`^(?:client backend|autovacuum worker|parallel worker|walsender)$`)})`,
+    `set(attributes["postgresql.wait_event_type"], cache["postgresql.wait_event_type"]) where IsString(cache["postgresql.wait_event_type"]) and IsMatch(cache["postgresql.wait_event_type"], ${quoted(String.raw`^(?:Activity|BufferPin|Client|Extension|IO|IPC|Lock|LWLock|Timeout)$`)})`,
+    `set(attributes["postgresql.wait_event"], cache["postgresql.wait_event"]) where attributes["postgresql.wait_event_type"] != nil and attributes["postgresql.wait_event_type"] != "Extension" and IsString(cache["postgresql.wait_event"]) and IsMatch(cache["postgresql.wait_event"], ${quoted(String.raw`^[A-Za-z]{1,40}$`)})`,
+    'set(attributes["postgresql.total_exec_time"], cache["postgresql.total_exec_time"]) where IsDouble(cache["postgresql.total_exec_time"]) and cache["postgresql.total_exec_time"] >= 0.0',
+    `set(attributes["postgresql.blocking.pids"], cache["postgresql.blocking.pids"]) where IsString(cache["postgresql.blocking.pids"]) and IsMatch(cache["postgresql.blocking.pids"], ${quoted(String.raw`^\{[0-9]{1,10}(?:,[0-9]{1,10}){0,19}\}$`)})`,
+    'set(attributes["postgresql.blocking.wait_duration"], cache["postgresql.blocking.wait_duration"]) where attributes["postgresql.blocking.pids"] != nil and IsInt(cache["postgresql.blocking.wait_duration"])',
+    `set(attributes["postgresql.blocking.lock.mode"], cache["postgresql.blocking.lock.mode"]) where IsString(cache["postgresql.blocking.lock.mode"]) and IsMatch(cache["postgresql.blocking.lock.mode"], ${quoted(String.raw`^[A-Za-z]{1,30}Lock$`)})`,
+    `set(attributes["postgresql.blocking.lock.type"], cache["postgresql.blocking.lock.type"]) where IsString(cache["postgresql.blocking.lock.type"]) and IsMatch(cache["postgresql.blocking.lock.type"], ${quoted(String.raw`^(?:relation|extend|frozenid|page|tuple|transactionid|virtualxid|spectoken|object|userlock|advisory|applytransaction)$`)})`,
+    `set(attributes["postgresql.blocking.transaction.start_time"], cache["postgresql.blocking.transaction.start_time"]) where IsString(cache["postgresql.blocking.transaction.start_time"]) and IsMatch(cache["postgresql.blocking.transaction.start_time"], ${quoted(String.raw`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$`)})`,
+    'set(attributes["postgresql.blocking.lock.relation"], "unlisted") where IsString(cache["postgresql.blocking.lock.relation"]) and cache["postgresql.blocking.lock.relation"] != ""',
+    `set(attributes["postgresql.blocking.lock.relation"], cache["postgresql.blocking.lock.relation"]) where IsString(cache["postgresql.blocking.lock.relation"]) and IsMatch(cache["postgresql.blocking.lock.relation"], ${quoted(allowedTablesPattern)})`,
+    // The statement table is only kept when it is one of the generated schema tables; SQL text never leaves the Collector.
+    `merge_maps(cache, ExtractPatterns(cache["db.query.text"], ${quoted(String.raw`(?i)^\s*(?:update|insert\s+into|delete\s+from)\s+(?:only\s+)?"?(?P<q_table>[a-z_]{1,63})"?`)}), "upsert") where IsString(cache["db.query.text"])`,
+    `merge_maps(cache, ExtractPatterns(cache["db.query.text"], ${quoted(String.raw`(?i)^\s*(?P<q_op>select|insert|update|delete|begin|commit|rollback|lock|alter|create|drop|truncate|vacuum|analyze|with|copy|refresh|reindex)\b`)}), "upsert") where IsString(cache["db.query.text"])`,
+    'set(attributes["db.collection.name"], "unlisted") where IsString(cache["q_table"])',
+    `set(attributes["db.collection.name"], cache["q_table"]) where IsString(cache["q_table"]) and IsMatch(cache["q_table"], ${quoted(allowedTablesPattern)})`,
+    'set(attributes["db.operation.name"], ToUpperCase(cache["q_op"])) where IsString(cache["q_op"])',
+  ];
+}
+
+export function buildSessionFilterConditions() {
+  return [
+    'attributes["postgresql.state"] == nil or attributes["postgresql.backend.type"] == nil',
+    'attributes["postgresql.state"] == "idle" or attributes["postgresql.state"] == "disabled"',
+    'attributes["postgresql.state"] == "active" and attributes["postgresql.blocking.pids"] == nil and (attributes["postgresql.total_exec_time"] == nil or attributes["postgresql.total_exec_time"] < 1000.0)',
+  ];
+}
+
 function assertAllowedMessagesExist(root) {
   let sourceText = '';
   for (const directory of ROUTE_SOURCE_DIRS) {
@@ -843,9 +926,12 @@ export async function renderGeneratedFilter(root = PROJECT_ROOT) {
   const segments = collectRouteSegments(root);
   const procedures = collectTrpcProcedureNames(root);
   const buckets = collectRateLimitBuckets(root);
+  const tables = collectTableNames(root);
   assertAllowedMessagesExist(root);
   const statements = buildStatements({ reasons, segments, procedures, buckets });
   const filterConditions = buildFilterConditions();
+  const sessionStatements = buildSessionStatements({ tables });
+  const sessionFilterConditions = buildSessionFilterConditions();
   const lines = [
     '# Generated by scripts/generate-observability-filter.mjs. Do not edit.',
     '# Regenerate with: npm run observability:filter',
@@ -861,6 +947,23 @@ export async function renderGeneratedFilter(root = PROJECT_ROOT) {
   }
   lines.push('  filter:', '    error_mode: silent', '    logs:', '      log_record:');
   for (const condition of filterConditions) {
+    lines.push(`        - ${yamlStringScalar(condition)}`);
+  }
+  lines.push(
+    '  transform/sessions:',
+    '    error_mode: silent',
+    '    log_statements:',
+    '      - context: resource',
+    '        statements:',
+    `          - ${yamlStringScalar('set(attributes, {})')}`,
+    '      - context: log',
+    '        statements:'
+  );
+  for (const statement of sessionStatements) {
+    lines.push(`          - ${yamlStringScalar(statement)}`);
+  }
+  lines.push('  filter/sessions:', '    error_mode: silent', '    logs:', '      log_record:');
+  for (const condition of sessionFilterConditions) {
     lines.push(`        - ${yamlStringScalar(condition)}`);
   }
   const raw = `${lines.join('\n')}\n`;
