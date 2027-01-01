@@ -315,7 +315,7 @@ describe('ClassroomPath onboarding policy integration', { concurrency: 1 }, asyn
     assert.strictEqual(createResponse.status, 200);
   });
 
-  test('creates a second organization after another admin removes the creator from the first', async () => {
+  test('deletes the creator account when another admin removes it while keeping the first organization', async () => {
     setProductionPolicyEnv();
     process.env.CP_ALLOW_SELF_SERVICE_ORGS = 'true';
     process.env.CP_ALLOW_ORG_DIRECTORY = 'true';
@@ -388,28 +388,25 @@ describe('ClassroomPath onboarding policy integration', { concurrency: 1 }, asyn
       { name: 'Centro B' },
       bearerAuth(creatorToken)
     );
-    assert.strictEqual(createSecond.status, 200);
-    const secondParsed = (await parseTRPC(createSecond)) as {
-      data?: { organizationId?: string };
-    };
-    const secondOrganizationId = secondParsed.data?.organizationId;
-    assert.ok(secondOrganizationId);
-    assert.notStrictEqual(secondOrganizationId, firstOrganizationId);
+    assert.strictEqual(createSecond.status, 404);
+
+    const creatorUsers = await openpathDb
+      .select({ id: openpathSchema.users.id })
+      .from(openpathSchema.users)
+      .where(eq(openpathSchema.users.id, creatorId));
+    assert.strictEqual(creatorUsers.length, 0);
 
     const creatorMemberships = await db
       .select()
       .from(schema.cpMemberships)
       .where(eq(schema.cpMemberships.userId, creatorId));
-    assert.strictEqual(creatorMemberships.length, 1);
-    assert.strictEqual(creatorMemberships[0]?.organizationId, secondOrganizationId);
-    assert.strictEqual(creatorMemberships[0]?.role, 'admin');
+    assert.strictEqual(creatorMemberships.length, 0);
 
     const creatorRoles = await openpathDb
       .select()
       .from(openpathSchema.roles)
       .where(eq(openpathSchema.roles.userId, creatorId));
-    assert.strictEqual(creatorRoles.length, 1);
-    assert.strictEqual(String(creatorRoles[0]?.role), 'admin');
+    assert.strictEqual(creatorRoles.length, 0);
 
     const [oldOrganization] = await db
       .select()

@@ -16,6 +16,7 @@ export interface GracefulShutdownOptions {
   exitProcess: (code: number) => void;
   timeoutMs?: number;
   processApi?: Pick<NodeJS.Process, 'on'>;
+  onShutdown?: () => void | Promise<void>;
 }
 
 export interface GracefulShutdownController {
@@ -177,6 +178,11 @@ export function installGracefulShutdown(
     });
 
     const work = (async () => {
+      try {
+        await options.onShutdown?.();
+      } catch {
+        // Background task cleanup must never prevent graceful shutdown.
+      }
       await drainActiveResponses();
       if (timedOut) return;
       server.closeIdleConnections();

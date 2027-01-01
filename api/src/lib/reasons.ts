@@ -51,6 +51,7 @@ export const REASONS = {
   app_never_approvable: 'The application can never be approved.',
   app_request_conflict: 'The application request clashes with its current state.',
   app_request_not_found: 'The application request does not exist.',
+  platform_admin_not_deletable: 'A platform administrator account cannot be deleted.',
 } as const;
 
 export type Reason = keyof typeof REASONS;

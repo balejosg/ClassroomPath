@@ -211,7 +211,7 @@ export function OrganizationUsersTable({
                             onClick={() => onRequestRevoke(row)}
                           >
                             <Trash2 size={14} />
-                            {t('orgUsers.revokeAccess')}
+                            {t('orgUsers.deleteAccount')}
                           </Button>
                         </>
                       ) : (

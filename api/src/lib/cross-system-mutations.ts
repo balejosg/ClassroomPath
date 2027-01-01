@@ -86,6 +86,24 @@ export async function getOrCreateMutationOperation(params: {
   return toRecord(operation);
 }
 
+export async function getMutationOperationByTypeAndKey(
+  operationType: string,
+  idempotencyKey: string
+): Promise<MutationOperationRecord | null> {
+  const [operation] = await db
+    .select()
+    .from(schema.cpMutationOperations)
+    .where(
+      and(
+        eq(schema.cpMutationOperations.operationType, operationType),
+        eq(schema.cpMutationOperations.idempotencyKey, idempotencyKey)
+      )
+    )
+    .limit(1);
+
+  return operation ? toRecord(operation) : null;
+}
+
 export async function setMutationOperationProgress(
   operationId: string,
   params: {

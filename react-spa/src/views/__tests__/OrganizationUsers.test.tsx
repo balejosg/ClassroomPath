@@ -146,12 +146,13 @@ describe('OrganizationUsers', () => {
     };
   });
 
-  it('renders invite, reset, and revoke actions without asking for a password', () => {
+  it('renders invite, reset, delete account and revoke invitation actions without asking for a password', () => {
     render(<OrganizationUsers />);
 
     expect(screen.getByText('Gestión de usuarios')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Invitar usuario' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Restablecer acceso' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Eliminar cuenta' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Revocar invitación' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Invitar usuario' }));
@@ -329,10 +330,12 @@ describe('OrganizationUsers', () => {
 
     render(<OrganizationUsers />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Revocar acceso' }));
-    fireEvent.click(
-      within(screen.getByRole('dialog')).getByRole('button', { name: 'Revocar acceso' })
+    fireEvent.click(screen.getByRole('button', { name: 'Eliminar cuenta' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent(
+      'Se borrará la cuenta de admin@example.com: su nombre, su correo y su contraseña. No se puede deshacer. Sus horarios de clase pasarán a tu nombre y sus grupos los seguirán gestionando los administradores.'
     );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Eliminar cuenta' }));
 
     await waitFor(() => {
       expect(mockDeleteUserMutateAsync).toHaveBeenCalledWith({ id: 'user-1' });
@@ -577,7 +580,7 @@ describe('OrganizationUsers', () => {
     );
     expect(screen.queryByText(serverMessage)).not.toBeInTheDocument();
     expect(mockReportError).toHaveBeenCalledWith(
-      'Failed to revoke organization access',
+      'Failed to delete organization account',
       expect.any(Error)
     );
 
@@ -593,7 +596,7 @@ describe('OrganizationUsers', () => {
     ['NOT_FOUND', 'Ya no tienes acceso a esta persona o invitación. Recarga la página.'],
     ['FORBIDDEN', 'Ya no tienes acceso a esta persona o invitación. Recarga la página.'],
     ['TOO_MANY_REQUESTS', 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.'],
-    ['INTERNAL_SERVER_ERROR', 'No se pudo revocar el acceso seleccionado'],
+    ['INTERNAL_SERVER_ERROR', 'No se pudo completar la acción seleccionada'],
   ])('shows the localized revoke error for %s', async (code, expected) => {
     const serverMessage = `server revoke ${code}`;
     mockRevokeInvitationMutateAsync.mockRejectedValue(trpcError(code, serverMessage));
@@ -613,9 +616,9 @@ describe('OrganizationUsers', () => {
     mockDeleteUserMutateAsync.mockRejectedValue(trpcError('NOT_FOUND', serverMessage));
 
     render(<OrganizationUsers />);
-    fireEvent.click(screen.getByRole('button', { name: 'Revocar acceso' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Eliminar cuenta' }));
     fireEvent.click(
-      within(screen.getByRole('dialog')).getByRole('button', { name: 'Revocar acceso' })
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Eliminar cuenta' })
     );
 
     expect(await screen.findByRole('alert')).toHaveTextContent(

@@ -527,7 +527,8 @@ test('generated filter treats trpc.procedures as a closed list', () => {
 });
 
 test('every allowed message exists literally in the API sources', () => {
-  assert.ok(ALLOWED_MESSAGES.length >= 20 && ALLOWED_MESSAGES.length <= 30);
+  // 30 pre-existing messages plus the three privacy-retention messages.
+  assert.ok(ALLOWED_MESSAGES.length >= 20 && ALLOWED_MESSAGES.length <= 35);
   const sources =
     collectSourceText(join(PROJECT_ROOT, 'api/src')) +
     collectSourceText(join(PROJECT_ROOT, 'upstream/openpath/api/src'));

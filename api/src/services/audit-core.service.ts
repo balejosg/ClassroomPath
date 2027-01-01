@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 
-import { db } from '../db/index.js';
+import { db, type DbExecutor } from '../db/index.js';
 import * as schema from '../db/schema.js';
 import { generateId } from '../lib/id.js';
 import { logger } from '../lib/logger.js';
@@ -17,11 +17,12 @@ export interface AuditEventInput<Metadata extends Record<string, unknown>> {
 }
 
 export async function recordAuditEvent<Metadata extends Record<string, unknown>>(
-  input: AuditEventInput<Metadata>
+  input: AuditEventInput<Metadata>,
+  executor: DbExecutor = db
 ): Promise<string> {
   const auditEventId = generateId('audit');
 
-  await db.insert(schema.cpAuditEvents).values({
+  await executor.insert(schema.cpAuditEvents).values({
     id: auditEventId,
     organizationId: input.organizationId,
     actorUserId: input.actorUserId,

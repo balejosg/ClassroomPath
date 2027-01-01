@@ -18,6 +18,7 @@ import {
 import { logger } from './lib/logger.js';
 import { notificationApproveDomainRequestHandler } from './lib/notification-actions-route.js';
 import { stripeWebhookHandler } from './lib/stripe-webhook-route.js';
+import { createPrivacyRetentionScheduler } from './services/privacy/retention-scheduler.service.js';
 import { createContext } from './trpc/context.js';
 import { appRouter } from './trpc/router.js';
 import { logTrpcError } from './trpc/trpc.js';
@@ -65,12 +66,24 @@ export function createGatewayApp(options: GatewayAppOptions = {}) {
 
 const app = createGatewayApp();
 
+let privacyRetentionScheduler: ReturnType<typeof createPrivacyRetentionScheduler> | null = null;
+
+function stopPrivacyRetentionScheduler(): void {
+  privacyRetentionScheduler?.stop();
+  privacyRetentionScheduler = null;
+}
+
 function startGateway() {
-  return app.listen(config.port, () => {
+  const server = app.listen(config.port, () => {
     logger.info('Service started', { 'process.runtime.version': process.version });
     logger.info('ClassroomPath Gateway listening', { port: config.port });
     logger.info('Proxying OpenPath API routes', { target: config.openpathUrl });
   });
+  stopPrivacyRetentionScheduler();
+  privacyRetentionScheduler = createPrivacyRetentionScheduler();
+  privacyRetentionScheduler.start();
+  server.once('close', stopPrivacyRetentionScheduler);
+  return server;
 }
 
 const isMain = (() => {
@@ -90,6 +103,7 @@ if (isMain) {
     closePool,
     logger,
     exitProcess: (code) => process.exit(code),
+    onShutdown: stopPrivacyRetentionScheduler,
   });
 }
 

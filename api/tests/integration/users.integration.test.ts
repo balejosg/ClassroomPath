@@ -446,7 +446,7 @@ describe('ClassroomPath users integration (/cp/trpc)', { concurrency: 1 }, async
     assert.strictEqual(parsed.code, 'FORBIDDEN');
   });
 
-  test('users.delete detaches the tenant user without hard-deleting the global OpenPath identity', async () => {
+  test('users.delete hard-deletes the account and its OpenPath identity', async () => {
     const orgId = `org-users-delete-${Date.now()}`;
     const adminUserId = `u-admin-delete-${Date.now()}`;
     const targetUserId = `u-target-delete-${Date.now()}`;
@@ -553,7 +553,7 @@ describe('ClassroomPath users integration (/cp/trpc)', { concurrency: 1 }, async
       .select({ id: openpathSchema.users.id })
       .from(openpathSchema.users)
       .where(eq(openpathSchema.users.id, targetUserId));
-    assert.strictEqual(survivingUsers.length, 1, 'global OpenPath user should remain');
+    assert.strictEqual(survivingUsers.length, 0, 'account row should be deleted');
 
     const survivingRoles = await openpathDb
       .select()
@@ -562,7 +562,7 @@ describe('ClassroomPath users integration (/cp/trpc)', { concurrency: 1 }, async
     assert.strictEqual(
       survivingRoles.length,
       0,
-      'effective OpenPath privileges should be removed when tenant membership is deleted'
+      'OpenPath role rows should cascade away with the deleted account'
     );
 
     const listResp = await trpcQuery(
@@ -575,7 +575,7 @@ describe('ClassroomPath users integration (/cp/trpc)', { concurrency: 1 }, async
     const { data: users } = (await parseTRPC(listResp)) as { data: Array<{ id: string }> };
     assert.ok(
       users.every((user) => user.id !== targetUserId),
-      'detached user should disappear from tenant list'
+      'deleted user should disappear from tenant list'
     );
 
     const auditEvents = await db
@@ -788,7 +788,7 @@ describe('ClassroomPath users integration (/cp/trpc)', { concurrency: 1 }, async
     }
   });
 
-  test('users.delete then re-requesting access and approving again updates membership and OpenPath role', async () => {
+  test('users.delete removes the account so its old session cannot request access again', async () => {
     const stamp = Date.now();
     const scenario = getScenario();
     const { actor: admin, organization } = await scenario.seedOrgAdmin({
@@ -831,36 +831,19 @@ describe('ClassroomPath users integration (/cp/trpc)', { concurrency: 1 }, async
       { targetOrganizationId: organization.organizationId },
       bearerAuth(applicant.token)
     );
-    assertStatus(rejoinResp, 200);
-
-    const secondApproveResp = await trpcMutate(
-      integration.baseUrl,
-      'pendingUsers.approve',
-      { userId: applicant.userId, role: 'admin' },
-      bearerAuth(admin.token)
-    );
-    assertStatus(secondApproveResp, 200);
+    assertStatus(rejoinResp, 404);
 
     const memberships = await db
       .select()
       .from(cpSchema.cpMemberships)
       .where(eq(cpSchema.cpMemberships.userId, applicant.userId));
-    assert.strictEqual(memberships.length, 1);
-    assert.strictEqual(memberships[0]?.organizationId, organization.organizationId);
-    assert.strictEqual(memberships[0]?.role, 'admin');
-
-    const waiting = await db
-      .select()
-      .from(cpSchema.cpUserStatus)
-      .where(eq(cpSchema.cpUserStatus.userId, applicant.userId));
-    assert.strictEqual(waiting.length, 0);
+    assert.strictEqual(memberships.length, 0);
 
     const roles = await openpathDb
       .select()
       .from(openpathSchema.roles)
       .where(eq(openpathSchema.roles.userId, applicant.userId));
-    assert.strictEqual(roles.length, 1);
-    assert.strictEqual(String(roles[0]?.role), 'admin');
+    assert.strictEqual(roles.length, 0);
   });
 
   test('users.delete removes a member again after they re-enter, with two deletion audit events', async () => {
@@ -900,6 +883,19 @@ describe('ClassroomPath users integration (/cp/trpc)', { concurrency: 1 }, async
         bearerAuth(admin.token)
       );
       assertStatus(deleteResp, 200);
+
+      if (attempt === 0) {
+        // A new registration with the same email gets a fresh account row;
+        // the old membership was not merely detached.
+        await openpathDb.insert(openpathSchema.users).values({
+          id: applicant.userId,
+          email: applicant.email,
+          name: applicant.name,
+          passwordHash: 'hashed',
+          isActive: true,
+          emailVerified: true,
+        });
+      }
     }
 
     const memberships = await db

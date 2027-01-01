@@ -96,7 +96,7 @@ describe('OrganizationUsersTable', () => {
     expect(screen.getByText('GH')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Reset access' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Revoke access' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
     fireEvent.click(screen.getByRole('button', { name: 'Revoke invitation' }));
 
     expect(onRequestReset).toHaveBeenCalledWith(memberRow);

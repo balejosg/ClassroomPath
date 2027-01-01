@@ -1,25 +1,68 @@
-import { and, eq } from 'drizzle-orm';
-
-import { db } from '../db/index.js';
-import * as schema from '../db/schema.js';
-import { detachExclusiveTeacherFromClassrooms } from '../db/openpath-repos/classroom-exclusive-access.repo.js';
-import { deleteAllSubscriptionsOwnedBy } from '../db/openpath-repos/push-subscriptions.repo.js';
+import { getUserById } from '../db/openpath-repos/users.repo.js';
+import { isPlatformAdminEmail } from './billing/billing-utils.js';
+import {
+  getMutationOperationByTypeAndKey,
+  getMutationResult,
+  restartMutationOperation,
+} from '../lib/cross-system-mutations.js';
+import { refusal } from '../lib/trpc-errors.js';
 import { getOrCreateOrganizationMutationOperation } from '../lib/organization-mutation-workflow/operations.js';
 import { runLocalFirstMutationWorkflow } from '../lib/cross-system-workflow-engine.js';
-import { synchronizeOpenPathRole } from '../lib/openpath-roles.js';
-import { restartMutationOperation } from '../lib/cross-system-mutations.js';
-import { recordUserDeletedAuditEvent } from './audit.service.js';
+import { deleteUserAccount } from './privacy/account-deletion.service.js';
+
+export { deleteUserAccount } from './privacy/account-deletion.service.js';
 import {
   assertManagedOrganizationUser,
   assertOrganizationAdminSurvivability,
 } from './organization-user-helpers.js';
+
+const DELETE_OPERATION_TYPE = 'users.delete_organization_user';
+
+function operationKey(organizationId: string, userId: string): string {
+  return `${organizationId}:${userId}`;
+}
 
 export async function deleteOrganizationUser(params: {
   organizationId: string;
   userId: string;
   actedBy: string;
 }) {
+  const key = operationKey(params.organizationId, params.userId);
+  const existingOperation = await getMutationOperationByTypeAndKey(DELETE_OPERATION_TYPE, key);
+  const existingUser = await getUserById(params.userId);
+
+  // The account transaction committed, but the process stopped before the
+  // ledger operation could be closed. Finish the ledger without asking for a
+  // membership that was already deleted with the account.
+  if (existingOperation && !existingUser) {
+    if (existingOperation.status === 'completed') {
+      return { success: true };
+    }
+    const initialResult = getMutationResult(existingOperation) ?? {
+      success: true,
+      role: null,
+    };
+    await runLocalFirstMutationWorkflow({
+      operation: existingOperation,
+      initialResult,
+      initialState: {},
+      metadata: existingOperation.metadata as Record<string, unknown>,
+      localCommitProof: 'result',
+      commitLocal: async () => undefined,
+      syncUpstream: async ({ result }) => (result ? { result } : undefined),
+      complete: async ({ result }) => (result ? { result } : undefined),
+    });
+    return { success: true };
+  }
+
   await assertManagedOrganizationUser(params);
+  if (existingUser && isPlatformAdminEmail(existingUser.email)) {
+    throw refusal(
+      'FORBIDDEN',
+      'Platform administrator accounts cannot be deleted',
+      'platform_admin_not_deletable'
+    );
+  }
   await assertOrganizationAdminSurvivability({
     organizationId: params.organizationId,
     userId: params.userId,
@@ -34,8 +77,8 @@ export async function deleteOrganizationUser(params: {
   });
 
   // The caller already verified this person is a member right now, so any saved
-  // result belongs to an earlier membership. Always restart; the local delete
-  // step is safe to repeat.
+  // result belongs to an earlier membership. Always restart; the local account
+  // deletion is safe to repeat until its single transaction commits.
   const operation = await restartMutationOperation(storedOperation, {
     metadata: { actedBy: params.actedBy },
   });
@@ -47,64 +90,17 @@ export async function deleteOrganizationUser(params: {
     metadata: operation.metadata as Record<string, unknown>,
     localCommitProof: 'current-step',
     commitLocal: async () => {
-      const [membership] = await db
-        .select({ role: schema.cpMemberships.role })
-        .from(schema.cpMemberships)
-        .where(
-          and(
-            eq(schema.cpMemberships.organizationId, params.organizationId),
-            eq(schema.cpMemberships.userId, params.userId)
-          )
-        )
-        .limit(1);
-
-      await db
-        .delete(schema.cpMemberships)
-        .where(
-          and(
-            eq(schema.cpMemberships.organizationId, params.organizationId),
-            eq(schema.cpMemberships.userId, params.userId)
-          )
-        );
-
-      const membershipRole = membership?.role ?? null;
-
-      return {
-        result: { success: true as const, role: membershipRole },
-      };
-    },
-    syncUpstream: async ({ result }) => {
-      if (!result) {
-        return;
-      }
-
-      await detachExclusiveTeacherFromClassrooms(params.userId);
-
-      await synchronizeOpenPathRole({
+      const result = await deleteUserAccount({
+        organizationId: params.organizationId,
         userId: params.userId,
         actedBy: params.actedBy,
       });
-
-      return { result };
+      return {
+        result: { success: true as const, role: result.role },
+      };
     },
-    complete: async ({ result }) => {
-      if (!result) {
-        return;
-      }
-
-      await deleteAllSubscriptionsOwnedBy(params.userId);
-
-      if (result.role) {
-        await recordUserDeletedAuditEvent({
-          organizationId: params.organizationId,
-          actorUserId: params.actedBy,
-          userId: params.userId,
-          role: result.role,
-        });
-      }
-
-      return { result };
-    },
+    syncUpstream: async ({ result }) => (result ? { result } : undefined),
+    complete: async ({ result }) => (result ? { result } : undefined),
   });
 
   return { success: true };

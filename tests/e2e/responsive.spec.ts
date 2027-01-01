@@ -504,9 +504,9 @@ for (const { screen, language } of WALKS) {
           cancelAnd(own('orgUsers.generateLink'))
         );
         await check(
-          'dialog-revoke-access',
-          () => userDialog(own('orgUsers.revokeAccess'), own('orgUsers.revokeAccess')),
-          cancelAnd(own('orgUsers.revokeAccess'))
+          'dialog-delete-account',
+          () => userDialog(own('orgUsers.deleteAccount'), own('orgUsers.deleteAccount')),
+          cancelAnd(own('orgUsers.deleteAccount'))
         );
         await check(
           'dialog-revoke-invitation',
@@ -696,7 +696,7 @@ for (const { width, height, touch } of TABLE_SCREENS) {
               scope,
               'orgUsers.table.makeAdmin',
               'orgUsers.table.resetAccess',
-              'orgUsers.revokeAccess',
+              'orgUsers.deleteAccount',
               'orgUsers.table.resend',
               'orgUsers.revokeInvitation'
             )

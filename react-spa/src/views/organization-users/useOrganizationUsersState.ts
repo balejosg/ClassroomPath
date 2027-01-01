@@ -196,7 +196,7 @@ export function useOrganizationUsersState() {
       setRevokeError('');
       setRevokeTarget(null);
     } catch (error) {
-      reportError('Failed to revoke organization access', error);
+      reportError('Failed to delete organization account', error);
       setRevokeError(
         getTrpcErrorMessage(
           error,

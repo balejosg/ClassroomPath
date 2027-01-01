@@ -75,6 +75,9 @@ export const ALLOWED_MESSAGES = [
   'Failed to record machine last_seen for whitelist delivery',
   'Failed to notify classroom machines refresh for app change',
   'Failed to notify classroom machines after a settings change',
+  'Privacy retention cleanup finished',
+  'Privacy retention table failed',
+  'Privacy retention run failed',
 ];
 
 const RE2_SPECIAL = /[\\^$.*+?()[\]{}|]/gu;

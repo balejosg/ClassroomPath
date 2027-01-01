@@ -144,12 +144,12 @@ export function OrganizationUsers() {
         title={
           state.revokeTarget?.kind === 'invitation'
             ? t('orgUsers.revokeInvitation')
-            : t('orgUsers.revokeAccess')
+            : t('orgUsers.deleteAccount')
         }
         confirmLabel={
           state.revokeTarget?.kind === 'invitation'
             ? t('orgUsers.revokeInvitation')
-            : t('orgUsers.revokeAccess')
+            : t('orgUsers.deleteAccount')
         }
         isLoading={state.revokeInvitationMutation.isPending || state.deleteUserMutation.isPending}
         errorMessage={state.revokeError || undefined}
@@ -162,7 +162,7 @@ export function OrganizationUsers() {
         <p className="text-sm text-slate-600 [overflow-wrap:anywhere]">
           {state.revokeTarget?.kind === 'invitation'
             ? t('orgUsers.revokeInvitationBody', { email: state.revokeTarget?.email ?? '' })
-            : t('orgUsers.revokeAccessBody', { email: state.revokeTarget?.email ?? '' })}
+            : t('orgUsers.deleteAccountBody', { email: state.revokeTarget?.email ?? '' })}
         </p>
       </DangerConfirmDialog>
 

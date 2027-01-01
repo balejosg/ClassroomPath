@@ -1,3 +1,4 @@
+import type { DbExecutor } from '../db/index.js';
 import { recordAuditEvent } from './audit-core.service.js';
 
 export async function recordResetTokenGeneratedAuditEvent(params: {
@@ -53,22 +54,28 @@ export async function recordPendingUserRejectedAuditEvent(params: {
   });
 }
 
-export async function recordUserDeletedAuditEvent(params: {
-  organizationId: string;
-  actorUserId: string;
-  userId: string;
-  role: string;
-}): Promise<string> {
-  return recordAuditEvent({
-    organizationId: params.organizationId,
-    actorUserId: params.actorUserId,
-    action: 'user.deleted',
-    targetType: 'user',
-    targetId: params.userId,
-    metadata: {
-      role: params.role,
+export async function recordUserDeletedAuditEvent(
+  params: {
+    organizationId: string;
+    actorUserId: string;
+    userId: string;
+    role: string;
+  },
+  executor?: DbExecutor
+): Promise<string> {
+  return recordAuditEvent(
+    {
+      organizationId: params.organizationId,
+      actorUserId: params.actorUserId,
+      action: 'user.deleted',
+      targetType: 'user',
+      targetId: params.userId,
+      metadata: {
+        role: params.role,
+      },
     },
-  });
+    executor
+  );
 }
 
 export async function recordUserRoleAssignedAuditEvent(params: {
