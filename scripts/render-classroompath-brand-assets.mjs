@@ -1,10 +1,13 @@
 /**
- * Renders ClassroomPath brand assets: logo SVGs and favicon from source SVGs, plus the social
- * share cover from the Spanish product screenshots, using Playwright Chromium.
+ * Renders ClassroomPath brand assets: logo SVGs and favicon from source SVGs, the Windows tray
+ * `.ico` from the favicon SVG, plus the social share cover from the Spanish product screenshots,
+ * using Playwright Chromium.
  *
  * Invoked by: developer CLI when brand assets change. The share cover requires the captures from
  * `npm run brand:screens`.
- * Usage: node scripts/render-classroompath-brand-assets.mjs
+ * Usage: node scripts/render-classroompath-brand-assets.mjs [--only-icon]
+ *   --only-icon  Regenerate only react-spa/public/brand/classroompath.ico, leaving every other
+ *                brand file byte-identical.
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
@@ -48,8 +51,8 @@ function horizontalLogoSvg() {
 </svg>`;
 }
 
-function faviconSvg() {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128" fill="none">
+function faviconSvg(width = 512, height = 512) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 128 128" fill="none">
   <rect x="8" y="8" width="112" height="112" rx="30" fill="${slate}"/>
   <rect x="23" y="27" width="34" height="26" rx="8" fill="#e0f2fe"/>
   <rect x="65" y="27" width="40" height="26" rx="8" fill="${blueSoft}"/>
@@ -60,6 +63,113 @@ function faviconSvg() {
   <circle cx="31" cy="91" r="9" fill="${blue}"/>
   <circle cx="102" cy="38" r="9" fill="${green}"/>
 </svg>`;
+}
+
+const icoSizes = [16, 20, 24, 32, 40, 48, 64, 256];
+
+function buildBmpIconImage(size, rgba) {
+  const header = Buffer.alloc(40);
+  const maskRowBytes = Math.ceil(size / 32) * 4;
+  const pixelBytes = size * size * 4;
+  const maskBytes = maskRowBytes * size;
+  header.writeUInt32LE(40, 0);
+  header.writeInt32LE(size, 4);
+  header.writeInt32LE(size * 2, 8);
+  header.writeUInt16LE(1, 12);
+  header.writeUInt16LE(32, 14);
+  header.writeUInt32LE(0, 16);
+  header.writeUInt32LE(pixelBytes + maskBytes, 20);
+  header.writeInt32LE(0, 24);
+  header.writeInt32LE(0, 28);
+  header.writeUInt32LE(0, 32);
+  header.writeUInt32LE(0, 36);
+
+  const pixels = Buffer.alloc(pixelBytes);
+  let offset = 0;
+  for (let y = size - 1; y >= 0; y -= 1) {
+    for (let x = 0; x < size; x += 1) {
+      const source = (y * size + x) * 4;
+      pixels[offset] = rgba[source + 2];
+      pixels[offset + 1] = rgba[source + 1];
+      pixels[offset + 2] = rgba[source];
+      pixels[offset + 3] = rgba[source + 3];
+      offset += 4;
+    }
+  }
+  const mask = Buffer.alloc(maskBytes);
+  return Buffer.concat([header, pixels, mask]);
+}
+
+async function renderIcoImages(page) {
+  const entries = [];
+  for (const size of icoSizes) {
+    const svg = faviconSvg(size, size);
+    const rendered = await page.evaluate(
+      async ({ svgText, targetSize }) => {
+        const blob = new Blob([svgText], { type: 'image/svg+xml' });
+        const url = URL.createObjectURL(blob);
+        try {
+          const image = new Image();
+          await new Promise((resolve, reject) => {
+            image.onload = resolve;
+            image.onerror = reject;
+            image.src = url;
+          });
+          const canvas = document.createElement('canvas');
+          canvas.width = targetSize;
+          canvas.height = targetSize;
+          const context = canvas.getContext('2d');
+          if (!context) {
+            throw new Error('Canvas 2D context is unavailable');
+          }
+          context.clearRect(0, 0, targetSize, targetSize);
+          context.drawImage(image, 0, 0, targetSize, targetSize);
+          if (targetSize === 256) {
+            return { kind: 'png', data: canvas.toDataURL('image/png').split(',')[1] };
+          }
+          const data = context.getImageData(0, 0, targetSize, targetSize).data;
+          let binary = '';
+          for (let index = 0; index < data.length; index += 1) {
+            binary += String.fromCharCode(data[index]);
+          }
+          return { kind: 'raw', data: btoa(binary) };
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      },
+      { svgText: svg, targetSize: size }
+    );
+    if (rendered.kind === 'png') {
+      entries.push({ size, data: Buffer.from(rendered.data, 'base64') });
+    } else {
+      const rgba = Buffer.from(rendered.data, 'base64');
+      entries.push({ size, data: buildBmpIconImage(size, rgba) });
+    }
+  }
+  return entries;
+}
+
+function buildIcoBuffer(entries) {
+  const header = Buffer.alloc(6);
+  header.writeUInt16LE(0, 0);
+  header.writeUInt16LE(1, 2);
+  header.writeUInt16LE(entries.length, 4);
+  const directory = Buffer.alloc(16 * entries.length);
+  let offset = 6 + directory.length;
+  for (let index = 0; index < entries.length; index += 1) {
+    const entry = entries[index];
+    const base = index * 16;
+    directory[base] = entry.size === 256 ? 0 : entry.size;
+    directory[base + 1] = entry.size === 256 ? 0 : entry.size;
+    directory[base + 2] = 0;
+    directory[base + 3] = 0;
+    directory.writeUInt16LE(1, base + 4);
+    directory.writeUInt16LE(32, base + 6);
+    directory.writeUInt32LE(entry.data.length, base + 8);
+    directory.writeUInt32LE(offset, base + 12);
+    offset += entry.data.length;
+  }
+  return Buffer.concat([header, directory, ...entries.map((entry) => entry.data)]);
 }
 
 async function renderPng(page, fileName, svg, width, height, { transparent = false } = {}) {
@@ -93,23 +203,33 @@ function buildShareScene(teacherPanelUrl, requestUrl) {
 }
 
 async function main() {
+  const onlyIcon = process.argv.includes('--only-icon');
   await mkdir(brandDir, { recursive: true });
 
-  await writeFile(resolve(brandDir, 'classroompath-logo-mark.svg'), logoMarkSvg(), 'utf8');
-  await writeFile(
-    resolve(brandDir, 'classroompath-logo-horizontal.svg'),
-    horizontalLogoSvg(),
-    'utf8'
-  );
-
-  const [logoUrl, teacherPanelUrl, requestUrl] = await Promise.all([
-    toDataUrl(resolve(brandDir, 'classroompath-logo-mark.svg'), 'image/svg+xml'),
-    toDataUrl(resolve(screensDir, 'teacher-panel.webp'), 'image/webp'),
-    toDataUrl(resolve(screensDir, 'request.webp'), 'image/webp'),
-  ]);
+  if (!onlyIcon) {
+    await writeFile(resolve(brandDir, 'classroompath-logo-mark.svg'), logoMarkSvg(), 'utf8');
+    await writeFile(
+      resolve(brandDir, 'classroompath-logo-horizontal.svg'),
+      horizontalLogoSvg(),
+      'utf8'
+    );
+  }
 
   const browser = await chromium.launch();
   try {
+    const iconPage = await browser.newPage({ viewport: { width: 256, height: 256 } });
+    const iconEntries = await renderIcoImages(iconPage);
+    await writeFile(resolve(brandDir, 'classroompath.ico'), buildIcoBuffer(iconEntries));
+    await iconPage.close();
+    if (onlyIcon) {
+      return;
+    }
+
+    const [logoUrl, teacherPanelUrl, requestUrl] = await Promise.all([
+      toDataUrl(resolve(brandDir, 'classroompath-logo-mark.svg'), 'image/svg+xml'),
+      toDataUrl(resolve(screensDir, 'teacher-panel.webp'), 'image/webp'),
+      toDataUrl(resolve(screensDir, 'request.webp'), 'image/webp'),
+    ]);
     const page = await browser.newPage({ viewport: { width: 512, height: 512 } });
 
     await renderPng(page, 'classroompath-favicon-512.png', faviconSvg(), 512, 512, {

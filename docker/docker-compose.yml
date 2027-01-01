@@ -115,6 +115,7 @@ services:
       # Name and logo for the web panel and the browser blocked page.
       - BRAND_NAME=${BRAND_NAME:-ClassroomPath}
       - BRAND_LOGO_URL=${BRAND_LOGO_URL:-/brand/classroompath-logo-mark.svg}
+      - BRAND_ICON_PATH=${BRAND_ICON_PATH:-/brand/classroompath.ico}
       - OPENPATH_FIREFOX_RELEASE_ROOT=/openpath-firefox-release
       - OPENPATH_FIREFOX_EXTENSION_INSTALL_URL=${OPENPATH_FIREFOX_EXTENSION_INSTALL_URL:-}
       - OPENPATH_WINDOWS_OFFLINE_TEMPLATE_DIR=/app/var/windows-offline-installer/templates

@@ -21,6 +21,28 @@ function readPngSize(publicPath: string): { width: number; height: number } {
   };
 }
 
+function readIcoEntries(
+  publicPath: string
+): Array<{ size: number; bytes: number; offset: number }> {
+  const buffer = readFileSync(publicFile(publicPath));
+  expect(buffer.readUInt16LE(0)).toBe(0);
+  expect(buffer.readUInt16LE(2)).toBe(1);
+  const count = buffer.readUInt16LE(4);
+  const entries = [];
+  for (let index = 0; index < count; index += 1) {
+    const base = 6 + index * 16;
+    const width = buffer[base];
+    const height = buffer[base + 1];
+    expect(width).toBe(height);
+    entries.push({
+      size: width === 0 ? 256 : width,
+      bytes: buffer.readUInt32LE(base + 8),
+      offset: buffer.readUInt32LE(base + 12),
+    });
+  }
+  return entries;
+}
+
 function readWebpSize(publicPath: string): { width: number; height: number } {
   const buffer = readFileSync(publicFile(publicPath));
   expect(buffer.subarray(0, 4).toString('ascii')).toBe('RIFF');
@@ -59,6 +81,20 @@ describe('ClassroomPath brand assets', () => {
     expect(readFileSync(publicFile(CLASSROOMPATH_BRAND_ASSETS.logoHorizontal), 'utf8')).toContain(
       'ClassroomPath'
     );
+  });
+
+  it('ships a Windows .ico with the expected sizes and every image inside the file', () => {
+    const icoPath = CLASSROOMPATH_BRAND_ASSETS.windowsIcon;
+    const buffer = readFileSync(publicFile(icoPath));
+    const entries = readIcoEntries(icoPath);
+
+    expect(entries.map((entry) => entry.size)).toEqual([16, 20, 24, 32, 40, 48, 64, 256]);
+    const directoryEnd = 6 + entries.length * 16;
+    for (const entry of entries) {
+      expect(entry.bytes).toBeGreaterThan(0);
+      expect(entry.offset).toBeGreaterThanOrEqual(directoryEnd);
+      expect(entry.offset + entry.bytes).toBeLessThanOrEqual(buffer.length);
+    }
   });
 
   it('renders generated PNG assets at their planned dimensions', () => {

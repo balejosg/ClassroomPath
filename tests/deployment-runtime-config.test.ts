@@ -98,6 +98,14 @@ void describe('Docker Compose Configuration', () => {
       'API should publish the ClassroomPath logo unless the operator configures another'
     );
     assert.ok(
+      api.environment?.includes('BRAND_ICON_PATH=${BRAND_ICON_PATH:-/brand/classroompath.ico}'),
+      'API should publish the ClassroomPath Windows icon unless the operator configures another'
+    );
+    assert.ok(
+      existsSync(resolve(projectRoot, 'react-spa/public/brand/classroompath.ico')),
+      'the default ClassroomPath Windows icon must exist in the public brand directory'
+    );
+    assert.ok(
       api.extra_hosts?.includes('host.docker.internal:host-gateway'),
       'API should resolve host.docker.internal for host services like PostgreSQL'
     );

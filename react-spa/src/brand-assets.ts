@@ -2,6 +2,7 @@ export const CLASSROOMPATH_BRAND_ASSETS = {
   favicon: '/brand/classroompath-favicon-512.png',
   logoHorizontal: '/brand/classroompath-logo-horizontal.svg',
   logoMark: '/brand/classroompath-logo-mark.svg',
+  windowsIcon: '/brand/classroompath.ico',
   ogCover: '/brand/classroompath-og-cover.png',
 } as const;
 
