@@ -35,6 +35,7 @@ public hostname
 - gateway host ports: `3000` and `3001`
 - API is not published publicly; it exposes `3000` on the internal Docker network
 - SPA host port: `8081`
+- the gateway handles `SIGTERM` and `SIGINT` itself: it stops accepting connections, lets in-flight requests finish, ends event streams, closes the database pool, flushes its logs and exits within 8 seconds, before Docker's 10-second stop timeout
 
 ## Quick Start
 

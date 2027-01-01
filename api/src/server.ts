@@ -5,8 +5,10 @@ import { createExpressMiddleware } from '@trpc/server/adapters/express';
 
 import { assertRuntimeSecretsConfigured, config } from './config.js';
 import { createGatewayRateLimitRules, createRateLimitMiddleware } from './lib/gateway-hardening.js';
+import { closePool } from './db/pool.js';
 import { type GatewayAppOptions, resolveGatewayConfig } from './lib/gateway-config.js';
 import { composeGatewayApp } from './lib/gateway/compose-gateway.js';
+import { installGracefulShutdown } from './lib/gateway/graceful-shutdown.js';
 import { getGatewayReadiness } from './lib/gateway-readiness.js';
 import { clientCanaryFleetHealthHandler } from './lib/client-canary-fleet-health-route.js';
 import {
@@ -82,7 +84,13 @@ const isMain = (() => {
 })();
 
 if (isMain) {
-  startGateway();
+  const server = startGateway();
+  installGracefulShutdown({
+    server,
+    closePool,
+    logger,
+    exitProcess: (code) => process.exit(code),
+  });
 }
 
 export { app, startGateway };

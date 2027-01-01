@@ -249,6 +249,30 @@ function requestMiddleware(req: Request, res: Response, next: NextFunction): voi
   runWithRequestLog(log, next);
 }
 
+const LOG_FLUSH_TIMEOUT_MS = 1_000;
+let flushPromise: Promise<void> | null = null;
+
+function flushLogs(): Promise<void> {
+  if (flushPromise) return flushPromise;
+  flushPromise = new Promise<void>((resolve) => {
+    let settled = false;
+    let timeout: NodeJS.Timeout | undefined;
+    const done = (): void => {
+      if (settled) return;
+      settled = true;
+      if (timeout) clearTimeout(timeout);
+      resolve();
+    };
+    timeout = setTimeout(done, LOG_FLUSH_TIMEOUT_MS);
+    try {
+      baseLogger.end(done);
+    } catch {
+      done();
+    }
+  });
+  return flushPromise;
+}
+
 export const logger = {
   info: (message: string, meta?: Record<string, unknown>): void => {
     baseLogger.info(message, meta);
@@ -265,4 +289,5 @@ export const logger = {
   child: createChildLogger,
   request: createRequestLogger,
   requestMiddleware,
+  flush: flushLogs,
 };
