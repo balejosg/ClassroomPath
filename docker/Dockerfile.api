@@ -4,7 +4,7 @@ ARG NODE_IMAGE=node@sha256:09e2b3d9726018aecf269bd35325f46bf75046a643a66d28360ec
 
 # Build the Rust Windows prebuilts (native host and openpathd service) before the
 # API image so the self-update manifest can serve them from the production image.
-FROM --platform=$BUILDPLATFORM rust:1.100.1-bookworm AS rust-builder
+FROM --platform=$BUILDPLATFORM rust:1.101.0-bookworm AS rust-builder
 
 WORKDIR /src
 
