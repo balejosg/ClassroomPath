@@ -1,11 +1,20 @@
+import { PAID_PLANS_OPEN } from '@classroompath/contracts';
+
 import { translateClassroomPathText, type ClassroomPathT } from '../i18n/classroompath-i18n';
 
 export type FaqItem = {
   q: string;
   a: string;
+  link?: {
+    href: string;
+    label: string;
+  };
 };
 
-export function getLandingFaqs(t: ClassroomPathT): FaqItem[] {
+export function getLandingFaqs(
+  t: ClassroomPathT,
+  paidPlansOpen: boolean = PAID_PLANS_OPEN
+): FaqItem[] {
   return [
     {
       q: t('faq.landing.screenTime.q'),
@@ -25,7 +34,7 @@ export function getLandingFaqs(t: ClassroomPathT): FaqItem[] {
     },
     {
       q: t('faq.landing.time.q'),
-      a: t('faq.landing.time.a'),
+      a: t(paidPlansOpen ? 'faq.landing.time.a' : 'faq.landing.time.a.freeOnly'),
     },
   ];
 }
@@ -34,35 +43,44 @@ export const LANDING_FAQS = getLandingFaqs((key, params) =>
   translateClassroomPathText('en', key, params)
 );
 
-export function getPricingFaqs(t: ClassroomPathT): FaqItem[] {
+export function getPricingFaqs(
+  t: ClassroomPathT,
+  options: { guideHref?: string; paidPlansOpen?: boolean } | boolean = {}
+): FaqItem[] {
+  const settings = typeof options === 'boolean' ? { paidPlansOpen: options } : options;
+  const paidPlansOpen = settings.paidPlansOpen ?? PAID_PLANS_OPEN;
+
   return [
     {
       q: t('faq.pricing.classroom.q'),
       a: t('faq.pricing.classroom.a'),
     },
     {
-      q: t('faq.pricing.activation.q'),
-      a: t('faq.pricing.activation.a'),
+      q: t('faq.pricing.more.q'),
+      a: t(paidPlansOpen ? 'faq.pricing.more.a' : 'faq.pricing.more.a.freeOnly'),
     },
     {
-      q: t('faq.pricing.onboarding.q'),
-      a: t('faq.pricing.onboarding.a'),
+      q: t('faq.pricing.install.q'),
+      a: t('faq.pricing.install.a'),
+      ...(settings.guideHref
+        ? { link: { href: settings.guideHref, label: t('pricing.guide.link') } }
+        : {}),
     },
     {
-      q: t('faq.pricing.unit.q'),
-      a: t('faq.pricing.unit.a'),
+      q: t('faq.pricing.help.q'),
+      a: t(paidPlansOpen ? 'faq.pricing.help.a' : 'faq.pricing.help.a.freeOnly'),
     },
     {
-      q: t('faq.pricing.largeClassroom.q'),
-      a: t('faq.pricing.largeClassroom.a'),
+      q: t('faq.pricing.payment.q'),
+      a: t(paidPlansOpen ? 'faq.pricing.payment.a' : 'faq.pricing.payment.a.freeOnly'),
     },
     {
-      q: t('faq.pricing.support.q'),
-      a: t('faq.pricing.support.a'),
+      q: t('faq.pricing.cheap.q'),
+      a: t('faq.pricing.cheap.a'),
     },
     {
-      q: t('faq.pricing.public.q'),
-      a: t('faq.pricing.public.a'),
+      q: t('faq.pricing.close.q'),
+      a: t('faq.pricing.close.a'),
     },
     {
       q: t('faq.pricing.difference.q'),

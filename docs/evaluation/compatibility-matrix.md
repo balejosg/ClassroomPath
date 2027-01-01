@@ -24,7 +24,7 @@ Confirm these before promising rollout fit:
 
 - Which endpoint platforms are in scope first?
 - Is browser-level diagnosis part of the support workflow?
-- Does the pilot depend on Linux endpoints, Windows endpoints, or both?
+- Does the initial rollout depend on Linux endpoints, Windows endpoints, or both?
 - Does the evaluation require features not currently documented in maintained docs?
 
 ## What This Matrix Does Not Mean

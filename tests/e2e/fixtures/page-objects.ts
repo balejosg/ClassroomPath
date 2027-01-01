@@ -58,6 +58,7 @@ export class OnboardingPage {
   readonly orgNameInput: Locator;
   readonly classroomsInput: Locator;
   readonly annualCheckoutButton: Locator;
+  readonly requestSignupButton: Locator;
   readonly targetOrgSelect: Locator;
   readonly waitForInviteButton: Locator;
   readonly errorMessage: Locator;
@@ -68,6 +69,7 @@ export class OnboardingPage {
     this.orgNameInput = page.getByPlaceholder(/Ej: Colegio|organization name/i);
     this.classroomsInput = page.getByTestId('onboarding-classrooms');
     this.annualCheckoutButton = page.getByTestId('onboarding-start-annual');
+    this.requestSignupButton = page.getByTestId('onboarding-request-public-center');
     this.targetOrgSelect = page.getByTestId('onboarding-target-org');
     this.waitForInviteButton = page.getByRole('button', {
       name: /Solicitar Acceso|Request Access/i,
@@ -82,8 +84,7 @@ export class OnboardingPage {
   async createOrganization(name: string) {
     await this.page.getByTestId('onboarding-choose-school').click();
     await this.orgNameInput.fill(name);
-    await this.classroomsInput.fill('12');
-    await this.annualCheckoutButton.click();
+    await this.requestSignupButton.click();
   }
 
   async requestAccess() {

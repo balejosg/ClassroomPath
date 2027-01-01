@@ -1,3 +1,5 @@
+import { PAID_PLANS_OPEN } from '@classroompath/contracts';
+
 import { BrandMark } from '../components/BrandMark';
 import { FaqAccordion } from '../components/FaqAccordion';
 import { SharedFooter } from '../components/SharedFooter';
@@ -8,7 +10,6 @@ import {
   LandingHeroSection,
   LandingPositioningSection,
   LandingPracticalFlowSection,
-  LandingPublicCampaignSection,
   LandingQuickBenefitsSection,
   LandingRequestSection,
   LandingRoleBenefitsSection,
@@ -17,11 +18,15 @@ import {
 
 interface ClassroomPathLandingPageProps {
   onNavigateToLogin: () => void;
+  paidPlansOpen?: boolean;
 }
 
-export function ClassroomPathLandingPage({ onNavigateToLogin }: ClassroomPathLandingPageProps) {
+export function ClassroomPathLandingPage({
+  onNavigateToLogin,
+  paidPlansOpen = PAID_PLANS_OPEN,
+}: ClassroomPathLandingPageProps) {
   const t = useClassroomPathT();
-  const landingFaqs = getLandingFaqs(t);
+  const landingFaqs = getLandingFaqs(t, paidPlansOpen);
 
   return (
     <div className="min-h-screen scroll-smooth bg-slate-50 text-slate-900">
@@ -62,7 +67,7 @@ export function ClassroomPathLandingPage({ onNavigateToLogin }: ClassroomPathLan
                 {t('public.nav.calculatePrice')}
               </a>
               <a
-                href="#request"
+                href="/register"
                 className="hidden rounded-lg border border-white/10 bg-white/5 px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/10 md:inline-flex touch:min-h-11 touch:items-center"
               >
                 {t('public.nav.requestActivation')}
@@ -73,20 +78,22 @@ export function ClassroomPathLandingPage({ onNavigateToLogin }: ClassroomPathLan
       </header>
 
       <main>
-        <LandingHeroSection onNavigateToLogin={onNavigateToLogin} />
-        <LandingQuickBenefitsSection />
+        <LandingHeroSection onNavigateToLogin={onNavigateToLogin} paidPlansOpen={paidPlansOpen} />
+        <LandingQuickBenefitsSection paidPlansOpen={paidPlansOpen} />
         <LandingPositioningSection />
         <LandingPracticalFlowSection />
         <LandingStudentViewSection />
         <LandingRoleBenefitsSection />
         <LandingFitSection />
-        <LandingPublicCampaignSection />
         <FaqAccordion
           items={landingFaqs}
           sectionLabel={t('public.faq.label')}
           sectionTitle={t('public.faq.landingTitle')}
         />
-        <LandingRequestSection onNavigateToLogin={onNavigateToLogin} />
+        <LandingRequestSection
+          onNavigateToLogin={onNavigateToLogin}
+          paidPlansOpen={paidPlansOpen}
+        />
       </main>
 
       <SharedFooter />

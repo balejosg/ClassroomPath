@@ -1,15 +1,15 @@
-# ClassroomPath Pilot Runbook
+# ClassroomPath Initial Rollout Runbook
 
 > Status: maintained
 > Applies to: limited-scope school evaluation
 > Last verified: 2026-04-13
 > Source of truth: `docs/evaluation/pilot-runbook.md`
 
-Use this runbook to structure a pilot before wider rollout.
+Use this runbook to structure an initial rollout before wider rollout.
 
-## Pilot Goal
+## Initial Rollout Goal
 
-The goal of a pilot is not to declare the product "done". The goal is to verify:
+The goal of an initial rollout is not to declare the product "done". The goal is to verify:
 
 - operational fit
 - policy change workflow
@@ -17,7 +17,7 @@ The goal of a pilot is not to declare the product "done". The goal is to verify:
 - user and admin friction
 - evidence needed for a broader decision
 
-## Recommended Pilot Shape
+## Recommended Initial Rollout Shape
 
 Start small:
 

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
+import { eq } from 'drizzle-orm';
 
 import type { Context } from '../src/trpc/context.js';
 import { db, schema } from '../src/db/index.js';
@@ -209,6 +210,24 @@ void describe('refusal reasons', { concurrency: 1 }, () => {
 
   after(async () => {
     await resetDb();
+  });
+
+  test('classroom_limit_reached', async () => {
+    await db
+      .update(schema.cpOrganizationEntitlements)
+      .set({ classroomLimit: 1 })
+      .where(eq(schema.cpOrganizationEntitlements.organizationId, ORG));
+    try {
+      await expectReason(
+        adminCaller().classrooms.create({ name: `rr-over-limit-${RUN}` }),
+        'classroom_limit_reached'
+      );
+    } finally {
+      await db
+        .update(schema.cpOrganizationEntitlements)
+        .set({ classroomLimit: 25 })
+        .where(eq(schema.cpOrganizationEntitlements.organizationId, ORG));
+    }
   });
 
   test('billing_inactive', async () => {

@@ -71,7 +71,7 @@ describe('Onboarding policy UI', () => {
     fireEvent.click(screen.getByTestId('onboarding-choose-school'));
 
     expect(screen.queryByText('Contratar cuota anual')).not.toBeInTheDocument();
-    expect(screen.getByText('Soy un centro público')).toBeInTheDocument();
+    expect(screen.getByText('Pedir alta')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('onboarding-switch-path'));
     expect(screen.queryByTestId('onboarding-target-org')).not.toBeInTheDocument();
     expect(screen.getByTestId('onboarding-access-policy')).toBeInTheDocument();
@@ -101,7 +101,7 @@ describe('Onboarding policy UI', () => {
   });
 
   it('keeps both onboarding paths visible when the server policy enables them', () => {
-    render(<Onboarding onOrgCreated={onOrgCreated} onWaitClick={onWaitClick} />);
+    render(<Onboarding paidPlansOpen onOrgCreated={onOrgCreated} onWaitClick={onWaitClick} />);
     fireEvent.click(screen.getByTestId('onboarding-choose-school'));
 
     expect(screen.getByText('Contratar cuota anual')).toBeInTheDocument();

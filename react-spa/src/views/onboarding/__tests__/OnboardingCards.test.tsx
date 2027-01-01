@@ -1,6 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PUBLIC_CONTACT_EMAIL } from '@classroompath/contracts';
 
 vi.mock('../../../openpath/public-ui', () => ({
   Button: ({
@@ -28,6 +29,7 @@ describe('OnboardingCards', () => {
 
     render(
       <OnboardingBillingCard
+        paidPlansOpen
         allowsOnlineCheckout
         billingInput={{ orgName: 'Centro', classrooms: '12' }}
         checkoutPending={false}
@@ -40,12 +42,114 @@ describe('OnboardingCards', () => {
 
     fireEvent.change(screen.getByTestId('onboarding-org-name'), { target: { value: 'Otro' } });
     fireEvent.click(screen.getByText('Contratar cuota anual'));
-    fireEvent.click(screen.getByText('Soy un centro público'));
+    fireEvent.click(screen.getByText('Pedir alta'));
 
     expect(onBillingInputChange).toHaveBeenCalledWith('orgName', 'Otro');
     expect(onCheckout).toHaveBeenCalledWith();
     expect(screen.queryByText('Empezar piloto')).not.toBeInTheDocument();
     expect(onManualRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows only the free classroom and contact link while paid plans are closed', () => {
+    render(
+      <OnboardingBillingCard
+        allowsOnlineCheckout
+        billingInput={{ orgName: 'Centro', classrooms: '12' }}
+        checkoutPending={false}
+        manualRequestPending={false}
+        onBillingInputChange={vi.fn()}
+        onCheckout={vi.fn()}
+        onManualRequest={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText('Activar centro')).toBeInTheDocument();
+    expect(screen.queryByText('Contratar cuota anual')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('onboarding-start-annual')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('onboarding-classrooms')).not.toBeInTheDocument();
+    expect(screen.getByTestId('onboarding-free-classroom')).toHaveTextContent(
+      'Un aula gratis, hasta 30 equipos.'
+    );
+    expect(
+      screen.getByText(/¿Necesitas más aulas\? Aún no se pueden contratar\./)
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Escríbenos' })).toHaveAttribute(
+      'href',
+      `mailto:${PUBLIC_CONTACT_EMAIL}`
+    );
+    expect(screen.queryByText(/factura/i)).not.toBeInTheDocument();
+  });
+
+  it('renders the closed onboarding card copy in English', () => {
+    setClassroomPathTestLocale('en');
+    render(
+      <OnboardingBillingCard
+        allowsOnlineCheckout
+        billingInput={{ orgName: 'School', classrooms: '12' }}
+        checkoutPending={false}
+        manualRequestPending={false}
+        onBillingInputChange={vi.fn()}
+        onCheckout={vi.fn()}
+        onManualRequest={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId('onboarding-free-classroom')).toHaveTextContent(
+      'One free classroom, up to 30 computers.'
+    );
+    expect(
+      screen.getByText(/Need more classrooms\? They cannot be contracted yet\./)
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Write to us' })).toHaveAttribute(
+      'href',
+      `mailto:${PUBLIC_CONTACT_EMAIL}`
+    );
+    expect(screen.queryByText(/invoice/i)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['1', '1 aula: gratis, para siempre.'],
+    ['2', 'Hasta 3 aulas: 149 € al año, IVA no incluido. Te enviaremos la factura.'],
+    ['5', 'Hasta 10 aulas: 290 € al año, IVA no incluido. Te enviaremos la factura.'],
+    ['11', 'Hasta 25 aulas: 490 € al año, IVA no incluido. Te enviaremos la factura.'],
+  ])('shows the plan price line for %s classrooms', (classrooms, expected) => {
+    render(
+      <OnboardingBillingCard
+        paidPlansOpen
+        allowsOnlineCheckout={false}
+        billingInput={{ orgName: 'Centro', classrooms }}
+        checkoutPending={false}
+        manualRequestPending={false}
+        onBillingInputChange={vi.fn()}
+        onCheckout={vi.fn()}
+        onManualRequest={vi.fn()}
+      />
+    );
+
+    const line = screen.getByTestId('onboarding-plan-price');
+    expect(line.textContent?.replace(/\u00a0/g, ' ')).toBe(expected);
+  });
+
+  it('disables the manual request above 25 classrooms and offers the contact address', () => {
+    render(
+      <OnboardingBillingCard
+        paidPlansOpen
+        allowsOnlineCheckout={false}
+        billingInput={{ orgName: 'Centro', classrooms: '26' }}
+        checkoutPending={false}
+        manualRequestPending={false}
+        onBillingInputChange={vi.fn()}
+        onCheckout={vi.fn()}
+        onManualRequest={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId('onboarding-request-public-center')).toBeDisabled();
+    expect(screen.getByRole('link', { name: PUBLIC_CONTACT_EMAIL })).toHaveAttribute(
+      'href',
+      `mailto:${PUBLIC_CONTACT_EMAIL}`
+    );
+    expect(screen.getByText(/Para más de 25 aulas/)).toBeInTheDocument();
   });
 
   it('renders the invitation flow and organization selector', () => {

@@ -1,8 +1,16 @@
+import {
+  getSchoolPlanById,
+  getSchoolPlanForClassrooms,
+  type SchoolPlanId,
+} from '@classroompath/contracts';
 import { and, eq } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
 
 import { db, schema } from '../../db/index.js';
+import { getUserById } from '../../db/openpath-repos/users.repo.js';
+import { logger } from '../../lib/logger.js';
 import { BILLING_AUDIT_TARGET_ENTITLEMENT, BILLING_AUDIT_TARGET_REQUEST } from './billing-types.js';
+import { sendPlanActivatedEmail } from './billing-email.service.js';
 import {
   activateExistingOrganizationEntitlement,
   createOrganizationWithEntitlement,
@@ -36,19 +44,90 @@ function assertResolutionNote(resolutionNote: string): string {
   return trimmedNote;
 }
 
+function resolveApprovedLimit(request: { kind: string; classrooms: number }): number {
+  if (request.kind === 'free_classroom') {
+    return getSchoolPlanById('free').maxClassrooms;
+  }
+  if (request.kind === 'annual') {
+    const plan = getSchoolPlanForClassrooms(request.classrooms) ?? getSchoolPlanById('large');
+    return plan.maxClassrooms;
+  }
+  return request.classrooms;
+}
+
+function resolveActivatedPlanId(request: { kind: string; classrooms: number }): SchoolPlanId {
+  if (request.kind === 'free_classroom') {
+    return 'free';
+  }
+  const plan = getSchoolPlanForClassrooms(request.classrooms) ?? getSchoolPlanById('large');
+  return plan.id;
+}
+
+function isPlanRequestKind(kind: string): kind is 'free_classroom' | 'annual' {
+  return kind === 'free_classroom' || kind === 'annual';
+}
+
+function buildApprovalAuditMetadata(params: {
+  request: { kind: string; classrooms: number };
+  resolutionNote: string;
+  limit: number;
+}): Record<string, unknown> {
+  if (!isPlanRequestKind(params.request.kind)) {
+    return {
+      resolutionNote: params.resolutionNote,
+      classrooms: params.request.classrooms,
+      kind: params.request.kind,
+    };
+  }
+
+  return {
+    resolutionNote: params.resolutionNote,
+    kind: params.request.kind,
+    classrooms: params.request.classrooms,
+    requestedClassrooms: params.request.classrooms,
+    classroomLimit: params.limit,
+  };
+}
+
+function buildEntitlementAuditMetadata(params: {
+  request: { kind: string; classrooms: number };
+  resolutionNote: string;
+  limit: number;
+}): Record<string, unknown> {
+  if (!isPlanRequestKind(params.request.kind)) {
+    return {
+      source: 'manual',
+      productKind: params.request.kind,
+      classrooms: params.request.classrooms,
+      resolutionNote: params.resolutionNote,
+    };
+  }
+
+  return {
+    source: 'manual',
+    productKind: params.request.kind,
+    classrooms: params.request.classrooms,
+    requestedClassrooms: params.request.classrooms,
+    classroomLimit: params.limit,
+    resolutionNote: params.resolutionNote,
+  };
+}
+
 export async function approveManualBillingRequest(params: {
   requestId: string;
   reviewedBy: string;
   resolutionNote: string;
+  locale?: string | null;
 }): Promise<{ organizationId: string }> {
   const request = await getPendingManualBillingRequest(params.requestId);
   const trimmedNote = assertResolutionNote(params.resolutionNote);
+  const classroomLimit = resolveApprovedLimit(request);
 
   const result = request.organizationId
     ? await activateExistingOrganizationEntitlement({
         userId: request.userId,
         organizationId: request.organizationId,
-        classrooms: request.classrooms,
+        classrooms: classroomLimit,
         source: 'manual',
         productKind: request.kind,
         grantedBy: params.reviewedBy,
@@ -56,7 +135,7 @@ export async function approveManualBillingRequest(params: {
     : await createOrganizationWithEntitlement({
         userId: request.userId,
         organizationName: request.organizationName,
-        classrooms: request.classrooms,
+        classrooms: classroomLimit,
         source: 'manual',
         productKind: request.kind,
         grantedBy: params.reviewedBy,
@@ -81,11 +160,11 @@ export async function approveManualBillingRequest(params: {
     action: 'manual-request.approved',
     targetType: BILLING_AUDIT_TARGET_REQUEST,
     targetId: request.id,
-    metadata: {
+    metadata: buildApprovalAuditMetadata({
+      request,
       resolutionNote: trimmedNote,
-      classrooms: request.classrooms,
-      kind: request.kind,
-    },
+      limit: classroomLimit,
+    }),
   });
 
   await recordBillingAuditEvent({
@@ -95,13 +174,31 @@ export async function approveManualBillingRequest(params: {
     action: 'entitlement.activated',
     targetType: BILLING_AUDIT_TARGET_ENTITLEMENT,
     targetId: result.organizationId,
-    metadata: {
-      source: 'manual',
-      productKind: request.kind,
-      classrooms: request.classrooms,
+    metadata: buildEntitlementAuditMetadata({
+      request,
       resolutionNote: trimmedNote,
-    },
+      limit: classroomLimit,
+    }),
   });
+
+  if (isPlanRequestKind(request.kind)) {
+    const user = await getUserById(request.userId);
+    if (user) {
+      await sendPlanActivatedEmail({
+        recipientEmail: user.email,
+        recipientName: user.name,
+        kind: request.kind,
+        planId: resolveActivatedPlanId(request),
+        limit: classroomLimit,
+        locale: params.locale,
+      });
+    } else {
+      logger.warn('Plan activation email skipped: user not found', {
+        kind: request.kind,
+        requestId: request.id,
+      });
+    }
+  }
 
   return { organizationId: result.organizationId };
 }

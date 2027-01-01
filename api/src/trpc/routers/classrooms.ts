@@ -58,8 +58,10 @@ import {
   rejectAppRequest,
   removeApprovedAppAndNotify,
 } from '../../db/openpath-repos/classroom-apps.repo.js';
+import { getOrganizationBillingStatus } from '../../services/billing.service.js';
 import {
   getAccessibleClassroomIds,
+  getOrgClassroomIds,
   getOwnClassroomIdsForUser,
 } from '../../services/org-classroom-membership.service.js';
 
@@ -483,6 +485,13 @@ export const classroomsRouter = router({
     }),
 
   create: teacherOrAdminProcedure.input(CreateClassroomSchema).mutation(async ({ ctx, input }) => {
+    const billing = await getOrganizationBillingStatus(ctx.organizationId);
+    if (billing.classroomLimit !== null) {
+      const classroomIds = await getOrgClassroomIds({ organizationId: ctx.organizationId });
+      if (classroomIds.length >= billing.classroomLimit) {
+        throw refusal('FORBIDDEN', 'Classroom limit reached', 'classroom_limit_reached');
+      }
+    }
     return createClassroomForTenant({ ctx, input });
   }),
 

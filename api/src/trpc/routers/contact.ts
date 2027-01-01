@@ -10,7 +10,7 @@ const ContactRequestInputSchema = z.object({
   email: z.string().trim().max(254).email(),
   classrooms: z.number().int().min(1).max(10_000).optional(),
   technicalOwner: z.string().trim().max(120).optional(),
-  deploymentPartnerNeed: z.enum(['no', 'yes', 'notSure']),
+  deploymentPartnerNeed: z.enum(['no', 'yes', 'notSure']).optional(),
   intent: z.enum(['quote', 'remoteActivation', 'demo']),
 });
 

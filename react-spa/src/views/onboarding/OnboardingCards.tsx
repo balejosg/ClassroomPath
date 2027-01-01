@@ -1,12 +1,19 @@
 import React from 'react';
 import { CreditCard, Users } from 'lucide-react';
+import {
+  MAX_SELF_SERVICE_CLASSROOMS,
+  PAID_PLANS_OPEN,
+  PUBLIC_CONTACT_EMAIL,
+  getSchoolPlanForClassrooms,
+} from '@classroompath/contracts';
 import { Button, Card, Input } from '../../openpath/public-ui';
 import {
   shouldShowOnboardingAccessPolicyNotice,
   type OnboardingPolicy,
 } from '@classroompath/contracts/onboarding-policy';
 import type { OrganizationSummaryDto } from '@classroompath/presenters/onboarding';
-import { useClassroomPathT } from '../../i18n/classroompath-i18n';
+import { formatCurrency } from '../../data/pricing-data';
+import { useClassroomPathI18n, useClassroomPathT } from '../../i18n/classroompath-i18n';
 
 type BillingInputState = {
   orgName: string;
@@ -15,17 +22,75 @@ type BillingInputState = {
 
 type OrganizationOption = OrganizationSummaryDto;
 
+export function parseClassroomsInput(value: string): number | null {
+  const parsed = Number.parseInt(value, 10);
+  return Number.isInteger(parsed) && parsed >= 1 ? parsed : null;
+}
+
+/** The price line shared by onboarding and the subscription card. */
+export function SchoolPlanPriceLine({ classrooms }: { classrooms: string }) {
+  const { locale, t } = useClassroomPathI18n();
+  const parsed = parseClassroomsInput(classrooms);
+
+  if (parsed === null) {
+    return null;
+  }
+
+  if (parsed > MAX_SELF_SERVICE_CLASSROOMS) {
+    return (
+      <p className="text-xs text-slate-600" data-testid="onboarding-plan-price">
+        {t('onboarding.plan.tooMany.before', { max: MAX_SELF_SERVICE_CLASSROOMS })}{' '}
+        <a
+          href={`mailto:${PUBLIC_CONTACT_EMAIL}`}
+          className="font-medium text-blue-700 underline hover:text-blue-900"
+        >
+          {PUBLIC_CONTACT_EMAIL}
+        </a>
+        {t('onboarding.plan.tooMany.after')}
+      </p>
+    );
+  }
+
+  const plan = getSchoolPlanForClassrooms(parsed);
+  if (!plan) {
+    return null;
+  }
+
+  if (plan.annualPrice === 0) {
+    return (
+      <p className="text-xs text-slate-600" data-testid="onboarding-plan-price">
+        {t('onboarding.plan.freeLine', { classrooms: plan.maxClassrooms })}
+      </p>
+    );
+  }
+
+  return (
+    <p className="text-xs text-slate-600" data-testid="onboarding-plan-price">
+      {t('onboarding.plan.paidLine', {
+        classrooms: plan.maxClassrooms,
+        price: formatCurrency(plan.annualPrice, locale),
+      })}
+    </p>
+  );
+}
+
 export function OnboardingBillingCard(props: {
   allowsOnlineCheckout: boolean;
   billingInput: BillingInputState;
   checkoutPending: boolean;
   manualRequestPending: boolean;
+  paidPlansOpen?: boolean;
   onBillingInputChange: (field: keyof BillingInputState, value: string) => void;
   onCheckout: () => void;
   onManualRequest: () => void;
 }) {
   const t = useClassroomPathT();
   const { allowsOnlineCheckout, billingInput } = props;
+  const paidPlansOpen = props.paidPlansOpen ?? PAID_PLANS_OPEN;
+  const showOnlineCheckout = allowsOnlineCheckout && paidPlansOpen;
+  const parsedClassrooms = parseClassroomsInput(billingInput.classrooms);
+  const tooManyClassrooms =
+    paidPlansOpen && parsedClassrooms !== null && parsedClassrooms > MAX_SELF_SERVICE_CLASSROOMS;
 
   return (
     <Card className="flex flex-col border-t-4 border-t-blue-600 p-8 shadow-md">
@@ -34,15 +99,15 @@ export function OnboardingBillingCard(props: {
           <CreditCard size={32} />
         </div>
         <h2 className="text-xl font-bold text-gray-800">
-          {allowsOnlineCheckout
-            ? t('onboarding.billing.contract')
-            : t('onboarding.billing.activate')}
+          {showOnlineCheckout ? t('onboarding.billing.contract') : t('onboarding.billing.activate')}
         </h2>
       </div>
       <p className="mb-8 text-gray-600 leading-relaxed">
-        {allowsOnlineCheckout
-          ? t('onboarding.billing.contractBody')
-          : t('onboarding.billing.publicBody')}
+        {!paidPlansOpen
+          ? t('onboarding.billing.freeBody')
+          : allowsOnlineCheckout
+            ? t('onboarding.billing.contractBody')
+            : t('onboarding.billing.publicBody')}
       </p>
       <div className="mt-auto space-y-4">
         <div>
@@ -60,22 +125,31 @@ export function OnboardingBillingCard(props: {
             required
           />
         </div>
-        <div>
-          <label className="mb-2 block text-sm font-semibold text-gray-700">
-            {t('onboarding.billing.classrooms')}
-          </label>
-          <Input
-            type="number"
-            name="classrooms"
-            data-testid="onboarding-classrooms"
-            value={billingInput.classrooms}
-            onChange={(event) => props.onBillingInputChange('classrooms', event.target.value)}
-            min="1"
-            required
-          />
-        </div>
+        {paidPlansOpen ? (
+          <div>
+            <label className="mb-2 block text-sm font-semibold text-gray-700">
+              {t('onboarding.billing.classrooms')}
+            </label>
+            <Input
+              type="number"
+              name="classrooms"
+              data-testid="onboarding-classrooms"
+              value={billingInput.classrooms}
+              onChange={(event) => props.onBillingInputChange('classrooms', event.target.value)}
+              min="1"
+              required
+            />
+            <div className="mt-2">
+              <SchoolPlanPriceLine classrooms={billingInput.classrooms} />
+            </div>
+          </div>
+        ) : (
+          <p className="text-sm text-gray-600" data-testid="onboarding-free-classroom">
+            {t('onboarding.billing.freeClassroom')}
+          </p>
+        )}
         <div className="grid gap-3">
-          {allowsOnlineCheckout ? (
+          {showOnlineCheckout ? (
             <Button
               type="button"
               onClick={() => props.onCheckout()}
@@ -92,13 +166,25 @@ export function OnboardingBillingCard(props: {
             type="button"
             onClick={props.onManualRequest}
             data-testid="onboarding-request-public-center"
-            variant={allowsOnlineCheckout ? 'ghost' : 'primary'}
+            variant={showOnlineCheckout ? 'ghost' : 'primary'}
             className="w-full cursor-pointer py-6"
-            disabled={props.manualRequestPending}
+            disabled={props.manualRequestPending || tooManyClassrooms}
           >
             {t('onboarding.billing.publicCenter')}
           </Button>
         </div>
+        {!paidPlansOpen ? (
+          <p className="text-sm text-gray-600">
+            {t('onboarding.billing.moreClassrooms.before')}
+            <a
+              href={`mailto:${PUBLIC_CONTACT_EMAIL}`}
+              className="font-medium text-blue-700 underline hover:text-blue-900"
+            >
+              {t('onboarding.billing.moreClassrooms.link')}
+            </a>
+            {t('onboarding.billing.moreClassrooms.after')}
+          </p>
+        ) : null}
       </div>
     </Card>
   );

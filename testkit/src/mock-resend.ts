@@ -2,6 +2,7 @@ export interface MockEmailDelivery {
   id: string;
   from: string;
   to: string[];
+  replyTo?: string;
   subject: string;
   html: string;
   text: string;
@@ -40,6 +41,7 @@ export function installMockResendDelivery(): void {
         to: Array.isArray(payload.to)
           ? payload.to.filter((value): value is string => typeof value === 'string')
           : [],
+        ...(typeof payload.reply_to === 'string' ? { replyTo: payload.reply_to } : {}),
         subject: typeof payload.subject === 'string' ? payload.subject : '',
         html: typeof payload.html === 'string' ? payload.html : '',
         text: typeof payload.text === 'string' ? payload.text : '',

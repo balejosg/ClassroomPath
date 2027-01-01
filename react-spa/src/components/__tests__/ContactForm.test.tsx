@@ -46,14 +46,45 @@ describe('ContactForm', () => {
     expect(screen.getByLabelText('Contact email')).toBeInTheDocument();
     expect(screen.getByLabelText('Classrooms (optional)')).toBeInTheDocument();
     expect(screen.getByLabelText('Technical owner (optional)')).toBeInTheDocument();
-    expect(screen.getByLabelText('Do you need an implementation partner?')).toBeInTheDocument();
+    expect(
+      screen.queryByLabelText('Do you need an implementation partner?')
+    ).not.toBeInTheDocument();
   });
 
-  it('renders the submit button', () => {
+  it('renders the submit button with only More classrooms and Demo while paid plans are closed', () => {
     render(<ContactForm />);
 
     expect(screen.getByLabelText('What do you need?')).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'More classrooms' })).toHaveValue('quote');
+    expect(screen.getByRole('option', { name: 'Demo' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Remote session' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Send request/i })).toBeInTheDocument();
+  });
+
+  it('labels the closed quote option as Más aulas in Spanish', () => {
+    setClassroomPathTestLocale('es');
+    render(<ContactForm />);
+
+    expect(screen.getByLabelText('¿Qué necesitas?')).toBeInTheDocument();
+    const option = screen.getByRole('option', { name: 'Más aulas' }) as HTMLOptionElement;
+    expect(option.value).toBe('quote');
+    expect(screen.queryByRole('option', { name: 'Sesión remota' })).not.toBeInTheDocument();
+  });
+
+  it('offers remote session and quote options when paid plans are open', () => {
+    render(<ContactForm paidPlansOpen />);
+
+    expect(screen.getByRole('option', { name: 'Quote' })).toHaveValue('quote');
+    const option = screen.getByRole('option', { name: 'Remote session' }) as HTMLOptionElement;
+    expect(option.value).toBe('remoteActivation');
+  });
+
+  it('labels remote session in Spanish keeping its internal value when paid plans are open', () => {
+    setClassroomPathTestLocale('es');
+    render(<ContactForm paidPlansOpen />);
+
+    const option = screen.getByRole('option', { name: 'Sesión remota' }) as HTMLOptionElement;
+    expect(option.value).toBe('remoteActivation');
   });
 
   it('updates field values when the user types', () => {
@@ -77,16 +108,13 @@ describe('ContactForm', () => {
         })
     );
 
-    render(<ContactForm />);
+    render(<ContactForm paidPlansOpen />);
     fillRequiredFields();
     fireEvent.change(screen.getByLabelText('Classrooms (optional)'), {
       target: { value: '12' },
     });
     fireEvent.change(screen.getByLabelText('Technical owner (optional)'), {
       target: { value: 'Equipo TIC' },
-    });
-    fireEvent.change(screen.getByLabelText('Do you need an implementation partner?'), {
-      target: { value: 'yes' },
     });
     fireEvent.change(screen.getByLabelText('What do you need?'), {
       target: { value: 'remoteActivation' },
@@ -102,7 +130,6 @@ describe('ContactForm', () => {
       email: 'ana@ies.es',
       classrooms: 12,
       technicalOwner: 'Equipo TIC',
-      deploymentPartnerNeed: 'yes',
       intent: 'remoteActivation',
     });
 

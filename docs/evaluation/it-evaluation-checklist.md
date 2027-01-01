@@ -10,7 +10,7 @@ Use this checklist to decide whether to evaluate OpenPath directly or move forwa
 ## 1. Decide The Operating Model
 
 - [ ] We want to self-host and operate the core ourselves.
-- [ ] We want a managed service, pilot, or pricing conversation first.
+- [ ] We want a managed service or pricing conversation first.
 - [ ] We understand the difference documented in [`openpath-vs-classroompath.md`](openpath-vs-classroompath.md).
 
 If the answer is mostly self-hosted, also review the OpenPath adoption path at [`balejosg/openpath/docs/evaluation/adoption-path.md`](https://github.com/balejosg/openpath/blob/main/docs/evaluation/adoption-path.md).
@@ -27,7 +27,7 @@ If the answer is mostly self-hosted, also review the OpenPath adoption path at [
 - [ ] We know which environment would be our first evaluation target.
 - [ ] We understand the public entrypoint and route ownership documented in [`../contracts/routes-ports.md`](../contracts/routes-ports.md).
 - [ ] We understand that ClassroomPath promotes `main` to staging first and production by `v*` tags only.
-- [ ] We know whether our first evaluation should be a limited pilot or a broader rollout.
+- [ ] We know whether our first evaluation should be a limited initial rollout or a broader rollout.
 
 ## 4. Confirm Endpoint And Operational Scope
 
@@ -39,6 +39,6 @@ If the answer is mostly self-hosted, also review the OpenPath adoption path at [
 
 - [ ] Technical review of the OSS core in [`balejosg/openpath`](https://github.com/balejosg/openpath)
 - [ ] Product comparison in [`openpath-vs-classroompath.md`](openpath-vs-classroompath.md)
-- [ ] Commercial follow-up for demo, pilot, or pricing at [classroompath.example.invalid](https://classroompath.example.invalid/)
+- [ ] Pricing or demo at [classroompath.example.invalid](https://classroompath.example.invalid/)
 
 If any required condition remains unanswered after this checklist, do not treat the product as approved. Record the missing item and resolve it during the evaluation process.

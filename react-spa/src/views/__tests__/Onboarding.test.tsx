@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { PUBLIC_CONTACT_EMAIL } from '@classroompath/contracts';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { Onboarding } from '../Onboarding';
 import { setClassroomPathTestLocale } from '../../test/locale';
@@ -110,17 +111,17 @@ describe('Onboarding View', () => {
     );
     expect(screen.queryByText('Contratar cuota anual')).not.toBeInTheDocument();
     expect(screen.queryByText('Empezar piloto')).not.toBeInTheDocument();
-    expect(screen.queryByText('Soy un centro público')).not.toBeInTheDocument();
+    expect(screen.queryByText('Pedir alta')).not.toBeInTheDocument();
   });
 
   it('switches between both paths in one click and drops the previous error', () => {
     render(<Onboarding onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />);
     fireEvent.click(screen.getByTestId('onboarding-choose-school'));
 
-    expect(screen.getByText('Contratar cuota anual')).toBeInTheDocument();
+    expect(screen.queryByText('Contratar cuota anual')).not.toBeInTheDocument();
     expect(screen.queryByText('Empezar piloto')).not.toBeInTheDocument();
-    expect(screen.getByText('Soy un centro público')).toBeInTheDocument();
-    fireEvent.click(screen.getByText('Contratar cuota anual'));
+    expect(screen.getByText('Pedir alta')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Pedir alta'));
     expect(screen.getByText('Introduce un nombre para la organización')).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('onboarding-switch-path'));
@@ -144,8 +145,10 @@ describe('Onboarding View', () => {
     expect(screen.queryByTestId('onboarding-choose-teacher')).not.toBeInTheDocument();
   });
 
-  it('should show organization name and classroom count inputs', () => {
-    render(<Onboarding onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />);
+  it('should show organization name and classroom count inputs when paid plans are open', () => {
+    render(
+      <Onboarding paidPlansOpen onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />
+    );
     fireEvent.click(screen.getByTestId('onboarding-choose-school'));
 
     expect(screen.getByPlaceholderText('Ej: Colegio San José')).toBeInTheDocument();
@@ -153,7 +156,9 @@ describe('Onboarding View', () => {
   });
 
   it('should start annual checkout with valid organization data', () => {
-    render(<Onboarding onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />);
+    render(
+      <Onboarding paidPlansOpen onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />
+    );
     fireEvent.click(screen.getByTestId('onboarding-choose-school'));
 
     fireEvent.change(screen.getByPlaceholderText('Ej: Colegio San José'), {
@@ -174,8 +179,10 @@ describe('Onboarding View', () => {
     );
   });
 
-  it('does not offer a pilot checkout and keeps the annual fee button', () => {
-    render(<Onboarding onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />);
+  it('does not offer a pilot checkout and keeps the annual fee button when paid plans are open', () => {
+    render(
+      <Onboarding paidPlansOpen onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />
+    );
     fireEvent.click(screen.getByTestId('onboarding-choose-school'));
 
     expect(screen.queryByText('Empezar piloto')).not.toBeInTheDocument();
@@ -186,7 +193,9 @@ describe('Onboarding View', () => {
   });
 
   it('should show error if organization name is empty', () => {
-    render(<Onboarding onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />);
+    render(
+      <Onboarding paidPlansOpen onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />
+    );
     fireEvent.click(screen.getByTestId('onboarding-choose-school'));
 
     fireEvent.click(screen.getByText('Contratar cuota anual'));
@@ -196,7 +205,9 @@ describe('Onboarding View', () => {
   });
 
   it('validates the classroom count before starting checkout', () => {
-    render(<Onboarding onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />);
+    render(
+      <Onboarding paidPlansOpen onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />
+    );
     fireEvent.click(screen.getByTestId('onboarding-choose-school'));
 
     fireEvent.change(screen.getByPlaceholderText('Ej: Colegio San José'), {
@@ -211,23 +222,72 @@ describe('Onboarding View', () => {
     expect(mockCreateCheckout).not.toHaveBeenCalled();
   });
 
-  it('should submit public campaign manual requests without redirecting to Stripe', () => {
+  it('submits a free classroom request with one classroom by default', () => {
     render(<Onboarding onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />);
     fireEvent.click(screen.getByTestId('onboarding-choose-school'));
 
+    expect(screen.queryByTestId('onboarding-classrooms')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('onboarding-start-annual')).not.toBeInTheDocument();
+    expect(screen.getByTestId('onboarding-free-classroom')).toHaveTextContent(
+      'Un aula gratis, hasta 30 equipos.'
+    );
+    expect(
+      screen.getByText(/¿Necesitas más aulas\? Aún no se pueden contratar\./)
+    ).toBeInTheDocument();
     fireEvent.change(screen.getByPlaceholderText('Ej: Colegio San José'), {
-      target: { value: 'Public School' },
+      target: { value: 'Free School' },
     });
-    fireEvent.click(screen.getByText('Soy un centro público'));
+    fireEvent.click(screen.getByText('Pedir alta'));
 
     expect(mockCreateManualRequest).toHaveBeenCalledWith(
       expect.objectContaining({
-        kind: 'public_campaign',
-        organizationName: 'Public School',
-        classrooms: 12,
+        kind: 'free_classroom',
+        organizationName: 'Free School',
+        classrooms: 1,
       }),
       expect.anything()
     );
+  });
+
+  it('submits an annual request when more than one classroom is requested and paid plans are open', () => {
+    render(
+      <Onboarding paidPlansOpen onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />
+    );
+    fireEvent.click(screen.getByTestId('onboarding-choose-school'));
+    expect(screen.getByTestId('onboarding-classrooms')).toHaveValue(1);
+
+    fireEvent.change(screen.getByPlaceholderText('Ej: Colegio San José'), {
+      target: { value: 'Medium School' },
+    });
+    fireEvent.change(screen.getByTestId('onboarding-classrooms'), {
+      target: { value: '5' },
+    });
+    fireEvent.click(screen.getByText('Pedir alta'));
+
+    expect(mockCreateManualRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'annual',
+        organizationName: 'Medium School',
+        classrooms: 5,
+      }),
+      expect.anything()
+    );
+  });
+
+  it('disables the sign-up request above 25 classrooms and offers the contact address', () => {
+    render(
+      <Onboarding paidPlansOpen onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />
+    );
+    fireEvent.click(screen.getByTestId('onboarding-choose-school'));
+    fireEvent.change(screen.getByTestId('onboarding-classrooms'), {
+      target: { value: '26' },
+    });
+
+    expect(screen.getByTestId('onboarding-request-public-center')).toBeDisabled();
+    const contact = screen.getByRole('link', { name: PUBLIC_CONTACT_EMAIL });
+    expect(contact).toHaveAttribute('href', `mailto:${PUBLIC_CONTACT_EMAIL}`);
+    expect(screen.getByText(/Para más de 25 aulas/)).toBeInTheDocument();
+    expect(mockCreateManualRequest).not.toHaveBeenCalled();
   });
 
   it('shows the manual-request success notice when the mutation succeeds', async () => {
@@ -241,13 +301,17 @@ describe('Onboarding View', () => {
     fireEvent.change(screen.getByPlaceholderText('Ej: Colegio San José'), {
       target: { value: 'Centro publico' },
     });
-    fireEvent.click(screen.getByText('Soy un centro público'));
+    fireEvent.click(screen.getByText('Pedir alta'));
 
     expect(
       await screen.findByText(
-        'Solicitud enviada. Revisaremos la activación antes de habilitar el centro.'
+        'Solicitud enviada. La revisamos a mano y te avisaremos por correo cuando tu centro esté activo.'
       )
     ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Guía de instalación' })).toHaveAttribute(
+      'href',
+      '/guia-instalacion.html'
+    );
   });
 
   it('should call onWaitClick when Solicitar acceso is clicked', async () => {
@@ -344,7 +408,9 @@ describe('Onboarding View', () => {
     const error = trpcError(code, serverMessage);
     mockCreateCheckout.mockImplementation((_input, options) => options?.onError?.(error));
 
-    render(<Onboarding onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />);
+    render(
+      <Onboarding paidPlansOpen onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />
+    );
     fireEvent.click(screen.getByTestId('onboarding-choose-school'));
     fireEvent.change(screen.getByTestId('onboarding-org-name'), {
       target: { value: 'Centro Secreto' },
@@ -429,7 +495,9 @@ describe('Onboarding View', () => {
     const error = trpcError('BAD_REQUEST', serverMessage);
     mockCreateCheckout.mockImplementation((_input, options) => options?.onError?.(error));
 
-    render(<Onboarding onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />);
+    render(
+      <Onboarding paidPlansOpen onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />
+    );
     fireEvent.click(screen.getByTestId('onboarding-choose-school'));
     fireEvent.change(screen.getByTestId('onboarding-org-name'), {
       target: { value: 'English School' },
@@ -475,7 +543,7 @@ describe('Onboarding policy UI', () => {
 
     expect(screen.queryByText('Crear mi organización')).not.toBeInTheDocument();
     expect(screen.queryByText('Contratar cuota anual')).not.toBeInTheDocument();
-    expect(screen.getByText('Soy un centro público')).toBeInTheDocument();
+    expect(screen.getByText('Pedir alta')).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('onboarding-switch-path'));
     expect(screen.queryByTestId('onboarding-target-org')).not.toBeInTheDocument();
@@ -503,8 +571,10 @@ describe('Onboarding policy UI', () => {
     expect(mockOnWaitClick).toHaveBeenCalled();
   });
 
-  it('keeps checkout and invitation paths visible when the server policy enables them', () => {
-    render(<Onboarding onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />);
+  it('keeps checkout and invitation paths visible when the server policy enables them and paid plans are open', () => {
+    render(
+      <Onboarding paidPlansOpen onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />
+    );
     fireEvent.click(screen.getByTestId('onboarding-choose-school'));
 
     expect(screen.getByText('Contratar cuota anual')).toBeInTheDocument();

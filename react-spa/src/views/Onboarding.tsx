@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { MAX_SELF_SERVICE_CLASSROOMS, PAID_PLANS_OPEN } from '@classroompath/contracts';
 import {
   createOnboardingPolicy,
   getOnboardingAccessMode,
@@ -26,14 +27,20 @@ interface Props {
   onWaitClick: () => void;
   onLogout?: () => void;
   initialOrgName?: string;
+  paidPlansOpen?: boolean;
 }
 
-export function Onboarding({ initialOrgName, onWaitClick, onLogout }: Props) {
+export function Onboarding({
+  initialOrgName,
+  onWaitClick,
+  onLogout,
+  paidPlansOpen = PAID_PLANS_OPEN,
+}: Props) {
   const t = useClassroomPathT();
   // Someone who already belongs to an organization is renewing it, not joining one.
   const [path, setPath] = useState<OnboardingPath | null>(initialOrgName ? 'school' : null);
   const [orgName, setOrgName] = useState(initialOrgName ?? '');
-  const [classrooms, setClassrooms] = useState('12');
+  const [classrooms, setClassrooms] = useState('1');
   const [targetOrgId, setTargetOrgId] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -75,7 +82,7 @@ export function Onboarding({ initialOrgName, onWaitClick, onLogout }: Props) {
       return null;
     }
 
-    const parsedClassrooms = Number.parseInt(classrooms, 10);
+    const parsedClassrooms = paidPlansOpen ? Number.parseInt(classrooms, 10) : 1;
     if (!Number.isInteger(parsedClassrooms) || parsedClassrooms < 1) {
       setError(t('onboarding.classroomRequired'));
       return null;
@@ -88,6 +95,7 @@ export function Onboarding({ initialOrgName, onWaitClick, onLogout }: Props) {
   };
 
   const handleCheckout = () => {
+    if (!paidPlansOpen) return;
     const input = getBillingInput();
     if (!input) return;
 
@@ -123,11 +131,17 @@ export function Onboarding({ initialOrgName, onWaitClick, onLogout }: Props) {
   const handleManualRequest = () => {
     const input = getBillingInput();
     if (!input) return;
+    const requestedClassrooms = paidPlansOpen ? input.classrooms : 1;
+    if (requestedClassrooms > MAX_SELF_SERVICE_CLASSROOMS) {
+      setError(t('onboarding.error.tooManyClassrooms', { max: MAX_SELF_SERVICE_CLASSROOMS }));
+      return;
+    }
 
     manualRequestMutation.mutate(
       {
         ...input,
-        kind: 'public_campaign',
+        classrooms: requestedClassrooms,
+        kind: requestedClassrooms === 1 ? 'free_classroom' : 'annual',
         note: t('onboarding.manualNote'),
       },
       {
@@ -202,7 +216,20 @@ export function Onboarding({ initialOrgName, onWaitClick, onLogout }: Props) {
 
         {error ? <OnboardingAlert tone="error" message={error} /> : null}
 
-        {notice ? <OnboardingAlert tone="success" message={notice} /> : null}
+        {notice ? (
+          <OnboardingAlert
+            tone="success"
+            message={notice}
+            action={
+              <a
+                href="/guia-instalacion.html"
+                className="font-medium text-green-900 underline hover:text-green-800"
+              >
+                {t('pricing.guide.link')}
+              </a>
+            }
+          />
+        ) : null}
 
         {path === null ? (
           <OnboardingRoleChoice onChoose={choosePath} />
@@ -210,6 +237,7 @@ export function Onboarding({ initialOrgName, onWaitClick, onLogout }: Props) {
           <div className="mx-auto max-w-xl">
             {path === 'school' ? (
               <OnboardingBillingCard
+                paidPlansOpen={paidPlansOpen}
                 allowsOnlineCheckout={allowsOnlineCheckout}
                 billingInput={{ orgName, classrooms }}
                 checkoutPending={checkoutMutation.isPending}

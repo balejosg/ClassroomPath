@@ -158,10 +158,10 @@ const templateRules = [
 const manualRequests = (['pending', 'pending', 'approved'] as const).map((status, index) => ({
   id: `rr-billing-${String(index + 1)}`,
   organizationName: index === 0 ? LONG_SCHOOL_NAME : `School ${String(index + 1)}`,
-  kind: index === 1 ? 'custom_quote' : 'public_campaign',
-  classrooms: 120,
+  kind: index === 1 ? 'annual' : 'free_classroom',
+  classrooms: index === 1 ? 12 : 1,
   status,
-  note: 'Public school applying to the campaign; the invoice goes to the education department.',
+  note: 'Request sent from onboarding; the invoice goes to the education department.',
   resolutionNote: status === 'approved' ? 'Approved for the whole school year.' : null,
 }));
 
@@ -169,7 +169,7 @@ const entitlements = [
   {
     organizationId: 'organization-7f9c2ba4-e884-41f1-b1a0-1c2d3e4f5a6b',
     organizationName: LONG_SCHOOL_NAME,
-    productKind: 'public_campaign',
+    productKind: 'annual',
     classroomLimit: 120,
     status: 'grace_period',
     source: 'manual',

@@ -4,7 +4,11 @@ import { config } from '../config.js';
 import { getApiCopy, type ApiLocale } from './api-content.js';
 import { escapeHtml } from './html.js';
 
-export type EmailInline = string | { strong: string } | { mailto: string };
+export type EmailInline =
+  | string
+  | { strong: string }
+  | { mailto: string }
+  | { link: { label: string; url: string } };
 export type EmailText = string | readonly EmailInline[];
 
 export interface EmailContent {
@@ -55,6 +59,9 @@ function inlineToHtml(text: EmailText): string {
       if ('strong' in inline) {
         return `<strong class="cp-strong" style="color:#0f172a">${escapeHtml(inline.strong)}</strong>`;
       }
+      if ('link' in inline) {
+        return `<a class="cp-link" href="${escapeHtml(inline.link.url)}" style="color:#1d4ed8">${escapeHtml(inline.link.label)}</a>`;
+      }
       return `<a class="cp-link" href="mailto:${escapeHtml(inline.mailto)}" style="color:#1d4ed8">${escapeHtml(inline.mailto)}</a>`;
     })
     .join('');
@@ -70,7 +77,13 @@ function inlineToText(text: EmailText): string {
       if (typeof inline === 'string') {
         return inline;
       }
-      return 'strong' in inline ? inline.strong : inline.mailto;
+      if ('strong' in inline) {
+        return inline.strong;
+      }
+      if ('link' in inline) {
+        return `${inline.link.label} (${inline.link.url})`;
+      }
+      return inline.mailto;
     })
     .join('');
 }

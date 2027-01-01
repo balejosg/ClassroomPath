@@ -12,7 +12,7 @@ OpenPath and ClassroomPath are related, but they are not the same offer.
 | Topic                   | OpenPath                                                                      | ClassroomPath                                                              |
 | ----------------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | Role                    | Auditable OSS core                                                            | Managed service built on top of OpenPath                                   |
-| Primary audience        | Technical teams that want to operate or customize the core                    | Schools that want a managed path to rollout, pilot, and production use     |
+| Primary audience        | Technical teams that want to operate or customize the core                    | Schools that want a managed path to rollout and production use             |
 | Operated by             | Your team                                                                     | ClassroomPath service operation                                            |
 | What you evaluate first | API, admin UI, endpoint agents, browser integration, license fit              | Security boundary, onboarding flow, delegated administration, rollout path |
 | Licensing               | `AGPL-3.0-or-later`                                                           | ClassroomPath Source-Available License 1.0                                 |
@@ -27,7 +27,7 @@ Start with **OpenPath** if your first question is:
 
 Start with **ClassroomPath** if your first question is:
 
-- "Can we pilot this without building another internal operations project?"
+- "Can we try this without building another internal operations project?"
 - "Can leadership, IT, and operations evaluate the service with one shared path?"
 
 ## Linked Evaluation Material
@@ -35,4 +35,4 @@ Start with **ClassroomPath** if your first question is:
 - OpenPath OSS adoption path: [`balejosg/openpath/docs/evaluation/adoption-path.md`](https://github.com/balejosg/openpath/blob/main/docs/evaluation/adoption-path.md)
 - ClassroomPath security and trust guide: [`security-trust.md`](security-trust.md)
 - ClassroomPath IT evaluation checklist: [`it-evaluation-checklist.md`](it-evaluation-checklist.md)
-- Demo, pilot, and pricing route: [classroompath.example.invalid](https://classroompath.example.invalid/)
+- Pricing or demo route: [classroompath.example.invalid](https://classroompath.example.invalid/)

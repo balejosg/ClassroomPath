@@ -1,7 +1,7 @@
 import type { OrganizationEntitlement } from '../../db/schema.js';
 
 export type CheckoutKind = 'annual' | 'pilot';
-export type ManualRequestKind = 'public_campaign' | 'custom_quote';
+export type ManualRequestKind = 'public_campaign' | 'custom_quote' | 'free_classroom' | 'annual';
 export type BillingEntitlementStatus = 'active' | 'grace_period' | 'canceled' | 'expired';
 export type BillingActorType = 'stripe' | 'platform_admin' | 'system' | 'user';
 

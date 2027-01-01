@@ -1,12 +1,15 @@
 import { Building2, Layers, Rocket, School, Target, Unlock, Users } from 'lucide-react';
+import { PAID_PLANS_OPEN } from '@classroompath/contracts';
 
 import { translateClassroomPathText, type ClassroomPathT } from '../../i18n/classroompath-i18n';
 
-export function getQuickBenefits(t: ClassroomPathT) {
+export function getQuickBenefits(t: ClassroomPathT, paidPlansOpen: boolean = PAID_PLANS_OPEN) {
   return [
     {
-      title: t('landing.benefit.price.title'),
-      text: t('landing.benefit.price.text'),
+      title: t(
+        paidPlansOpen ? 'landing.benefit.price.title' : 'landing.benefit.price.title.freeOnly'
+      ),
+      text: t(paidPlansOpen ? 'landing.benefit.price.text' : 'landing.benefit.price.text.freeOnly'),
     },
     {
       title: t('landing.benefit.activation.title'),

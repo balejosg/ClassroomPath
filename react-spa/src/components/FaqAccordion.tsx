@@ -52,7 +52,17 @@ export function FaqAccordion({
                   style={{ gridTemplateRows: isOpen ? '1fr' : '0fr' }}
                 >
                   <div className="overflow-hidden">
-                    <p className="px-6 pb-6 text-sm leading-7 text-slate-600">{item.a}</p>
+                    <p className="px-6 pb-6 text-sm leading-7 text-slate-600">
+                      {item.a}{' '}
+                      {item.link ? (
+                        <a
+                          href={item.link.href}
+                          className="font-medium text-sky-700 underline hover:text-sky-600"
+                        >
+                          {item.link.label}
+                        </a>
+                      ) : null}
+                    </p>
                   </div>
                 </div>
               </div>

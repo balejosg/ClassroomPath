@@ -13,6 +13,8 @@ export const REASONS = {
   no_organization_membership: 'The user belongs to no organization.',
   membership_conflict: 'The user already belongs elsewhere or to several organizations.',
   billing_inactive: 'The organization has no active billing.',
+  classroom_limit_reached: 'The organization already uses every classroom of its plan.',
+  paid_plans_closed: 'Paid school plans are not open yet.',
   request_not_found: 'The access request does not exist.',
   request_not_pending: 'The access request has already been reviewed.',
   request_still_pending: 'The access request has not been reviewed yet.',

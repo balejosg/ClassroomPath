@@ -569,7 +569,7 @@ for (const { screen, language } of WALKS) {
           await loaded(page.getByTestId('onboarding-org-name'));
           return undefined;
         },
-        (scope) => testIds(scope, 'onboarding-start-annual', 'onboarding-request-public-center')
+        (scope) => testIds(scope, 'onboarding-request-public-center')
       );
       await check(
         'onboarding-teacher',

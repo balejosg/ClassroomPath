@@ -18,10 +18,23 @@ vi.mock('../lib/dual-trpc-provider', () => {
   });
   return {
     cpTrpcReact: {
+      onboarding: {
+        status: {
+          useQuery: () => ({ data: { billing: null } }),
+        },
+      },
+      classrooms: {
+        list: {
+          useQuery: () => ({ data: [], refetch: vi.fn() }),
+        },
+      },
       groups: {
         list: { useQuery: query(() => ownGroups) },
         libraryList: { useQuery: query(() => sharedGroups) },
       },
+    },
+    cpQueryClient: {
+      getQueryCache: () => ({ subscribe: () => () => {} }),
     },
   };
 });

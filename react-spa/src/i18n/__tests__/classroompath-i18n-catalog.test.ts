@@ -16,8 +16,11 @@ describe('classroompath-i18n-catalog', () => {
   });
 
   it('translates per locale and interpolates only the params it was given', () => {
-    expect(translateClassroomPathText('es', 'pricing.tier.small.range')).toBe('1-10 aulas');
-    expect(translateClassroomPathText('en', 'pricing.tier.small.range')).toBe('1-10 classrooms');
+    expect(translateClassroomPathText('es', 'pricing.plan.small.name')).toBe('Centro pequeño');
+    expect(translateClassroomPathText('en', 'pricing.plan.small.name')).toBe('Small school');
+    expect(translateClassroomPathText('es', 'pricing.plan.classroomsOther', { count: 10 })).toBe(
+      'Hasta 10 aulas'
+    );
     expect(
       translateClassroomPathText('en', 'groupLibrary.preview.total', { total: 12, count: 5 })
     ).toBe('Total: 12 (showing 5)');

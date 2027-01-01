@@ -73,7 +73,7 @@ describe('contact-request.service', () => {
     assert.equal(
       mail.text,
       [
-        'Qué necesitas: Activación remota',
+        'Qué necesitas: Sesión remota',
         'Nombre: <Ana & "Co">',
         'Centro: IES\r\nCentral',
         'Email: ana@example.com',
@@ -87,6 +87,36 @@ describe('contact-request.service', () => {
     assert.match(mail.html, /N\.º de aulas \(aprox\.\)<\/td>/);
     assert.match(mail.html, />No indicado<\/td>/);
     assert.match(mail.html, /<a class="cp-link" href="mailto:ana@example\.com"/);
+  });
+
+  it('omits the implementation partner row when deploymentPartnerNeed is not sent', async () => {
+    const { calls, sendEmail } = captureSender();
+    const service = createContactRequestService({ now: () => 0, sendEmail });
+
+    await service.submit(
+      {
+        name: 'Ana Pérez',
+        center: 'IES Central',
+        email: 'ana@example.com',
+        intent: 'quote',
+      },
+      '203.0.113.17'
+    );
+
+    assert.equal(calls.length, 1);
+    const mail = calls[0]!;
+    assert.equal(
+      mail.text,
+      [
+        'Qué necesitas: Presupuesto',
+        'Nombre: Ana Pérez',
+        'Centro: IES Central',
+        'Email: ana@example.com',
+        'N.º de aulas (aprox.): No indicado',
+        'Responsable técnico: No indicado',
+      ].join('\n')
+    );
+    assert.doesNotMatch(mail.html, /socio de implantación/i);
   });
 
   it('strips control characters and newlines from the subject', async () => {

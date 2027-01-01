@@ -1,10 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 
-export async function mockCheckoutStart(
-  page: Page,
-  checkoutUrl = '/billing/mock-checkout'
-): Promise<void> {
-  await page.route('**/cp/trpc/billing.createCheckout**', async (route) => {
+export async function mockManualSignup(page: Page): Promise<void> {
+  await page.route('**/cp/trpc/billing.createManualRequest**', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -12,47 +9,32 @@ export async function mockCheckoutStart(
         {
           result: {
             data: {
-              checkoutSessionId: 'cs_test_mocked',
-              checkoutUrl,
+              requestId: 'bill_req_mocked',
             },
           },
         },
       ]),
     });
   });
-
-  await page.route('**/billing/mock-checkout', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'text/html; charset=utf-8',
-      body: '<html><body><h1>Mock Stripe Checkout</h1></body></html>',
-    });
-  });
 }
 
-export async function startOrganizationCheckout(
-  page: Page,
-  orgName: string,
-  options: {
-    classrooms?: string;
-    checkoutUrl?: string;
-  } = {}
-): Promise<void> {
-  const { classrooms = '12', checkoutUrl = '/billing/mock-checkout' } = options;
-  await mockCheckoutStart(page, checkoutUrl);
+export async function requestFreeClassroomSignup(page: Page, orgName: string): Promise<void> {
+  await mockManualSignup(page);
   await page.getByTestId('onboarding-choose-school').click({ timeout: 15000 });
   await page.getByTestId('onboarding-org-name').waitFor({ state: 'visible', timeout: 15000 });
   await page.getByTestId('onboarding-org-name').fill(orgName);
-  await page.getByTestId('onboarding-classrooms').fill(classrooms);
-  await page.getByTestId('onboarding-start-annual').click();
-
-  await expect(page).toHaveURL(
-    new RegExp(`${checkoutUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)
-  );
+  await expect(page.getByTestId('onboarding-classrooms')).toHaveCount(0);
+  await expect(page.getByTestId('onboarding-start-annual')).toHaveCount(0);
+  await page.getByTestId('onboarding-request-public-center').click();
+  await expect(
+    page.getByText(
+      'Solicitud enviada. La revisamos a mano y te avisaremos por correo cuando tu centro esté activo.'
+    )
+  ).toBeVisible({ timeout: 15000 });
 }
 
 export async function completeOrgOnboarding(page: Page, orgName: string): Promise<void> {
-  await startOrganizationCheckout(page, orgName);
+  await requestFreeClassroomSignup(page, orgName);
 }
 
 export async function selectWaitForInvite(page: Page): Promise<void> {

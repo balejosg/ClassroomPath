@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Guía de instalación | ClassroomPath</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: 'Segoe UI', sans-serif;
+        line-height: 1.5;
+      }
+
+      body {
+        margin: 0;
+        background: #f8fafc;
+        color: #0f172a;
+      }
+
+      main {
+        max-width: 860px;
+        margin: 0 auto;
+        padding: 48px 20px 64px;
+      }
+
+      article {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 18px;
+        padding: 32px;
+        box-shadow: 0 12px 30px rgba(15, 23, 42, 0.06);
+      }
+
+      h1,
+      h2 {
+        line-height: 1.2;
+      }
+
+      h1 {
+        margin-top: 0;
+        font-size: 2rem;
+      }
+
+      h2 {
+        margin-top: 2rem;
+        font-size: 1.2rem;
+      }
+
+      p,
+      li {
+        color: #334155;
+      }
+
+      code {
+        background: #f1f5f9;
+        border-radius: 4px;
+        padding: 1px 5px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <article>
+        <h1>Guía de instalación</h1>
+        <p>
+          Esta guía sirve para dejar un equipo filtrando con ClassroomPath. No hace falta instalar
+          nada en el servidor ni en la red del centro.
+        </p>
+
+        <h2>1. Qué necesitas</h2>
+        <ul>
+          <li>Equipos con Windows, o con Linux Debian/Ubuntu.</li>
+          <li>Permisos de administrador en cada equipo.</li>
+          <li>Cuentas de alumno sin permisos de administrador.</li>
+          <li>Conexión a Internet en cada equipo.</li>
+        </ul>
+
+        <h2>2. Qué va a cambiar en el equipo</h2>
+        <ul>
+          <li>El equipo navega con Firefox.</li>
+          <li>Los otros navegadores pueden quedar bloqueados.</li>
+          <li>
+            En Windows se impide abrir programas desde las carpetas del alumno, como Descargas o
+            Escritorio.
+          </li>
+          <li>
+            Recomendamos probar antes en <strong>un solo equipo</strong> y comprobar que el
+            profesorado trabaja a gusto.
+          </li>
+        </ul>
+
+        <h2>3. Crea un grupo, el aula y asígnale el grupo</h2>
+        <ol>
+          <li>
+            Entra en el panel y abre <strong>Grupos</strong>. Pulsa
+            <strong>«+ Nuevo grupo»</strong>, escribe un nombre y pulsa
+            <strong>«Crear grupo»</strong>.
+          </li>
+          <li>
+            Abre el grupo y añade cada web permitida en el campo
+            <strong>«Añadir dominio o URL a permitir...»</strong>. Pulsa Intro para guardar cada
+            regla.
+          </li>
+          <li>
+            Abre <strong>Aulas</strong>. Pulsa <strong>«Nueva aula»</strong>, escribe el
+            <strong>«Nombre del aula»</strong>, elige este grupo en
+            <strong>«Grupo inicial»</strong> y pulsa <strong>«Crear aula»</strong>.
+          </li>
+          <li>
+            Comprueba en el aula que el <strong>«Grupo por defecto»</strong> es el que has creado.
+            Sin grupo, el equipo navega sin restricciones.
+          </li>
+        </ol>
+
+        <h2>4. Instala en cada equipo</h2>
+        <p>
+          Abre el aula en <strong>Aulas</strong>, entra en la pestaña <strong>Equipos</strong> y
+          pulsa <strong>«Instalar equipos»</strong>.
+        </p>
+        <h3>Windows</h3>
+        <ol>
+          <li>Elige la pestaña <strong>Windows</strong>.</li>
+          <li>
+            Pulsa <strong>«Descargar instalador de Windows (.exe)»</strong>. El mismo instalador
+            sirve para cualquier aula y no caduca.
+          </li>
+          <li>
+            En <strong>«PIN temporal del aula»</strong>, pulsa <strong>«Generar PIN»</strong>. El
+            PIN caduca a las pocas horas. Si deja de servir, genera otro.
+          </li>
+          <li>
+            Ejecuta el instalador como administrador en el equipo y escribe el PIN cuando lo
+            solicite. El instalador descarga Firefox si falta y registra el equipo en el aula.
+          </li>
+        </ol>
+        <h3>Linux (Debian/Ubuntu)</h3>
+        <ol>
+          <li>Elige la pestaña <strong>Linux (Debian/Ubuntu)</strong>.</li>
+          <li>
+            Copia el comando que muestra el panel y ejecútalo en cada equipo con permisos de
+            administrador.
+          </li>
+          <li>
+            El agente se actualiza automáticamente vía APT. El equipo necesita conexión a Internet
+            durante la instalación.
+          </li>
+        </ol>
+
+        <h2>5. Comprueba que funciona</h2>
+        <ol>
+          <li>Abre una web permitida en Firefox: debe cargar.</li>
+          <li>Abre una web que no esté en el grupo: debe aparecer bloqueada.</li>
+          <li>
+            En la página de bloqueo, escribe un motivo y pulsa
+            <strong>«Solicitar desbloqueo»</strong>.
+          </li>
+          <li>
+            En el panel, abre <strong>Solicitudes</strong>, revisa la petición y pulsa
+            <strong>«Aprobar»</strong>.
+          </li>
+          <li>Vuelve a abrir la web en el equipo: ya debe cargar.</li>
+        </ol>
+
+        <h2>6. Si algo falla</h2>
+        <p>Revisa en este orden:</p>
+        <ol>
+          <li>
+            Que estás usando una cuenta con permisos de administrador en ese equipo y que el equipo
+            tiene Internet.
+          </li>
+          <li>
+            Que el aula tiene un grupo asignado (por ejemplo, en <strong>Grupo por defecto</strong>)
+            y que el grupo está activo.
+          </li>
+          <li>
+            Que el equipo aparece en la pestaña <strong>Equipos</strong> del aula. Si no aparece,
+            repite la instalación.
+          </li>
+          <li>
+            En Windows, abre PowerShell como administrador en <code>C:\OpenPath\</code> y ejecuta
+            <code>.\OpenPath.ps1 status</code>, <code>.\OpenPath.ps1 health</code> y
+            <code>.\OpenPath.ps1 doctor browser</code>. Mira las últimas líneas del registro con
+            <code>Get-Content C:\OpenPath\data\logs\openpath.log -Tail 100</code>.
+          </li>
+          <li>
+            En Linux, ejecuta <code>openpath status</code>, <code>openpath health</code> y
+            <code>openpath logs</code>.
+          </li>
+          <li>
+            En Windows 11, Smart App Control puede bloquear el instalador o el auxiliar de Firefox.
+            Si aparece un aviso de Smart App Control, que lo decida tu equipo TIC; el instalador no
+            lo cambia sin preguntar.
+          </li>
+        </ol>
+
+        <h2>7. Desinstalar</h2>
+        <ol>
+          <li>En el panel, abre <strong>Aulas</strong> y entra en el aula del equipo.</li>
+          <li>
+            En la pestaña <strong>Equipos</strong>, busca el equipo y elige
+            <strong>«Quitar equipo»</strong>.
+          </li>
+          <li>
+            Selecciona <strong>«Desinstalar y quitar»</strong> y confirma. El equipo desinstalará
+            OpenPath la próxima vez que se conecte; seguirá filtrando hasta entonces.
+          </li>
+        </ol>
+      </article>
+    </main>
+  </body>
+</html>

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { PAID_PLANS_OPEN, PUBLIC_CONTACT_EMAIL } from '@classroompath/contracts';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 import {
   getClassroomDetailTabFromSearch,
@@ -10,15 +11,76 @@ import {
   isFromClassroomList,
   normalizeShellPathname,
 } from '../app/classroom-path-shell-routing';
+import { useClassroomPathT } from '../i18n/classroompath-i18n';
+import { cpQueryClient, cpTrpcReact } from '../lib/dual-trpc-provider';
+import { useOnboardingStatus } from '../lib/hooks';
 import { Classrooms } from '../openpath/public-shell';
 import EnrollmentPinPanel from './EnrollmentPinPanel';
 import WindowsOfflineInstallerAction from './WindowsOfflineInstallerAction';
+
+const OPENPATH_CLASSROOMS_QUERY_KEY = 'classrooms.list';
+
+function ClassroomLimitNotice({
+  admin,
+  limit,
+  paidPlansOpen,
+}: {
+  admin: boolean;
+  limit: number;
+  paidPlansOpen: boolean;
+}) {
+  const t = useClassroomPathT();
+  const baseText = t('classrooms.limit.base', { limit });
+
+  return (
+    <div
+      role="status"
+      data-testid="classroom-limit-notice"
+      className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+    >
+      {admin ? (
+        paidPlansOpen ? (
+          <>
+            {baseText} {t('classrooms.limit.adminBefore')}{' '}
+            <Link to="/settings" className="font-semibold underline hover:text-amber-950">
+              {t('classrooms.limit.adminLink')}
+            </Link>
+            {t('classrooms.limit.adminAfter')}
+          </>
+        ) : (
+          <>
+            {baseText} {t('classrooms.limit.closedBefore')}{' '}
+            <a
+              href={`mailto:${PUBLIC_CONTACT_EMAIL}`}
+              className="font-semibold underline hover:text-amber-950"
+            >
+              {t('classrooms.limit.closedLink')}
+            </a>
+            {t('classrooms.limit.closedAfter')}
+          </>
+        )
+      ) : (
+        <>
+          {baseText} {t('classrooms.limit.teacherAfter')}
+        </>
+      )}
+    </div>
+  );
+}
 
 /**
  * The Classrooms view driven by `/classrooms/:classroomId?tab=`. The path names the open
  * classroom; `tab` is a one-shot request that each visit to its history entry makes again.
  */
-export function ClassroomsRoute({ admin, userRole }: { admin: boolean; userRole?: string }) {
+export function ClassroomsRoute({
+  admin,
+  userRole,
+  paidPlansOpen = PAID_PLANS_OPEN,
+}: {
+  admin: boolean;
+  userRole?: string;
+  paidPlansOpen?: boolean;
+}) {
   const location = useLocation();
   const navigate = useNavigate();
   const openClassroomId = getClassroomIdFromPathname(location.pathname);
@@ -46,6 +108,35 @@ export function ClassroomsRoute({ admin, userRole }: { admin: boolean; userRole?
     if (unreadablePath) void navigate(getPathForTab('classrooms'), { replace: true });
   }, [unreadablePath, navigate]);
 
+  const billing = useOnboardingStatus().data?.billing;
+  const classroomsQuery = cpTrpcReact.classrooms.list.useQuery();
+  const classroomCount = classroomsQuery.data?.length ?? 0;
+  const classroomLimit = billing?.classroomLimit ?? null;
+  const limitReached =
+    classroomLimit !== null &&
+    classroomsQuery.data !== undefined &&
+    classroomCount >= classroomLimit;
+
+  // OpenPath's classroom view refetches its own ['classrooms.list'] entry after
+  // creating or deleting a classroom. Refresh this count with it so the notice
+  // follows the change without a page reload.
+  const refetchClassrooms = classroomsQuery.refetch;
+  useEffect(() => {
+    const cache = cpQueryClient?.getQueryCache?.();
+    if (!cache || typeof cache.subscribe !== 'function') return undefined;
+
+    return cache.subscribe((event) => {
+      if (
+        event.type === 'updated' &&
+        event.action.type === 'success' &&
+        Array.isArray(event.query.queryKey) &&
+        event.query.queryKey[0] === OPENPATH_CLASSROOMS_QUERY_KEY
+      ) {
+        void refetchClassrooms();
+      }
+    });
+  }, [refetchClassrooms]);
+
   const openClassroom = (classroomId: string) => {
     void navigate(getPathForClassroom(classroomId), getClassroomNavigationOptions(location));
   };
@@ -59,26 +150,31 @@ export function ClassroomsRoute({ admin, userRole }: { admin: boolean; userRole?
   };
 
   return (
-    <Classrooms
-      canDeleteClassroom={userRole === 'admin' || userRole === 'teacher'}
-      openClassroomId={openClassroomId}
-      onOpenClassroom={openClassroom}
-      onCloseDetail={closeClassroom}
-      initialSelectedClassroomId={requestedClassroomId}
-      onInitialSelectedClassroomIdConsumed={() => setConsumedLocationKey(location.key)}
-      initialDetailTab={detailTabRequest}
-      renderWindowsInstallAction={
-        admin
-          ? (classroomId) => <WindowsOfflineInstallerAction classroomId={classroomId} />
-          : undefined
-      }
-      renderEnrollmentPinPanel={
-        admin
-          ? (classroomId, variant) => (
-              <EnrollmentPinPanel classroomId={classroomId} variant={variant} />
-            )
-          : undefined
-      }
-    />
+    <>
+      {limitReached && classroomLimit !== null ? (
+        <ClassroomLimitNotice admin={admin} limit={classroomLimit} paidPlansOpen={paidPlansOpen} />
+      ) : null}
+      <Classrooms
+        canDeleteClassroom={userRole === 'admin' || userRole === 'teacher'}
+        openClassroomId={openClassroomId}
+        onOpenClassroom={openClassroom}
+        onCloseDetail={closeClassroom}
+        initialSelectedClassroomId={requestedClassroomId}
+        onInitialSelectedClassroomIdConsumed={() => setConsumedLocationKey(location.key)}
+        initialDetailTab={detailTabRequest}
+        renderWindowsInstallAction={
+          admin
+            ? (classroomId) => <WindowsOfflineInstallerAction classroomId={classroomId} />
+            : undefined
+        }
+        renderEnrollmentPinPanel={
+          admin
+            ? (classroomId, variant) => (
+                <EnrollmentPinPanel classroomId={classroomId} variant={variant} />
+              )
+            : undefined
+        }
+      />
+    </>
   );
 }

@@ -19,32 +19,16 @@ test.afterEach(async ({ page }) => {
 });
 
 test.describe('Organization Creation', () => {
-  test('should start paid onboarding checkout during organization setup @org @onboarding', async ({
+  test('should request the free classroom during organization setup @org @onboarding', async ({
     page,
   }) => {
     const testOrg = createTestOrganization();
 
-    await page.route('**/cp/trpc/billing.createCheckout**', async (route) => {
+    await page.route('**/cp/trpc/billing.createManualRequest**', async (route) => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify([
-          {
-            result: {
-              data: {
-                checkoutSessionId: 'cs_org_checkout',
-                checkoutUrl: '/billing/mock-checkout',
-              },
-            },
-          },
-        ]),
-      });
-    });
-    await page.route('**/billing/mock-checkout', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'text/html; charset=utf-8',
-        body: '<html><body><h1>Mock Stripe Checkout</h1></body></html>',
+        body: JSON.stringify([{ result: { data: { requestId: 'bill_req_e2e' } } }]),
       });
     });
 
@@ -53,11 +37,15 @@ test.describe('Organization Creation', () => {
     await expect(page.getByText(/¡Bienvenido|Welcome/i)).toBeVisible({ timeout: 10000 });
     await page.getByTestId('onboarding-choose-school').click();
     await page.getByPlaceholder(/Ej: Colegio|organization/i).fill(testOrg.name);
-    await page.getByTestId('onboarding-classrooms').fill('12');
-    await page.getByTestId('onboarding-start-annual').click();
+    await expect(page.getByTestId('onboarding-classrooms')).toHaveCount(0);
+    await expect(page.getByTestId('onboarding-start-annual')).toHaveCount(0);
+    await page.getByTestId('onboarding-request-public-center').click();
 
-    await expect(page).toHaveURL(/\/billing\/mock-checkout$/);
-    await expect(page.getByText('Mock Stripe Checkout')).toBeVisible({ timeout: 10000 });
+    await expect(
+      page.getByText(
+        'Solicitud enviada. La revisamos a mano y te avisaremos por correo cuando tu centro esté activo.'
+      )
+    ).toBeVisible({ timeout: 10000 });
   });
 
   test('should validate organization name is required @org @validation', async ({ page }) => {
@@ -65,7 +53,7 @@ test.describe('Organization Creation', () => {
 
     await expect(page.getByText(/¡Bienvenido|Welcome/i)).toBeVisible({ timeout: 10000 });
     await page.getByTestId('onboarding-choose-school').click();
-    await page.getByTestId('onboarding-start-annual').click();
+    await page.getByTestId('onboarding-request-public-center').click();
 
     await expect(
       page.getByText(/requerido|required|obligatorio|Debes ingresar|nombre para la organización/i)

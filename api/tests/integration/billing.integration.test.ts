@@ -13,11 +13,13 @@ process.env.STRIPE_ONBOARDING_PRICE_26_100 = 'price_onboarding_26_100';
 process.env.STRIPE_PILOT_PRICE = 'price_pilot';
 
 import { createHmac } from 'node:crypto';
+import { getMockEmailDeliveries, resetMockEmailDeliveries } from '@classroompath/testkit';
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, test } from 'node:test';
 import { eq } from 'drizzle-orm';
 
 import { db, schema } from '../../src/db/index.js';
+import { createManualBillingRequest } from '../../src/services/billing/billing-manual-request-create.service.js';
 import { openpathDb, openpathSchema } from '../../src/db/openpath.js';
 import {
   assertStatus,
@@ -28,10 +30,14 @@ import {
   trpcQuery,
   uniqueEmail,
 } from '../test-utils.js';
-import { ensureOpenPathUser, signToken, useIntegrationServer } from './harness.js';
+import { bootstrapOrg, ensureOpenPathUser, signToken, useIntegrationServer } from './harness.js';
 
 const integration = useIntegrationServer({ resetBeforeStart: true });
 const originalFetch = globalThis.fetch.bind(globalThis);
+
+function deliverableEmail(prefix: string): string {
+  return uniqueEmail(prefix).replace('@test.local', '@example.com');
+}
 
 function stripeSignature(payload: string): string {
   const timestamp = Math.floor(Date.now() / 1000);
@@ -67,6 +73,7 @@ describe('ClassroomPath billing integration', { concurrency: 1 }, () => {
   beforeEach(async () => {
     process.env.CP_BILLING_MODE = 'stripe';
     await resetDb();
+    resetMockEmailDeliveries();
   });
 
   afterEach(() => {
@@ -562,5 +569,419 @@ describe('ClassroomPath billing integration', { concurrency: 1 }, () => {
     assert.equal(status.data?.hasMembership, true);
     assert.equal(status.data?.billing?.hasActiveEntitlement, true);
     assert.equal(status.data?.billing?.source, 'manual');
+  });
+
+  test('rejects new plan requests with bad classroom counts or an unverified email', async () => {
+    const token = await issueToken({
+      userId: 'billing-plan-validation',
+      email: uniqueEmail('billing-plan-validation'),
+    });
+
+    const freeWithTwo = await trpcMutate(
+      integration.baseUrl,
+      'billing.createManualRequest',
+      {
+        kind: 'free_classroom',
+        organizationName: 'Free With Two',
+        classrooms: 2,
+      },
+      bearerAuth(token)
+    );
+    assert.equal(freeWithTwo.status, 400);
+    assert.equal((await parseTRPC(freeWithTwo)).code, 'BAD_REQUEST');
+
+    await assert.rejects(
+      createManualBillingRequest(
+        {
+          userId: 'billing-plan-validation',
+          organizationName: 'Too Many',
+          classrooms: 26,
+          kind: 'annual',
+        },
+        true
+      ),
+      (error: unknown) => {
+        assert.equal((error as { code?: string }).code, 'BAD_REQUEST');
+        return true;
+      }
+    );
+
+    await openpathDb
+      .update(openpathSchema.users)
+      .set({ emailVerified: false })
+      .where(eq(openpathSchema.users.id, 'billing-plan-validation'));
+
+    const unverified = await trpcMutate(
+      integration.baseUrl,
+      'billing.createManualRequest',
+      {
+        kind: 'free_classroom',
+        organizationName: 'Unverified',
+        classrooms: 1,
+      },
+      bearerAuth(token)
+    );
+    assert.equal(unverified.status, 403);
+    const parsed = await parseTRPC(unverified);
+    assert.equal(parsed.code, 'FORBIDDEN');
+    assert.equal(parsed.error, 'Email verification required before onboarding');
+    assert.equal(getMockEmailDeliveries().length, 0);
+  });
+
+  test('rejects a free classroom request when the school already has an active plan', async () => {
+    const userId = 'billing-free-active-plan';
+    const token = await issueToken({
+      userId,
+      email: uniqueEmail('billing-free-active-plan'),
+    });
+    await bootstrapOrg({ baseUrl: integration.baseUrl, token, name: 'Active School' });
+
+    const response = await trpcMutate(
+      integration.baseUrl,
+      'billing.createManualRequest',
+      {
+        kind: 'free_classroom',
+        organizationName: 'Active School',
+        classrooms: 1,
+      },
+      bearerAuth(token)
+    );
+
+    assert.equal(response.status, 409);
+    assert.equal((await parseTRPC(response)).code, 'CONFLICT');
+    assert.equal(getMockEmailDeliveries().length, 0);
+  });
+
+  test('updates a pending plan request, sends one escaped Spanish email and does not resend', async () => {
+    const pendingEmail = uniqueEmail('billing-plan-pending');
+    const token = await issueToken({
+      userId: 'billing-plan-pending',
+      email: pendingEmail,
+    });
+
+    const firstParsed = await createManualBillingRequest(
+      {
+        userId: 'billing-plan-pending',
+        organizationName: 'IES <script>alert(1)</script>',
+        classrooms: 5,
+        kind: 'annual',
+      },
+      true
+    );
+    assert.ok(firstParsed.requestId);
+
+    let deliveries = getMockEmailDeliveries();
+    assert.equal(deliveries.length, 1);
+    const mail = deliveries[0]!;
+    assert.deepEqual(mail.to, ['hola@classroompath.eu']);
+    assert.match(mail.subject, /IES <script>alert\(1\)<\/script>/);
+    assert.equal(mail.replyTo, pendingEmail);
+    assert.match(mail.text, /Correo: /);
+    assert.match(mail.text, /Aulas pedidas: 5/);
+    assert.match(mail.text, /Plan: Centro mediano/);
+    assert.match(mail.text, /Precio: 290\s€/);
+    assert.match(mail.text, /Tipo: Alta nueva/);
+    assert.match(mail.html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+    assert.doesNotMatch(mail.html, /<script>alert\(1\)<\/script>/);
+
+    const second = await createManualBillingRequest(
+      {
+        userId: 'billing-plan-pending',
+        organizationName: 'IES <script>alert(1)</script>',
+        classrooms: 2,
+        kind: 'annual',
+      },
+      true
+    );
+    assert.equal(second.requestId, firstParsed.requestId);
+
+    deliveries = getMockEmailDeliveries();
+    assert.equal(deliveries.length, 1);
+
+    const [row] = await db
+      .select()
+      .from(schema.cpBillingManualRequests)
+      .where(eq(schema.cpBillingManualRequests.id, firstParsed.requestId))
+      .limit(1);
+    assert.equal(row?.kind, 'annual');
+    assert.equal(row?.classrooms, 2);
+    assert.equal(row?.status, 'pending');
+    assert.ok(token);
+  });
+
+  test('rejects annual requests while paid plans are closed before touching a pending request', async () => {
+    const token = await issueToken({
+      userId: 'billing-annual-closed',
+      email: uniqueEmail('billing-annual-closed'),
+    });
+
+    const pendingFree = await trpcMutate(
+      integration.baseUrl,
+      'billing.createManualRequest',
+      {
+        kind: 'free_classroom',
+        organizationName: 'Pending Free School',
+        classrooms: 1,
+      },
+      bearerAuth(token)
+    );
+    assertStatus(pendingFree, 200);
+    const pendingParsed = (await parseTRPC(pendingFree)) as { data?: { requestId?: string } };
+    assert.ok(pendingParsed.data?.requestId);
+    assert.equal(getMockEmailDeliveries().length, 1);
+
+    const closedAnnual = await trpcMutate(
+      integration.baseUrl,
+      'billing.createManualRequest',
+      {
+        kind: 'annual',
+        organizationName: 'Pending Free School',
+        classrooms: 5,
+      },
+      bearerAuth(token)
+    );
+    assert.equal(closedAnnual.status, 412);
+    const closedError = await parseTRPC(closedAnnual);
+    assert.equal(closedError.code, 'PRECONDITION_FAILED');
+    assert.equal(closedError.error, 'Annual plans are not open yet');
+
+    assert.equal(getMockEmailDeliveries().length, 1);
+    const [row] = await db
+      .select()
+      .from(schema.cpBillingManualRequests)
+      .where(eq(schema.cpBillingManualRequests.id, pendingParsed.data.requestId))
+      .limit(1);
+    assert.equal(row?.kind, 'free_classroom');
+    assert.equal(row?.classrooms, 1);
+    assert.equal(row?.status, 'pending');
+  });
+
+  test('does not send plan emails for legacy request kinds and keeps custom_quote approval unchanged', async () => {
+    const adminToken = await issueToken({
+      userId: 'billing-legacy-admin',
+      email: 'ops@classroompath.test',
+    });
+    const requesterToken = await issueToken({
+      userId: 'billing-legacy-requester',
+      email: uniqueEmail('billing-legacy-requester'),
+    });
+
+    const created = await trpcMutate(
+      integration.baseUrl,
+      'billing.createManualRequest',
+      {
+        kind: 'custom_quote',
+        organizationName: 'Legacy School',
+        classrooms: 12,
+      },
+      bearerAuth(requesterToken)
+    );
+    assertStatus(created, 200);
+    const parsed = (await parseTRPC(created)) as { data?: { requestId?: string } };
+    assert.ok(parsed.data?.requestId);
+    assert.equal(getMockEmailDeliveries().length, 0);
+
+    const approved = await trpcMutate(
+      integration.baseUrl,
+      'billing.approveManualRequest',
+      { requestId: parsed.data.requestId, resolutionNote: 'Presupuesto aprobado' },
+      bearerAuth(adminToken)
+    );
+    assertStatus(approved, 200);
+    assert.equal(getMockEmailDeliveries().length, 0);
+
+    const statusResponse = await trpcQuery(
+      integration.baseUrl,
+      'onboarding.status',
+      undefined,
+      bearerAuth(requesterToken)
+    );
+    assertStatus(statusResponse, 200);
+    const status = (await parseTRPC(statusResponse)) as {
+      data?: { billing?: { productKind?: string; classroomLimit?: number } };
+    };
+    assert.equal(status.data?.billing?.productKind, 'custom_quote');
+    assert.equal(status.data?.billing?.classroomLimit, 12);
+
+    const auditResponse = await trpcQuery(
+      integration.baseUrl,
+      'billing.getAuditTrail',
+      { requestId: parsed.data.requestId },
+      bearerAuth(adminToken)
+    );
+    assertStatus(auditResponse, 200);
+    const audit = (await parseTRPC(auditResponse)) as {
+      data?: Array<{ action?: string; metadata?: Record<string, unknown> }>;
+    };
+    const approvalAudit = audit.data?.find((entry) => entry.action === 'manual-request.approved');
+    assert.equal(approvalAudit?.metadata?.classrooms, 12);
+    assert.equal(approvalAudit?.metadata?.kind, 'custom_quote');
+    assert.equal('classroomLimit' in (approvalAudit?.metadata ?? {}), false);
+
+    const campaignCreated = await trpcMutate(
+      integration.baseUrl,
+      'billing.createManualRequest',
+      {
+        kind: 'public_campaign',
+        organizationName: 'Campaign School',
+        classrooms: 5,
+      },
+      bearerAuth(requesterToken)
+    );
+    assertStatus(campaignCreated, 200);
+    const campaignParsed = (await parseTRPC(campaignCreated)) as {
+      data?: { requestId?: string };
+    };
+    assert.ok(campaignParsed.data?.requestId);
+    const campaignApproved = await trpcMutate(
+      integration.baseUrl,
+      'billing.approveManualRequest',
+      { requestId: campaignParsed.data.requestId, resolutionNote: 'Campaña aprobada' },
+      bearerAuth(adminToken)
+    );
+    assertStatus(campaignApproved, 200);
+    assert.equal(getMockEmailDeliveries().length, 0);
+  });
+
+  test('approves new plan requests with the plan limit, kind, audit metadata and approval email', async () => {
+    const adminToken = await issueToken({
+      userId: 'billing-plan-admin',
+      email: 'ops@classroompath.test',
+    });
+
+    const cases = [
+      { kind: 'free_classroom', classrooms: 1, limit: 1, planLabel: /1 aula\b/ },
+      { kind: 'annual', classrooms: 2, limit: 3, planLabel: /3 aulas\b/ },
+      { kind: 'annual', classrooms: 5, limit: 10, planLabel: /10 aulas\b/ },
+      { kind: 'annual', classrooms: 11, limit: 25, planLabel: /25 aulas\b/ },
+      { kind: 'annual', classrooms: 25, limit: 25, planLabel: /25 aulas\b/ },
+    ] as const;
+
+    let expectedEmails = 0;
+    for (const [index, entry] of cases.entries()) {
+      const userEmail = deliverableEmail(`billing-plan-approved-${String(index)}`);
+      const token = await issueToken({
+        userId: `billing-plan-approved-${String(index)}`,
+        email: userEmail,
+      });
+
+      const parsed = await createManualBillingRequest(
+        {
+          userId: `billing-plan-approved-${String(index)}`,
+          organizationName: `School ${String(index)}`,
+          classrooms: entry.classrooms,
+          kind: entry.kind,
+        },
+        entry.kind === 'annual'
+      );
+      expectedEmails += 1;
+      assert.equal(getMockEmailDeliveries().length, expectedEmails);
+      assert.ok(parsed.requestId);
+
+      const approved = await trpcMutate(
+        integration.baseUrl,
+        'billing.approveManualRequest',
+        { requestId: parsed.requestId, resolutionNote: 'Alta correcta' },
+        bearerAuth(adminToken)
+      );
+      assertStatus(approved, 200);
+      expectedEmails += 1;
+
+      const deliveries = getMockEmailDeliveries();
+      assert.equal(deliveries.length, expectedEmails);
+      const approvalEmail = deliveries[deliveries.length - 1]!;
+      assert.deepEqual(approvalEmail.to, [userEmail]);
+      assert.equal(approvalEmail.subject, 'Tu plan de ClassroomPath está activo');
+      assert.match(approvalEmail.html, /Tu plan está activo/);
+      assert.match(approvalEmail.text, entry.planLabel);
+      assert.match(approvalEmail.html, /\/login/);
+      assert.match(approvalEmail.html, /\/guia-instalacion\.html/);
+      if (entry.kind === 'annual') {
+        assert.match(approvalEmail.text, /La factura te llegará por separado\./);
+      } else {
+        assert.doesNotMatch(approvalEmail.text, /factura/i);
+      }
+
+      const statusResponse = await trpcQuery(
+        integration.baseUrl,
+        'onboarding.status',
+        undefined,
+        bearerAuth(token)
+      );
+      assertStatus(statusResponse, 200);
+      const status = (await parseTRPC(statusResponse)) as {
+        data?: { billing?: { productKind?: string; classroomLimit?: number } };
+      };
+      assert.equal(status.data?.billing?.productKind, entry.kind);
+      assert.equal(status.data?.billing?.classroomLimit, entry.limit);
+
+      const auditResponse = await trpcQuery(
+        integration.baseUrl,
+        'billing.getAuditTrail',
+        { requestId: parsed.requestId },
+        bearerAuth(adminToken)
+      );
+      assertStatus(auditResponse, 200);
+      const audit = (await parseTRPC(auditResponse)) as {
+        data?: Array<{ action?: string; metadata?: Record<string, unknown> }>;
+      };
+      const approvalAudit = audit.data?.find(
+        (auditEntry) => auditEntry.action === 'manual-request.approved'
+      );
+      assert.equal(approvalAudit?.metadata?.requestedClassrooms, entry.classrooms);
+      assert.equal(approvalAudit?.metadata?.classrooms, entry.classrooms);
+      assert.equal(approvalAudit?.metadata?.classroomLimit, entry.limit);
+      assert.equal(approvalAudit?.metadata?.kind, entry.kind);
+    }
+  });
+
+  test('keeps creation and approval working when the email provider fails', async () => {
+    const adminToken = await issueToken({
+      userId: 'billing-email-fail-admin',
+      email: 'ops@classroompath.test',
+    });
+    const userEmail = deliverableEmail('billing-email-fail');
+    const token = await issueToken({ userId: 'billing-email-fail', email: userEmail });
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === 'https://api.resend.com/emails') {
+        throw new Error('provider unavailable');
+      }
+      return originalFetch(input, init);
+    }) as typeof globalThis.fetch;
+
+    const parsed = await createManualBillingRequest(
+      {
+        userId: 'billing-email-fail',
+        organizationName: 'Email Failure School',
+        classrooms: 4,
+        kind: 'annual',
+      },
+      true
+    );
+    assert.ok(parsed.requestId);
+
+    const approved = await trpcMutate(
+      integration.baseUrl,
+      'billing.approveManualRequest',
+      { requestId: parsed.requestId, resolutionNote: 'Aprobada sin correo' },
+      bearerAuth(adminToken)
+    );
+    assertStatus(approved, 200);
+
+    const statusResponse = await trpcQuery(
+      integration.baseUrl,
+      'onboarding.status',
+      undefined,
+      bearerAuth(token)
+    );
+    assertStatus(statusResponse, 200);
+    const status = (await parseTRPC(statusResponse)) as {
+      data?: { billing?: { hasActiveEntitlement?: boolean; productKind?: string } };
+    };
+    assert.equal(status.data?.billing?.hasActiveEntitlement, true);
+    assert.equal(status.data?.billing?.productKind, 'annual');
   });
 });

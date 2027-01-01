@@ -82,6 +82,29 @@ describe('contact.submit router procedure', () => {
     assert.match(String(seenBody?.html), /IES &lt;Central&gt;/);
   });
 
+  it('accepts requests from older public pages without deploymentPartnerNeed', async () => {
+    configureResend();
+    let seenBody: Record<string, unknown> | undefined;
+    globalThis.fetch = (async (_input, init) => {
+      seenBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return new Response(JSON.stringify({ id: 'email_contact_legacy' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const result = await appRouter.createCaller(createContext('203.0.113.43')).contact.submit({
+      name: 'Ana Pérez',
+      center: 'IES Central',
+      email: 'ana@example.com',
+      intent: 'quote',
+    });
+
+    assert.deepStrictEqual(result, { success: true });
+    assert.doesNotMatch(String(seenBody?.text), /socio de implantación/i);
+    assert.match(String(seenBody?.text), /Qué necesitas: Presupuesto/);
+  });
+
   it('fails the mutation with email_unavailable when the provider rejects the request', async () => {
     configureResend();
     globalThis.fetch = (async () =>

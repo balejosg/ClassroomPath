@@ -10,7 +10,41 @@ import {
   type Location,
 } from 'react-router-dom';
 
+import { PUBLIC_CONTACT_EMAIL } from '@classroompath/contracts';
+
 import { ClassroomsRoute } from '../ClassroomsRoute';
+import { setClassroomPathTestLocale } from '../../test/locale';
+
+const routeMocks = vi.hoisted(() => ({
+  listData: undefined as Array<{ id: string }> | undefined,
+  billingLimit: null as number | null,
+  refetch: vi.fn(),
+}));
+
+vi.mock('../../lib/hooks', () => ({
+  useOnboardingStatus: () => ({
+    data: {
+      billing:
+        routeMocks.billingLimit === null ? null : { classroomLimit: routeMocks.billingLimit },
+    },
+  }),
+}));
+
+vi.mock('../../lib/dual-trpc-provider', () => ({
+  cpTrpcReact: {
+    classrooms: {
+      list: {
+        useQuery: () => ({
+          data: routeMocks.listData,
+          refetch: routeMocks.refetch,
+        }),
+      },
+    },
+  },
+  cpQueryClient: {
+    getQueryCache: () => ({ subscribe: () => () => {} }),
+  },
+}));
 
 type ViewProps = {
   openClassroomId?: string | null;
@@ -57,12 +91,25 @@ function Browser({ linkTo }: { linkTo?: string }) {
 }
 
 /** Starts on the last of `entries`, so that Back has somewhere to go. */
-function renderRoute(entries: string[], linkTo?: string) {
+function renderRoute(
+  entries: string[],
+  linkTo?: string,
+  options: { admin?: boolean; userRole?: string; paidPlansOpen?: boolean } = {}
+) {
   render(
     <MemoryRouter initialEntries={entries}>
       <Browser linkTo={linkTo} />
       <Routes>
-        <Route path="/classrooms/:classroomId?" element={<ClassroomsRoute admin={false} />} />
+        <Route
+          path="/classrooms/:classroomId?"
+          element={
+            <ClassroomsRoute
+              admin={options.admin ?? false}
+              userRole={options.userRole}
+              paidPlansOpen={options.paidPlansOpen}
+            />
+          }
+        />
         <Route path="*" element={null} />
       </Routes>
     </MemoryRouter>
@@ -77,7 +124,11 @@ const closeDetail = () => act(() => latest().onCloseDetail?.());
 
 describe('ClassroomsRoute', () => {
   beforeEach(() => {
+    setClassroomPathTestLocale('es');
     viewProps.length = 0;
+    routeMocks.listData = [];
+    routeMocks.billingLimit = null;
+    routeMocks.refetch.mockClear();
   });
 
   it('takes the open classroom from the path, and null for the list', () => {
@@ -194,5 +245,63 @@ describe('ClassroomsRoute', () => {
     );
 
     expect(latest().canDeleteClassroom).toBe(true);
+  });
+
+  it('shows the closed limit notice with the contact link to administrators', () => {
+    routeMocks.billingLimit = 1;
+    routeMocks.listData = [{ id: 'room-1' }];
+
+    renderRoute(['/classrooms'], undefined, { admin: true, userRole: 'admin' });
+
+    const notice = screen.getByTestId('classroom-limit-notice');
+    expect(notice).toHaveTextContent(
+      'Tu plan incluye 1 aula(s) y ya las usas todas. De momento no se puede ampliar en línea. Escríbenos si necesitas más.'
+    );
+    expect(screen.getByRole('link', { name: 'Escríbenos' })).toHaveAttribute(
+      'href',
+      `mailto:${PUBLIC_CONTACT_EMAIL}`
+    );
+    expect(screen.queryByRole('link', { name: 'Configuración' })).not.toBeInTheDocument();
+  });
+
+  it('shows the subscription link to administrators when paid plans are open', () => {
+    routeMocks.billingLimit = 1;
+    routeMocks.listData = [{ id: 'room-1' }];
+
+    renderRoute(['/classrooms'], undefined, {
+      admin: true,
+      userRole: 'admin',
+      paidPlansOpen: true,
+    });
+
+    const notice = screen.getByTestId('classroom-limit-notice');
+    expect(notice).toHaveTextContent(
+      'Tu plan incluye 1 aula(s) y ya las usas todas. Para añadir más, amplíalo en Configuración.'
+    );
+    expect(screen.getByRole('link', { name: 'Configuración' })).toHaveAttribute(
+      'href',
+      '/settings'
+    );
+  });
+
+  it('tells teachers to ask the school administrator when the limit is reached', () => {
+    routeMocks.billingLimit = 3;
+    routeMocks.listData = [{ id: 'room-1' }, { id: 'room-2' }, { id: 'room-3' }];
+
+    renderRoute(['/classrooms'], undefined, { admin: false, userRole: 'teacher' });
+
+    expect(screen.getByTestId('classroom-limit-notice')).toHaveTextContent(
+      'Tu plan incluye 3 aula(s) y ya las usas todas. Para añadir más, pide a quien administra tu centro que lo amplíe.'
+    );
+    expect(screen.queryByRole('link', { name: 'Configuración' })).not.toBeInTheDocument();
+  });
+
+  it('hides the limit notice while there are classrooms left', () => {
+    routeMocks.billingLimit = 3;
+    routeMocks.listData = [{ id: 'room-1' }];
+
+    renderRoute(['/classrooms'], undefined, { admin: true, userRole: 'admin' });
+
+    expect(screen.queryByTestId('classroom-limit-notice')).not.toBeInTheDocument();
   });
 });

@@ -103,6 +103,12 @@ export const classroomPathI18nEn = {
   'app.title.dashboard.user': 'My dashboard',
   'app.title.classrooms.admin': 'Classroom management',
   'app.title.classrooms.user': 'Classrooms',
+  'classrooms.limit.base':
+    'Your plan includes {limit} classroom(s) and you are already using all of them.',
+  'classrooms.limit.adminBefore': 'To add more, expand it in',
+  'classrooms.limit.adminLink': 'Settings',
+  'classrooms.limit.adminAfter': '.',
+  'classrooms.limit.teacherAfter': 'To add more, ask whoever administers your school to expand it.',
   'app.title.groups.admin': 'Groups',
   'app.title.groups.user': 'My groups',
   'app.title.rules.default': 'Rules management',
@@ -320,8 +326,18 @@ export const classroomPathI18nEn = {
     'We could not find an organization to join. Ask your school for an invitation.',
   'onboarding.error.verifyEmail': 'Verify your email before continuing.',
   'onboarding.error.alreadyMember': 'Your account already belongs to a school. Reload the page.',
-  'onboarding.manualNote': 'Public school request from onboarding',
-  'onboarding.manualSuccess': 'Request sent. We will review activation before enabling the school.',
+  'onboarding.manualNote': 'Sign-up request from onboarding',
+  'onboarding.manualSuccess':
+    'Request sent. We review it by hand and will email you when your school is active.',
+  'onboarding.plan.freeLine': '{classrooms} classroom: free, forever.',
+  'onboarding.plan.paidLine':
+    'Up to {classrooms} classrooms: {price} a year, VAT not included. We will send you the invoice.',
+  'onboarding.plan.tooMany.before': 'For more than {max} classrooms, write to',
+  'onboarding.plan.tooMany.after': '.',
+  'onboarding.error.tooManyClassrooms':
+    'Up to {max} classrooms per school. For more, request a quote.',
+  'onboarding.billing.publicBody':
+    'Request sign-up and we will email you when your school is active. We review every request by hand.',
   'onboarding.manualFailed': 'Could not send the request',
   'onboarding.selectOrg': 'Select an organization to request access',
   'onboarding.waitFailed': 'Could not process the request',
@@ -329,14 +345,12 @@ export const classroomPathI18nEn = {
   'onboarding.billing.activate': 'Activate school',
   'onboarding.billing.contractBody':
     'Activate the school with a secure payment before creating the organization. Prices do not include VAT, which is added at checkout. Onboarding appears separately on the first invoice.',
-  'onboarding.billing.publicBody':
-    'Public schools can request activation without online payment. We will review the request before enabling the organization.',
   'onboarding.billing.orgName': 'Organization name',
   'onboarding.billing.orgPlaceholder': 'Example: San Jose School',
   'onboarding.billing.classrooms': 'Number of classrooms',
   'onboarding.billing.preparing': 'Preparing...',
   'onboarding.billing.annual': 'Subscribe annual fee',
-  'onboarding.billing.publicCenter': 'I am a public school',
+  'onboarding.billing.publicCenter': 'Request sign-up',
   'onboarding.invitation.body':
     'You can also request access. An administrator will review your request and add you.',
   'onboarding.invitation.organization': 'Organization',
@@ -394,6 +408,7 @@ export const classroomPathI18nEn = {
   'billing.card.organization': 'Organization',
   'billing.card.plan': 'Plan',
   'billing.card.plan.annual': 'Annual subscription',
+  'billing.card.plan.free': 'Free classroom',
   'billing.card.plan.pilot': 'Pilot',
   'billing.card.plan.campaign': 'Public campaign',
   'billing.card.plan.quote': 'Custom quote',
@@ -454,6 +469,7 @@ export const classroomPathI18nEn = {
   'platform.billingKind.public_campaign': 'Public campaign',
   'platform.billingKind.custom_quote': 'Custom quote',
   'platform.billingKind.annual': 'Annual',
+  'platform.billingKind.free_classroom': 'Free classroom',
   'platform.billingKind.pilot': 'Pilot',
   'platform.billingStatus.pending': 'Pending',
   'platform.billingStatus.approved': 'Approved',
@@ -594,27 +610,27 @@ export const classroomPathI18nEn = {
   // --- Section: public.nav + public.faq + public.contact (public marketing pages shared navigation) ---
   'public.landing.title': 'Classroom web filtering | ClassroomPath',
   'public.landing.description':
-    'Control what opens and what gets blocked in each classroom. Managed service on OpenPath, classroom-based pricing, and remote activation with the school IT team.',
+    'Control what opens and what gets blocked in each classroom. Managed service on OpenPath, one price per school, and the first classroom free.',
   'public.nav.tagline': 'Web filtering by classroom',
   'public.nav.pricing': 'Pricing',
   'public.nav.home': 'Home',
   'public.nav.access': 'Sign in',
-  'public.nav.calculatePrice': 'Calculate price',
-  'public.nav.requestActivation': 'Request activation',
+  'public.nav.calculatePrice': 'See pricing',
+  'public.nav.requestActivation': 'Get my free classroom',
   'public.nav.footerManaged': 'Managed service on',
   'public.faq.label': 'FAQ',
   'public.faq.landingTitle': 'What schools usually ask',
   'public.faq.pricingTitle': 'Direct answers for institutional evaluation',
-  'public.contact.requestLabel': 'Request a quote, activation, or demo',
+  'public.contact.requestLabel': 'Ask for a quote, remote session, or demo',
   'public.contact.loginPrompt': 'Already have an account?',
   // --- Section: landing (public landing / home page content) ---
   'landing.hero.badge': 'Web filtering by classroom · managed service on OpenPath',
   'landing.hero.title':
     'Decide what Internet reaches each classroom, without adding more work for the IT team.',
   'landing.hero.body':
-    'ClassroomPath turns the school digital policy into real operating rules: what opens, what is blocked, and how it is managed, classroom by classroom. Public pricing, lightweight remote activation, and no vendor lock-in.',
+    'ClassroomPath turns the school digital policy into real operating rules: what opens, what is blocked, and how it is managed, classroom by classroom. One price per school, the first classroom free, and no setup fee.',
   'landing.hero.proof':
-    'Up to 30 computers per classroom · remote support for school IT · auditable open source',
+    'Up to 30 computers per classroom · one price per school · auditable open source',
   'landing.hero.scene.teacherAlt': "Teacher dashboard with today's schedule",
   'landing.hero.scene.requestAlt': 'Pending student request to unblock a website',
   'landing.positioning.title': 'We do not sell more screen time.',
@@ -638,36 +654,27 @@ export const classroomPathI18nEn = {
   'landing.fit.title': 'ClassroomPath fits if your school needs...',
   'landing.fit.body':
     'It is designed for schools that have already decided they need a clear access policy and simpler operations.',
-  'landing.campaign.badge': 'Active campaign · limited places',
-  'landing.campaign.title': 'Initial access for public schools',
-  'landing.campaign.body':
-    'If your school is publicly owned, you can access ClassroomPath at no cost for up to 5 classrooms while places are available.',
-  'landing.campaign.detail1':
-    'Includes a remote session with school IT, startup checklist, and standard email support.',
-  'landing.campaign.detail2': 'No later commitment.',
-  'landing.campaign.detail3': 'Places subject to availability and public-ownership verification.',
-  'landing.campaign.cta': 'Check availability',
   'landing.request.title': 'Coordinate the next step with your IT team',
   'landing.request.body':
-    'Tell us how many classrooms you want to control, who leads the technical side, and whether you need a quote, activation, or demo. We respond within 48 h.',
-  'landing.benefit.price.title': 'Classroom pricing, not loose licenses',
+    'Tell us how many classrooms you want to control, who leads the technical side, and whether you need a quote, a remote session, or a demo. We respond within 48 h.',
+  'landing.benefit.price.title': 'One price per school, not loose licenses',
   'landing.benefit.price.text':
-    'The school budgets and scales with a unit it understands: the classroom.',
-  'landing.benefit.activation.title': 'Remote activation with school IT',
+    'The school pays one yearly price per school, with the first classroom free.',
+  'landing.benefit.activation.title': 'Your school installs it, with a step-by-step guide',
   'landing.benefit.activation.text':
-    'We support the technical owner so startup is on track without becoming another parallel project.',
+    'One installer for each computer and a guide in Spanish. No changes are needed on the school network.',
   'landing.benefit.open.title': 'Open software, managed service',
   'landing.benefit.open.text':
-    'You operate with support and guidance, without giving up code auditability or the option to migrate someday.',
+    'We maintain the service. You can audit the code and migrate if you ever need to.',
   'landing.step.one': 'Step 1',
   'landing.step.two': 'Step 2',
   'landing.step.three': 'Step 3',
   'landing.step.criteria.title': 'The school defines the criterion',
   'landing.step.criteria.text':
     'The school digital policy is translated into clear rules by classroom, stage, or teaching need.',
-  'landing.step.activation.title': 'Initial activation is prepared with school IT',
+  'landing.step.activation.title': 'Your IT team installs the first computer',
   'landing.step.activation.text':
-    'ClassroomPath remotely supports the technical owner to validate network, computers, and the first classrooms startup.',
+    'With the guide, create the classroom, install a test computer, and check that everything works before continuing with the rest.',
   'landing.step.friction.title': 'Access is managed with less friction',
   'landing.step.friction.text':
     'Teachers work with useful resources, the IT team keeps classroom-level control, and the policy no longer lives only in a document.',
@@ -688,103 +695,54 @@ export const classroomPathI18nEn = {
     'Apply a clear policy on laptops, carts, shared classrooms, labs, or vocational training.',
   'landing.fitSignal.deployment.title': 'Deployment with your IT team',
   'landing.fitSignal.deployment.text':
-    'Start with bounded remote support without depending on heavy provider-led implementation.',
+    'Install it with your own resources, without depending on a heavy provider-led implementation.',
   'landing.fitSignal.open.title': 'Transparency and autonomy',
   'landing.fitSignal.open.text':
     'Operate on open source and keep a real exit path if the school wants to migrate to OpenPath.',
-  'public.pricing.title': 'Classroom web filtering pricing | ClassroomPath',
+  'public.pricing.title': 'Pricing for schools | ClassroomPath',
   'public.pricing.description':
-    'Calculate the cost of ClassroomPath by classroom count. Public pricing, separate onboarding, lightweight remote activation, and managed service on OpenPath.',
-  // --- Section: pricing (public pricing page content) ---
-  'pricing.hero.badge': 'Public classroom pricing · no surprises',
-  'pricing.hero.title': 'Calculate the first year in seconds and decide the next step.',
+    'One price per school and the first classroom free. No setup fee or commitment.',
+  'pricing.hero.badge': 'Pricing for schools',
+  'pricing.hero.title': 'One price per school. The first classroom is free.',
   'pricing.hero.body':
-    'First year = annual classroom fee + one-time onboarding. From the second year, you keep only the annual classroom fee. If you want to start small, use lightweight remote activation and validate the fit with your IT team before expanding.',
-  'pricing.hero.proof':
-    'Up to 30 computers per classroom · remote support for school IT · managed service on OpenPath',
-  'pricing.hero.demo': 'Request demo',
-  'pricing.hero.recommended': 'Most common tier',
-  'pricing.hero.mediumSchool': 'Medium school',
-  'pricing.hero.perClassroomYear': 'per classroom / year',
-  'pricing.hero.remoteActivation': 'Remote activation',
-  'pricing.hero.activationLimit': 'Up to {classrooms} classrooms with remote IT support',
-  'pricing.hero.onboarding': 'Onboarding',
-  'pricing.hero.onboardingPrice': 'Separate · from €490',
-  'pricing.hero.onboardingBody':
-    'The essentials to control access by classroom, without modules you will not use.',
-  'pricing.next.title': 'What step suits you now',
-  'pricing.next.body':
-    'Each school arrives with a different need. Choose the path that best fits now.',
-  'pricing.next.calculate.title': 'Calculate a quote',
-  'pricing.next.calculate.text':
-    'If you need a quick budget figure, use the calculator and get a first-year estimate.',
-  'pricing.next.calculate.cta': 'Go to calculator',
-  'pricing.next.activation.title': 'Request remote activation',
-  'pricing.next.activation.text':
-    'If you want to start small, we align startup with school IT and leave 1-2 classrooms operational.',
-  'pricing.next.activation.cta': 'See activation',
-  'pricing.next.demo.title': 'Request demo',
-  'pricing.next.demo.text':
-    'If you are already comparing options, we review policy, scope, and deployment with you.',
-  'pricing.next.demo.cta': 'Request demo',
-  'pricing.included.label': 'What each classroom includes',
-  'pricing.included.title':
-    'A managed service to organize Internet access without adding more load to the IT team',
-  'pricing.campaign.label': 'Active campaign',
-  'pricing.campaign.title': 'Initial access for public schools',
-  'pricing.campaign.body': 'Up to {classrooms} classrooms at no cost. Limited places.',
-  'pricing.activation.title': 'Activate 1-2 classrooms with your IT team for €149',
-  'pricing.activation.body':
-    'Includes a technical checklist, one remote session with school IT, and support to leave 1-2 classrooms operational without assuming a full implementation.',
-  'pricing.tiers.label': 'Pricing tiers',
-  'pricing.tiers.title': 'One classroom price. More classrooms, lower cost per classroom.',
+    'No setup fee or commitment. With 10 classrooms you pay 290 € a year: less than 1 € per computer.',
+  'pricing.cta.free': 'Get my free classroom',
+  'pricing.cta.createAccount': 'Create account',
+  'pricing.tiers.label': 'Plans',
+  'pricing.tiers.title': 'Choose how many classrooms you need',
   'pricing.tiers.body':
-    'ClassroomPath charges by controlled classroom, not loose licenses. That helps the school understand the cost quickly, identify the common tier, and know when it needs a more specific commercial validation.',
-  'pricing.tiers.recommended': 'Most common',
-  'pricing.tiers.footer': 'All tiers require initial onboarding. VAT not included.',
-  'pricing.onboarding.title': 'Separate onboarding so renewal stays clear',
-  'pricing.onboarding.body':
-    'We separate startup from the recurring fee so the school can compare annual classroom cost and see the initial effort separately.',
-  'pricing.onboarding.covers': 'What onboarding covers',
-  'pricing.onboarding.item.criteria': 'Startup session and criterion definition',
-  'pricing.onboarding.item.configuration': 'Initial setup and validation with school IT',
-  'pricing.onboarding.item.review': 'Startup review and next steps',
-  'pricing.value.label': 'Why this model is easier to understand',
-  'pricing.calculator.label': 'Calculator',
-  'pricing.calculator.title': 'Estimate the first-year cost in 10 seconds',
-  'pricing.calculator.body':
-    'Enter the number of classrooms and you will see: applied tier, annual fee, onboarding, and first-year total before asking for a detailed proposal.',
-  'pricing.calculator.classrooms': 'Number of classrooms',
-  'pricing.calculator.classroomHelp':
-    'Controlled classroom = up to 30 computers under a defined access policy.',
-  'pricing.calculator.estimate': 'First-year estimate',
-  'pricing.calculator.appliedTier': 'Applied tier',
-  'pricing.calculator.annualFee': 'Annual fee',
-  'pricing.calculator.totalFirstYear': 'Total first year',
-  'pricing.calculator.classroomLine': '{classrooms} classrooms x {price}',
-  'pricing.calculator.example':
-    'Example: 12 classrooms x {price} = {annualTotal} / year · Onboarding: {onboarding} · First-year total: {total}',
-  'pricing.calculator.customOnboarding':
-    'For deployments of 101 classrooms or more, onboarding is defined with a specific proposal by site, scope, and rollout pace.',
-  'pricing.calculator.onboardingTier':
-    'Onboarding for {classrooms} classrooms is in the {rangeLabel} tier.',
-  'pricing.model.label': 'Why we charge by classroom',
-  'pricing.model.title': 'A price closer to the school operating reality',
-  'pricing.model.commercial': 'Commercial model',
-  'pricing.notIncluded.label': 'Base plan transparency',
-  'pricing.notIncluded.title': 'What is not included in the standard recurring fee',
-  'pricing.notIncluded.body':
-    'These capabilities are available, but quoted separately so the base plan is not more expensive for schools that do not need them.',
-  'pricing.contact.title': 'Ask for a quote, activation, or deployment review',
+    'All plans include the same service. Only the number of classrooms you can create changes.',
+  'pricing.tiers.vatNote': 'VAT not included. A classroom is up to {devices} computers.',
+  'pricing.tiers.more': 'More than {max} classrooms or several schools?',
+  'pricing.tiers.askQuote': 'Request a quote',
+  'pricing.remoteSession':
+    'Would you like us to join you? Remote session with your IT team: {price}.',
+  'pricing.plan.free.name': 'Free classroom',
+  'pricing.plan.small.name': 'Small school',
+  'pricing.plan.medium.name': 'Medium school',
+  'pricing.plan.large.name': 'Large school',
+  'pricing.plan.pricePerYear': 'per year, per school',
+  'pricing.plan.forever': 'forever',
+  'pricing.plan.classroomsOne': '1 classroom',
+  'pricing.plan.classroomsOther': 'Up to {count} classrooms',
+  'pricing.plan.helpPaid': 'Guide and email help',
+  'pricing.guide.link': 'Installation guide (in Spanish)',
+  'pricing.included.label': 'What is included',
+  'pricing.included.title': 'Everything needed to filter in the classroom',
+  'pricing.notIncluded.label': 'What is not included',
+  'pricing.notIncluded.title': 'What is not part of the price',
+  'pricing.notIncluded.body': 'It can be quoted separately.',
+  'pricing.contact.title': 'Ask for a quote for more classrooms or several schools',
   'pricing.contact.body':
-    'We review the number of classrooms, the intended access policy, and whether remote activation, an annual proposal, or an implementation partner makes sense. We respond within 48 h.',
+    'Tell us how many classrooms you need, who coordinates the technical side, and whether you need a quote, a remote session, or a demo. We respond within 48 h.',
   'pricing.data.included.devices': 'Up to 30 computers per classroom',
   'pricing.data.included.policies': 'Internet access policies',
   'pricing.data.included.requests': 'Unblock request queue',
   'pricing.data.included.admin': 'Admin panel',
   'pricing.data.included.hosting': 'Hosting and operations included',
   'pricing.data.included.updates': 'Updates included',
-  'pricing.data.included.support': 'Standard email support',
+  'pricing.data.included.guide': 'Installation guide to get started',
+  'pricing.data.included.support': 'Email help on paid plans',
   'pricing.data.included.openpath': 'Managed service on OpenPath',
   'pricing.data.notIncluded.sso': 'Enterprise SSO',
   'pricing.data.notIncluded.sla': 'Premium SLA',
@@ -792,50 +750,6 @@ export const classroomPathI18nEn = {
   'pricing.data.notIncluded.training': 'Onsite training',
   'pricing.data.notIncluded.priority': 'Priority support',
   'pricing.data.notIncluded.customPolicies': 'Highly customized policies by site or stage',
-  'pricing.data.value.public': 'Public pricing from the first click',
-  'pricing.data.value.unit': 'Clear purchasing unit: the classroom',
-  'pricing.data.value.activation': 'Remote activation to start with limited scope',
-  'pricing.data.value.open': 'Managed service on open software',
-  'pricing.data.value.noLockIn': 'No mandatory vendor dependency',
-  'pricing.data.points.operation':
-    'The school organizes operations by spaces and teaching groups, not by an abstract sum of licenses.',
-  'pricing.data.points.budget': 'Easier to explain in a budget',
-  'pricing.data.points.scale': 'Easier to scale by real spaces',
-  'pricing.data.points.renewal': 'Clearer when separating startup and renewal',
-  'pricing.data.points.service': 'More coherent with a managed service',
-  'pricing.tier.small.name': 'Small school',
-  'pricing.tier.small.range': '1-10 classrooms',
-  'pricing.tier.small.tagline':
-    'For first deployments or one teaching space with school-owned computers.',
-  'pricing.tier.small.bestFor':
-    'First deployment or one teaching space with school-owned computers.',
-  'pricing.tier.medium.name': 'Medium school',
-  'pricing.tier.medium.range': '11-25 classrooms',
-  'pricing.tier.medium.tagline':
-    'The most common tier for schools that already want a stable classroom policy.',
-  'pricing.tier.medium.bestFor':
-    'The most common tier for schools that already want a stable classroom policy.',
-  'pricing.tier.large.name': 'Large school',
-  'pricing.tier.large.range': '26-50 classrooms',
-  'pricing.tier.large.tagline': 'Designed for schools with several lines, labs, or staged growth.',
-  'pricing.tier.large.bestFor': 'Schools with several lines, labs, or staged growth.',
-  'pricing.tier.organization.name': 'Educational organization',
-  'pricing.tier.organization.range': '51-100 classrooms',
-  'pricing.tier.organization.tagline':
-    'For structures with central IT coordination and several sites or stages.',
-  'pricing.tier.organization.bestFor':
-    'For structures with central IT coordination and several sites or stages.',
-  'pricing.tier.network.name': 'School network',
-  'pricing.tier.network.range': '101+ classrooms',
-  'pricing.tier.network.tagline':
-    'Optimized pricing for school networks and multi-site deployments.',
-  'pricing.tier.network.bestFor':
-    'Optimized pricing for multi-site deployments and education networks.',
-  'pricing.onboarding.tier.small.range': 'Up to 25 classrooms',
-  'pricing.onboarding.tier.medium.range': '26-100 classrooms',
-  'pricing.onboarding.tier.large.range': '101+ classrooms',
-  'pricing.onboarding.tier.contact': 'Contact us',
-  // --- Section: contact (contact / quote request form) ---
   'contact.sent.title': 'Request sent',
   'contact.sent.body': 'We will respond within 48 h.',
   'contact.sent.again': 'Send another request',
@@ -848,19 +762,14 @@ export const classroomPathI18nEn = {
   'contact.classrooms.label': 'Classrooms (optional)',
   'contact.technicalOwner.label': 'Technical owner (optional)',
   'contact.technicalOwner.placeholder': 'IT owner name',
-  'contact.partner.label': 'Do you need an implementation partner?',
   'contact.intent.label': 'What do you need?',
   'contact.intent.quote': 'Quote',
-  'contact.intent.remoteActivation': 'Remote activation',
+  'contact.intent.remoteActivation': 'Remote session',
   'contact.intent.demo': 'Demo',
-  'contact.yes': 'Yes',
-  'contact.no': 'No',
-  'contact.notSure': 'Not sure',
   'contact.sending': 'Sending...',
   'contact.submit': 'Send request',
   'contact.error.before': 'We could not send your request. Write to us at ',
   'contact.error.after': ' and we will reply.',
-  // --- Section: faq (frequently asked questions: landing and pricing) ---
   'faq.landing.screenTime.q': 'Does ClassroomPath promote more screen use?',
   'faq.landing.screenTime.a':
     'No. ClassroomPath is designed for schools that want to use technology with more intent. It does not sell more digital exposure; it helps limit Internet access to contexts and resources that make educational sense.',
@@ -875,29 +784,80 @@ export const classroomPathI18nEn = {
     'Especially schools with school-owned computers, computer rooms, vocational training, labs, or shared spaces where clear access control is needed.',
   'faq.landing.time.q': 'How long does implementation take?',
   'faq.landing.time.a':
-    'With IT available, initial activation is usually handled in a remote session and leaves the next expansion step defined.',
+    'The school installs it with the guide. Start with one computer and continue with the rest when you check that it works.',
   'faq.pricing.classroom.q': 'What counts as a classroom?',
-  'faq.pricing.classroom.a': 'A set of up to 30 computers under a defined access policy.',
-  'faq.pricing.activation.q': 'How does remote activation work?',
-  'faq.pricing.activation.a':
-    'Lightweight remote activation costs €149. It includes a technical checklist, a remote session with school IT, and support to leave 1-2 classrooms operational. Implementation is performed by the school or its partner.',
-  'faq.pricing.onboarding.q': 'Is onboarding included in the recurring fee?',
-  'faq.pricing.onboarding.a':
-    'No. It is charged separately to keep the annual classroom cost clean and comparable.',
-  'faq.pricing.unit.q': 'Why do you charge by classroom and not by computer?',
-  'faq.pricing.unit.a':
-    'Because the school organizes operations by spaces and teaching groups, not by an abstract sum of licenses.',
-  'faq.pricing.largeClassroom.q': 'What happens if a classroom has more than 30 computers?',
-  'faq.pricing.largeClassroom.a':
-    'We recommend counting it as two classrooms or moving to a custom tier.',
-  'faq.pricing.support.q': 'Does it include support?',
-  'faq.pricing.support.a': 'Yes, standard email support. Premium SLA separately.',
-  'faq.pricing.public.q': 'Is there an option for public schools?',
-  'faq.pricing.public.a':
-    'Yes. There is no-cost access for up to 5 classrooms while availability lasts and public ownership is verified.',
+  'faq.pricing.classroom.a':
+    'A classroom is up to 30 computers. If a space has more than 30 computers, it counts as more than one classroom.',
+  'faq.pricing.more.q': 'What if I need more classrooms?',
+  'faq.pricing.more.a':
+    'You can request an expansion from the panel, in Settings. The classrooms you already have keep working the same way.',
+  'faq.pricing.install.q': 'How is it installed?',
+  'faq.pricing.install.a':
+    'The school installs it with the installation guide. You need administrator access on each computer.',
+  'faq.pricing.help.q': 'What help is included?',
+  'faq.pricing.help.a':
+    'The installation guide is included for everyone. Paid plans also include email help. The remote session is paid separately.',
+  'faq.pricing.payment.q': 'How do I pay?',
+  'faq.pricing.payment.a': 'One invoice a year. No card.',
+  'faq.pricing.cheap.q': 'Why does it cost so little?',
+  'faq.pricing.cheap.a':
+    'It does one thing: open only the websites the teacher decides during class. It does not record screens.',
+  'faq.pricing.close.q': 'What happens if ClassroomPath closes?',
+  'faq.pricing.close.a':
+    'The engine, OpenPath, is open source and the school can host it on its own.',
   'faq.pricing.difference.q': 'How is ClassroomPath different from a proxy or standard DNS filter?',
   'faq.pricing.difference.a':
     'ClassroomPath adds management: policy aligned with the educational project, an unblock request queue, and a managed operations layer on OpenPath.',
+  'public.landing.description.freeOnly':
+    'Control what opens and what gets blocked in each classroom. Managed service on OpenPath, with a free classroom for up to 30 computers and no end date.',
+  'public.pricing.description.freeOnly':
+    'One free classroom per school, up to 30 computers, at no cost and with no end date.',
+  'pricing.hero.title.freeOnly': 'The first classroom is free.',
+  'pricing.hero.body.freeOnly':
+    'One classroom per school, up to 30 computers, at no cost and with no end date.',
+  'pricing.plan.later': 'Later',
+  'pricing.tiers.title.freeOnly': 'One free classroom now. More classrooms later.',
+  'pricing.tiers.body.freeOnly':
+    'All plans will have the same service. Only the number of classrooms will change.',
+  'pricing.notIncluded.title.freeOnly': 'What we do not offer',
+  'pricing.notIncluded.body.freeOnly': 'For now ClassroomPath does not include any of this.',
+  'pricing.tiers.closed.notice':
+    'For now only the free classroom can be used. Plans with more classrooms cannot be contracted yet; prices are indicative. If you are interested, ',
+  'pricing.tiers.closed.link': 'write to us',
+  'pricing.tiers.closed.after': '.',
+  'faq.pricing.more.a.freeOnly': 'They cannot be contracted yet; write to us.',
+  'faq.pricing.help.a.freeOnly': 'It includes the installation guide.',
+  'faq.pricing.payment.a.freeOnly':
+    'Nothing is charged right now. When more classrooms can be contracted, it will be with one invoice a year.',
+  'landing.hero.body.freeOnly':
+    'ClassroomPath turns the school digital policy into real operating rules: what opens, what is blocked, and how it is managed, classroom by classroom. Start with the free classroom: up to 30 computers, at no cost and with no end date.',
+  'landing.hero.proof.freeOnly':
+    'Up to 30 computers per classroom · free classroom with no end date · auditable open source',
+  'landing.benefit.price.title.freeOnly': 'Start with the free classroom',
+  'landing.benefit.price.text.freeOnly':
+    'The free classroom includes up to 30 computers, at no cost and with no end date.',
+  'landing.request.body.freeOnly':
+    'Tell us if you need more classrooms or a demo, and who leads the technical side. We respond within 48 h.',
+  'public.contact.requestLabel.freeOnly': 'Ask for more classrooms or a demo',
+  'pricing.contact.title.freeOnly': 'Need more classrooms or a demo?',
+  'pricing.contact.body.freeOnly':
+    'Tell us what you need and how many classrooms your school has. We respond within 48 h.',
+  'contact.intent.more': 'More classrooms',
+  'onboarding.billing.freeBody':
+    'Request the free classroom. We review it by hand and will email you when your school is active.',
+  'onboarding.billing.freeClassroom': 'One free classroom, up to 30 computers.',
+  'onboarding.billing.moreClassrooms.before':
+    'Need more classrooms? They cannot be contracted yet. ',
+  'onboarding.billing.moreClassrooms.link': 'Write to us',
+  'onboarding.billing.moreClassrooms.after': '.',
+  'billing.card.moreClassrooms.before': 'Need more classrooms? ',
+  'billing.card.moreClassrooms.link': 'Write to us',
+  'billing.card.moreClassrooms.after': '.',
+  'classrooms.limit.closedBefore': 'Their expansion is not available online right now.',
+  'classrooms.limit.closedLink': 'Write to us',
+  'classrooms.limit.closedAfter': ' if you need more.',
+  'faq.landing.time.a.freeOnly':
+    'The school installs it with the guide. Start with one computer and continue with the rest when you check that it works.',
 };
 
 export type ClassroomPathI18nKey = keyof typeof classroomPathI18nEn;
@@ -996,6 +956,12 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'app.title.dashboard.user': 'Mi panel',
   'app.title.classrooms.admin': 'Gestión de aulas',
   'app.title.classrooms.user': 'Aulas',
+  'classrooms.limit.base': 'Tu plan incluye {limit} aula(s) y ya las usas todas.',
+  'classrooms.limit.adminBefore': 'Para añadir más, amplíalo en',
+  'classrooms.limit.adminLink': 'Configuración',
+  'classrooms.limit.adminAfter': '.',
+  'classrooms.limit.teacherAfter':
+    'Para añadir más, pide a quien administra tu centro que lo amplíe.',
   'app.title.groups.admin': 'Grupos',
   'app.title.groups.user': 'Mis grupos',
   'app.title.rules.default': 'Gestión de reglas',
@@ -1213,9 +1179,17 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
     'No hemos encontrado una organización a la que unirte. Pide una invitación a tu centro.',
   'onboarding.error.verifyEmail': 'Verifica tu correo antes de continuar.',
   'onboarding.error.alreadyMember': 'Tu cuenta ya pertenece a un centro. Recarga la página.',
-  'onboarding.manualNote': 'Solicitud de centro público desde onboarding',
+  'onboarding.manualNote': 'Solicitud de alta desde onboarding',
   'onboarding.manualSuccess':
-    'Solicitud enviada. Revisaremos la activación antes de habilitar el centro.',
+    'Solicitud enviada. La revisamos a mano y te avisaremos por correo cuando tu centro esté activo.',
+  'onboarding.plan.freeLine': '{classrooms} aula: gratis, para siempre.',
+  'onboarding.plan.paidLine':
+    'Hasta {classrooms} aulas: {price} al año, IVA no incluido. Te enviaremos la factura.',
+  'onboarding.plan.tooMany.before': 'Para más de {max} aulas, escribe a',
+  'onboarding.plan.tooMany.after': '.',
+  'onboarding.error.tooManyClassrooms': 'Hasta {max} aulas por centro. Para más, pide presupuesto.',
+  'onboarding.billing.publicBody':
+    'Pide el alta y te avisaremos por correo cuando tu centro esté activo. La revisamos a mano.',
   'onboarding.manualFailed': 'No se pudo enviar la solicitud',
   'onboarding.selectOrg': 'Selecciona una organización para solicitar acceso',
   'onboarding.waitFailed': 'No se pudo procesar la solicitud',
@@ -1223,14 +1197,12 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'onboarding.billing.activate': 'Activar centro',
   'onboarding.billing.contractBody':
     'Activa el centro con un pago seguro antes de crear la organización. Los precios no incluyen IVA, que se suma en el pago. La puesta en marcha aparece aparte en la primera factura.',
-  'onboarding.billing.publicBody':
-    'Los centros públicos pueden solicitar activación sin pago online. Revisaremos la solicitud antes de habilitar la organización.',
   'onboarding.billing.orgName': 'Nombre de la organización',
   'onboarding.billing.orgPlaceholder': 'Ej: Colegio San José',
   'onboarding.billing.classrooms': 'Número de aulas',
   'onboarding.billing.preparing': 'Preparando...',
   'onboarding.billing.annual': 'Contratar cuota anual',
-  'onboarding.billing.publicCenter': 'Soy un centro público',
+  'onboarding.billing.publicCenter': 'Pedir alta',
   'onboarding.invitation.body':
     'También puedes solicitar acceso. Un administrador revisará tu solicitud y te añadirá.',
   'onboarding.invitation.organization': 'Organización',
@@ -1288,6 +1260,7 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'billing.card.organization': 'Organización',
   'billing.card.plan': 'Plan',
   'billing.card.plan.annual': 'Suscripción anual',
+  'billing.card.plan.free': 'Aula gratis',
   'billing.card.plan.pilot': 'Piloto',
   'billing.card.plan.campaign': 'Campaña pública',
   'billing.card.plan.quote': 'Presupuesto a medida',
@@ -1350,6 +1323,7 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'platform.billingKind.public_campaign': 'Campaña pública',
   'platform.billingKind.custom_quote': 'Presupuesto personalizado',
   'platform.billingKind.annual': 'Anual',
+  'platform.billingKind.free_classroom': 'Aula gratis',
   'platform.billingKind.pilot': 'Piloto',
   'platform.billingStatus.pending': 'Pendiente',
   'platform.billingStatus.approved': 'Aprobada',
@@ -1488,26 +1462,26 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'pwa.scope.saveFailed': 'No se pudo actualizar el alcance de las notificaciones',
   'public.landing.title': 'Filtrado web escolar por aula | ClassroomPath',
   'public.landing.description':
-    'Controla qué se abre y qué se bloquea en cada aula. Servicio gestionado sobre OpenPath, precio por aula y activación remota con el equipo TIC del centro.',
+    'Controla qué se abre y qué se bloquea en cada aula. Servicio gestionado sobre OpenPath, un precio por centro y la primera aula gratis.',
   'public.nav.tagline': 'Filtrado web escolar por aula',
   'public.nav.pricing': 'Precios',
   'public.nav.home': 'Inicio',
   'public.nav.access': 'Iniciar sesión',
-  'public.nav.calculatePrice': 'Calcular precio',
-  'public.nav.requestActivation': 'Solicitar activación',
+  'public.nav.calculatePrice': 'Ver precios',
+  'public.nav.requestActivation': 'Pedir mi aula gratis',
   'public.nav.footerManaged': 'Servicio gestionado sobre',
   'public.faq.label': 'Preguntas frecuentes',
   'public.faq.landingTitle': 'Lo que suelen preguntar los centros',
   // --- Section (es): landing (public landing / home page content) ---
   'public.faq.pricingTitle': 'Respuestas directas para evaluación institucional',
-  'public.contact.requestLabel': 'Solicitar presupuesto, activación o demo',
+  'public.contact.requestLabel': 'Solicitar presupuesto, sesión remota o demo',
   'public.contact.loginPrompt': '¿Ya tienes cuenta?',
   'landing.hero.badge': 'Filtrado web escolar por aula · servicio gestionado sobre OpenPath',
   'landing.hero.title': 'Decide qué Internet entra en cada aula, sin cargar más al equipo TIC.',
   'landing.hero.body':
-    'ClassroomPath convierte la política digital del centro en reglas operativas reales: qué se abre, qué se bloquea y cómo se gestiona, aula por aula. Con precio público, activación remota ligera y sin dependencia de proveedor.',
+    'ClassroomPath convierte la política digital del centro en reglas operativas reales: qué se abre, qué se bloquea y cómo se gestiona, aula por aula. Un precio por centro, la primera aula gratis y sin puesta en marcha.',
   'landing.hero.proof':
-    'Hasta 30 equipos por aula · apoyo remoto al equipo TIC del centro · código abierto auditable',
+    'Hasta 30 equipos por aula · un precio por centro · código abierto auditable',
   'landing.hero.scene.teacherAlt': 'Panel del profesor con el horario de hoy',
   'landing.hero.scene.requestAlt': 'Petición pendiente de un alumno para desbloquear una web',
   'landing.positioning.title': 'No vendemos más tiempo de pantalla.',
@@ -1531,37 +1505,27 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'landing.fit.title': 'ClassroomPath encaja si tu centro necesita...',
   'landing.fit.body':
     'Está pensado para centros que ya han decidido que necesitan una política de acceso clara y una operación más sencilla.',
-  'landing.campaign.badge': 'Campaña activa · plazas limitadas',
-  'landing.campaign.title': 'Acceso inicial para centros públicos',
-  'landing.campaign.body':
-    'Si tu centro es de titularidad pública, puedes acceder a ClassroomPath sin coste para hasta 5 aulas mientras haya disponibilidad.',
-  'landing.campaign.detail1':
-    'Incluye sesión remota con el equipo TIC del centro, lista de comprobación de arranque y soporte estándar por email.',
-  'landing.campaign.detail2': 'Sin compromiso posterior.',
-  'landing.campaign.detail3':
-    'Plazas sujetas a disponibilidad y verificación de titularidad pública.',
-  'landing.campaign.cta': 'Consultar disponibilidad',
   'landing.request.title': 'Coordina el siguiente paso con tu equipo TIC',
   'landing.request.body':
-    'Cuéntanos cuántas aulas quieres controlar, quién lidera la parte técnica y si necesitas presupuesto, activación o demo. Respondemos en 48 h.',
-  'landing.benefit.price.title': 'Precio por aula, no por licencias sueltas',
+    'Cuéntanos cuántas aulas quieres controlar, quién lidera la parte técnica y si necesitas presupuesto, sesión remota o demo. Respondemos en 48 h.',
+  'landing.benefit.price.title': 'Un precio por centro, no por licencias',
   'landing.benefit.price.text':
-    'El centro presupuesta y escala con una unidad que entiende: el aula.',
-  'landing.benefit.activation.title': 'Activación remota con el equipo TIC del centro',
+    'El centro paga una cuota anual por centro, con la primera aula gratis.',
+  'landing.benefit.activation.title': 'Lo instala tu centro, con una guía paso a paso',
   'landing.benefit.activation.text':
-    'Acompañamos al responsable técnico para dejar el arranque encarrilado sin convertirlo en otro proyecto paralelo.',
+    'Un instalador para cada equipo y una guía en español. No hay que montar nada en la red del centro.',
   'landing.benefit.open.title': 'Software abierto, servicio gestionado',
   'landing.benefit.open.text':
-    'Operas con soporte y acompañamiento, sin renunciar a auditar el código ni a migrar si algún día lo necesitas.',
+    'Nosotros mantenemos el servicio. Tú puedes auditar el código y migrar si algún día lo necesitas.',
   'landing.step.one': 'Paso 1',
   'landing.step.two': 'Paso 2',
   'landing.step.three': 'Paso 3',
   'landing.step.criteria.title': 'El centro define el criterio',
   'landing.step.criteria.text':
     'Se traduce la política digital del centro a reglas claras por aula, etapa o necesidad docente.',
-  'landing.step.activation.title': 'La activación inicial se prepara con el equipo TIC del centro',
+  'landing.step.activation.title': 'Tu equipo TIC instala el primer equipo',
   'landing.step.activation.text':
-    'ClassroomPath acompaña en remoto al responsable técnico para validar red, equipos y el arranque de las primeras aulas.',
+    'Con la guía crea el aula, instala un equipo de prueba y comprueba que todo va bien antes de seguir con el resto.',
   'landing.step.friction.title': 'El acceso se gestiona con menos fricción',
   'landing.step.friction.text':
     'El profesorado trabaja con recursos útiles, el equipo TIC mantiene control por aula y la política deja de vivir solo en un documento.',
@@ -1582,104 +1546,55 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
     'Aplicar una política clara en portátiles, carros, aulas compartidas, laboratorios o FP.',
   'landing.fitSignal.deployment.title': 'Despliegue con tu equipo TIC',
   'landing.fitSignal.deployment.text':
-    'Arrancar con apoyo remoto acotado sin depender de una implantación pesada por parte del proveedor.',
+    'Instalarlo con tus propios medios, sin depender de una implantación pesada por parte del proveedor.',
   'landing.fitSignal.open.title': 'Transparencia y autonomía',
   'landing.fitSignal.open.text':
     'Operar sobre código abierto y conservar una salida real si el centro quiere migrar a OpenPath.',
   // --- Section (es): pricing (public pricing page content) ---
-  'public.pricing.title': 'Precios de filtrado web escolar por aula | ClassroomPath',
+  'public.pricing.title': 'Precios para centros educativos | ClassroomPath',
   'public.pricing.description':
-    'Calcula el coste de ClassroomPath por número de aulas. Precio público, puesta en marcha aparte, activación remota ligera y servicio gestionado sobre OpenPath.',
-  'pricing.hero.badge': 'Precios públicos por aula · sin sorpresas',
-  'pricing.hero.title': 'Calcula el primer año en segundos y decide el siguiente paso.',
+    'Un precio por centro y la primera aula gratis. Sin puesta en marcha ni permanencia.',
+  'pricing.hero.badge': 'Precios para centros educativos',
+  'pricing.hero.title': 'Un precio por centro. La primera aula, gratis.',
   'pricing.hero.body':
-    'Primer año = cuota anual por aula + puesta en marcha única. Desde el segundo año, solo mantienes la cuota anual por aula. Si quieres empezar con poco alcance, usa la activación remota ligera y valida el encaje con tu equipo TIC antes de ampliar.',
-  'pricing.hero.proof':
-    'Hasta 30 equipos por aula · apoyo remoto al equipo TIC del centro · servicio gestionado sobre OpenPath',
-  'pricing.hero.demo': 'Solicitar demo',
-  'pricing.hero.recommended': 'Tramo más habitual',
-  'pricing.hero.mediumSchool': 'Centro mediano',
-  'pricing.hero.perClassroomYear': 'por aula / año',
-  'pricing.hero.remoteActivation': 'Activación remota',
-  'pricing.hero.activationLimit': 'Hasta {classrooms} aulas con apoyo remoto al equipo TIC',
-  'pricing.hero.onboarding': 'Puesta en marcha',
-  'pricing.hero.onboardingPrice': 'Separado · desde 490 €',
-  'pricing.hero.onboardingBody':
-    'Lo esencial para controlar el acceso por aula, sin módulos que no vas a usar.',
-  'pricing.next.title': 'Qué paso te conviene ahora',
-  'pricing.next.body':
-    'Cada centro llega con una necesidad distinta. Elige el recorrido que mejor te convenga ahora.',
-  'pricing.next.calculate.title': 'Calcular presupuesto',
-  'pricing.next.calculate.text':
-    'Si necesitas una cifra rápida para presupuesto, usa la calculadora y obtén una estimación del primer año.',
-  'pricing.next.calculate.cta': 'Ir a calculadora',
-  'pricing.next.activation.title': 'Solicitar activación remota',
-  'pricing.next.activation.text':
-    'Si quieres empezar con poco alcance, acompasamos el arranque con el equipo TIC del centro y dejamos 1-2 aulas operativas.',
-  'pricing.next.activation.cta': 'Ver activación',
-  'pricing.next.demo.title': 'Solicitar demo',
-  'pricing.next.demo.text':
-    'Si ya estás comparando opciones, revisamos política, alcance y despliegue contigo.',
-  'pricing.next.demo.cta': 'Solicitar demo',
-  'pricing.included.label': 'Qué incluye cada aula',
-  'pricing.included.title':
-    'Un servicio gestionado para ordenar el acceso a Internet sin cargar más al equipo TIC',
-  'pricing.campaign.label': 'Campaña activa',
-  'pricing.campaign.title': 'Acceso inicial para centros públicos',
-  'pricing.campaign.body': 'Hasta {classrooms} aulas sin coste. Plazas limitadas.',
-  'pricing.activation.title': 'Activa 1-2 aulas con tu equipo TIC por 149 €',
-  'pricing.activation.body':
-    'Incluye lista de comprobación técnica, una sesión remota con el equipo TIC del centro y apoyo para dejar 1-2 aulas operativas sin asumir una implantación completa.',
-  'pricing.tiers.label': 'Tramos de precio',
-  'pricing.tiers.title': 'Un precio por aula. Más aulas, menos coste por cada una.',
+    'Sin puesta en marcha ni permanencia. Con 10 aulas pagas 290 € al año: menos de 1 € por equipo.',
+  'pricing.cta.free': 'Pedir mi aula gratis',
+  'pricing.cta.createAccount': 'Crear cuenta',
+  'pricing.tiers.label': 'Planes',
+  'pricing.tiers.title': 'Elige cuántas aulas necesitas',
   'pricing.tiers.body':
-    'ClassroomPath cobra por aula controlada, no por licencias sueltas. Así el centro entiende el coste rápido, identifica el tramo habitual y sabe cuándo necesita una validación comercial más específica.',
-  'pricing.tiers.recommended': 'Más habitual',
-  'pricing.tiers.footer': 'Todos los tramos requieren puesta en marcha inicial. IVA no incluido.',
-  'pricing.onboarding.title': 'Puesta en marcha aparte para que la renovación sea clara',
-  'pricing.onboarding.body':
-    'Separamos el arranque de la cuota recurrente para que el centro compare mejor el coste anual por aula y vea el esfuerzo inicial por separado.',
-  'pricing.onboarding.covers': 'Qué cubre la puesta en marcha',
-  'pricing.onboarding.item.criteria': 'Sesión de arranque y definición de criterio',
-  'pricing.onboarding.item.configuration':
-    'Configuración inicial y validación con el equipo TIC del centro',
-  'pricing.onboarding.item.review': 'Revisión del arranque y siguientes pasos',
-  'pricing.value.label': 'Por qué este modelo se entiende más rápido',
-  'pricing.calculator.label': 'Calculadora',
-  'pricing.calculator.title': 'Estima el coste del primer año en 10 segundos',
-  'pricing.calculator.body':
-    'Introduce el número de aulas y verás: tramo aplicado, cuota anual, puesta en marcha y total del primer año antes de pedir una propuesta detallada.',
-  'pricing.calculator.classrooms': 'Número de aulas',
-  'pricing.calculator.classroomHelp':
-    'Aula controlada = hasta 30 equipos bajo una política de acceso definida.',
-  'pricing.calculator.estimate': 'Estimación del primer año',
-  'pricing.calculator.appliedTier': 'Tramo aplicado',
-  'pricing.calculator.annualFee': 'Cuota anual',
-  'pricing.calculator.totalFirstYear': 'Total primer año',
-  'pricing.calculator.classroomLine': '{classrooms} aulas × {price}',
-  'pricing.calculator.example':
-    'Ejemplo: 12 aulas × {price} = {annualTotal} / año · Puesta en marcha: {onboarding} · Total primer año: {total}',
-  'pricing.calculator.customOnboarding':
-    'En despliegues de 101 aulas o más, la puesta en marcha se define con una propuesta específica por sede, alcance y ritmo de implantación.',
-  'pricing.calculator.onboardingTier':
-    'La puesta en marcha para {classrooms} aulas queda en el tramo {rangeLabel}.',
-  'pricing.model.label': 'Por qué cobramos por aula',
-  'pricing.model.title': 'Un precio más cercano a la realidad operativa del centro',
-  'pricing.model.commercial': 'Modelo comercial',
-  'pricing.notIncluded.label': 'Transparencia del plan base',
-  'pricing.notIncluded.title': 'Lo que no está incluido en la cuota recurrente estándar',
-  'pricing.notIncluded.body':
-    'Estas funcionalidades están disponibles, pero se presupuestan aparte para no encarecer el plan base a quienes no las necesitan.',
-  'pricing.contact.title': 'Pide presupuesto, activación o revisión de despliegue',
+    'Todos los planes incluyen el mismo servicio. Solo cambia el número de aulas que puedes crear.',
+  'pricing.tiers.vatNote': 'IVA no incluido. Un aula son hasta {devices} equipos.',
+  'pricing.tiers.more': '¿Más de {max} aulas o varios centros?',
+  'pricing.tiers.askQuote': 'Pide presupuesto',
+  'pricing.remoteSession':
+    '¿Prefieres que te acompañemos? Sesión remota con tu equipo TIC: {price}.',
+  'pricing.plan.free.name': 'Aula gratis',
+  'pricing.plan.small.name': 'Centro pequeño',
+  'pricing.plan.medium.name': 'Centro mediano',
+  'pricing.plan.large.name': 'Centro grande',
+  'pricing.plan.pricePerYear': 'al año, por centro',
+  'pricing.plan.forever': 'para siempre',
+  'pricing.plan.classroomsOne': '1 aula',
+  'pricing.plan.classroomsOther': 'Hasta {count} aulas',
+  'pricing.plan.helpPaid': 'Guía y ayuda por correo',
+  'pricing.guide.link': 'Guía de instalación',
+  'pricing.included.label': 'Qué incluye',
+  'pricing.included.title': 'Todo lo necesario para filtrar en el aula',
+  'pricing.notIncluded.label': 'Qué no incluye',
+  'pricing.notIncluded.title': 'Lo que no entra en el precio',
+  'pricing.notIncluded.body': 'Se puede presupuestar aparte.',
+  'pricing.contact.title': 'Pide presupuesto para más aulas o varios centros',
   'pricing.contact.body':
-    'Revisamos el número de aulas, la política de acceso prevista y si conviene activación remota, propuesta anual o socio de implantación. Respondemos en 48 h.',
+    'Cuéntanos cuántas aulas necesitas, quién coordina la parte técnica y qué necesitas: presupuesto, sesión remota o una demo. Respondemos en 48 h.',
   'pricing.data.included.devices': 'Hasta 30 equipos por aula',
   'pricing.data.included.policies': 'Políticas de acceso a Internet',
   'pricing.data.included.requests': 'Cola de solicitudes de desbloqueo',
   'pricing.data.included.admin': 'Panel de administración',
   'pricing.data.included.hosting': 'Alojamiento y operación incluidos',
   'pricing.data.included.updates': 'Actualizaciones incluidas',
-  'pricing.data.included.support': 'Soporte estándar por email',
+  'pricing.data.included.guide': 'Guía de instalación para empezar',
+  'pricing.data.included.support': 'Ayuda por correo en los planes de pago',
   'pricing.data.included.openpath': 'Servicio gestionado sobre OpenPath',
   'pricing.data.notIncluded.sso': 'SSO empresarial',
   'pricing.data.notIncluded.sla': 'SLA premium',
@@ -1687,50 +1602,6 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'pricing.data.notIncluded.training': 'Formación presencial',
   'pricing.data.notIncluded.priority': 'Soporte prioritario',
   'pricing.data.notIncluded.customPolicies': 'Políticas muy personalizadas por sede o etapa',
-  'pricing.data.value.public': 'Precio público desde el primer clic',
-  'pricing.data.value.unit': 'Unidad de compra clara: el aula',
-  'pricing.data.value.activation': 'Activación remota para empezar con poco alcance',
-  'pricing.data.value.open': 'Servicio gestionado sobre software abierto',
-  'pricing.data.value.noLockIn': 'Sin dependencia obligatoria de proveedor',
-  'pricing.data.points.operation':
-    'El centro organiza su operación por espacios y grupos docentes, no por una suma abstracta de licencias.',
-  'pricing.data.points.budget': 'Más fácil de explicar en presupuesto',
-  'pricing.data.points.scale': 'Más fácil de escalar por espacios reales',
-  'pricing.data.points.renewal': 'Más claro al separar arranque y renovación',
-  'pricing.data.points.service': 'Más coherente con un servicio gestionado',
-  'pricing.tier.small.name': 'Centro pequeño',
-  'pricing.tier.small.range': '1-10 aulas',
-  'pricing.tier.small.tagline':
-    'Para primeros despliegues o un espacio docente con equipos del centro.',
-  'pricing.tier.small.bestFor': 'Primer despliegue o un espacio docente con equipos del centro.',
-  'pricing.tier.medium.name': 'Centro mediano',
-  'pricing.tier.medium.range': '11-25 aulas',
-  'pricing.tier.medium.tagline':
-    'El tramo más común para centros que ya quieren una política de aula estable.',
-  'pricing.tier.medium.bestFor':
-    'El tramo más común para centros que ya quieren una política de aula estable.',
-  'pricing.tier.large.name': 'Centro grande',
-  'pricing.tier.large.range': '26-50 aulas',
-  'pricing.tier.large.tagline':
-    'Pensado para centros con varias líneas, laboratorios o crecimiento por fases.',
-  'pricing.tier.large.bestFor': 'Centros con varias líneas, laboratorios o crecimiento por fases.',
-  'pricing.tier.organization.name': 'Organización educativa',
-  'pricing.tier.organization.range': '51-100 aulas',
-  'pricing.tier.organization.tagline':
-    'Para estructuras con coordinación TIC central y varias sedes o etapas.',
-  'pricing.tier.organization.bestFor':
-    'Para estructuras con coordinación TIC central y varias sedes o etapas.',
-  'pricing.tier.network.name': 'Red de centros',
-  'pricing.tier.network.range': '101+ aulas',
-  'pricing.tier.network.tagline':
-    'Precio optimizado para redes de centros y despliegues multisede.',
-  // --- Section (es): contact (contact / quote request form) ---
-  'pricing.tier.network.bestFor':
-    'Precio optimizado para despliegues multisede y redes educativas.',
-  'pricing.onboarding.tier.small.range': 'Hasta 25 aulas',
-  'pricing.onboarding.tier.medium.range': '26-100 aulas',
-  'pricing.onboarding.tier.large.range': '101+ aulas',
-  'pricing.onboarding.tier.contact': 'Contacta con nosotros',
   'contact.sent.title': 'Solicitud enviada',
   'contact.sent.body': 'Te responderemos en 48 h.',
   'contact.sent.again': 'Enviar otra solicitud',
@@ -1743,15 +1614,10 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'contact.classrooms.label': 'N.º de aulas (opcional)',
   'contact.technicalOwner.label': 'Responsable técnico (opcional)',
   'contact.technicalOwner.placeholder': 'Nombre del responsable TIC',
-  'contact.partner.label': '¿Necesitas un socio de implantación?',
   'contact.intent.label': '¿Qué necesitas?',
   'contact.intent.quote': 'Presupuesto',
-  'contact.intent.remoteActivation': 'Activación remota',
+  'contact.intent.remoteActivation': 'Sesión remota',
   'contact.intent.demo': 'Demo',
-  'contact.yes': 'Sí',
-  'contact.no': 'No',
-  'contact.notSure': 'No lo sé',
-  // --- Section (es): faq (frequently asked questions: landing and pricing) ---
   'contact.sending': 'Enviando...',
   'contact.submit': 'Enviar solicitud',
   'contact.error.before': 'No hemos podido enviar tu solicitud. Escríbenos a ',
@@ -1770,31 +1636,80 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
     'Especialmente para centros con equipos del centro, aulas de informática, FP, laboratorios o espacios compartidos donde hace falta control claro del acceso.',
   'faq.landing.time.q': '¿Cuánto tiempo lleva implantarlo?',
   'faq.landing.time.a':
-    'Con el equipo TIC disponible, la activación inicial suele resolverse en una sesión remota y deja definido el siguiente paso para ampliar el despliegue.',
-  'faq.pricing.classroom.q': '¿Qué cuenta como un aula?',
+    'Lo instala el centro con la guía. Empieza por un equipo y sigue con el resto cuando compruebes que va bien.',
+  'faq.pricing.classroom.q': '¿Qué cuenta como aula?',
   'faq.pricing.classroom.a':
-    'Un conjunto de hasta 30 equipos bajo una política de acceso definida.',
-  'faq.pricing.activation.q': '¿Cómo funciona la activación remota?',
-  'faq.pricing.activation.a':
-    'La activación remota ligera cuesta 149 €. Incluye lista de comprobación técnica, una sesión remota con el equipo TIC del centro y apoyo para dejar 1-2 aulas operativas. La implantación la ejecuta el centro o su socio de implantación.',
-  'faq.pricing.onboarding.q': '¿La puesta en marcha está incluida en la cuota recurrente?',
-  'faq.pricing.onboarding.a':
-    'No. Se cobra aparte para mantener el coste anual por aula limpio y comparable.',
-  'faq.pricing.unit.q': '¿Por qué se cobra por aula y no por equipo?',
-  'faq.pricing.unit.a':
-    'Porque el centro organiza su operación por espacios y grupos docentes, no por una suma abstracta de licencias.',
-  'faq.pricing.largeClassroom.q': '¿Qué pasa si un aula tiene más de 30 equipos?',
-  'faq.pricing.largeClassroom.a':
-    'Se recomienda contarla como dos aulas o pasar a un tramo personalizado.',
-  'faq.pricing.support.q': '¿Incluye soporte?',
-  'faq.pricing.support.a': 'Sí, soporte estándar por email. SLA premium aparte.',
-  'faq.pricing.public.q': '¿Hay opción para centros públicos?',
-  'faq.pricing.public.a':
-    'Sí. Hay acceso sin coste para hasta 5 aulas mientras haya disponibilidad y se verifique titularidad pública.',
+    'Un aula son hasta 30 equipos. Si un espacio tiene más de 30 equipos, se cuenta como más de un aula.',
+  'faq.pricing.more.q': '¿Qué pasa si necesito más aulas?',
+  'faq.pricing.more.a':
+    'Puedes pedir la ampliación desde el panel, en Configuración. Las aulas que ya tienes siguen funcionando igual.',
+  'faq.pricing.install.q': '¿Cómo se instala?',
+  'faq.pricing.install.a':
+    'Lo instala el centro con la guía de instalación. Hace falta ser administrador en cada equipo.',
+  'faq.pricing.help.q': '¿Qué ayuda incluye?',
+  'faq.pricing.help.a':
+    'La guía de instalación está incluida para todos. Los planes de pago incluyen además ayuda por correo. La sesión remota se paga aparte.',
+  'faq.pricing.payment.q': '¿Cómo se paga?',
+  'faq.pricing.payment.a': 'Una factura al año. Sin tarjeta.',
+  'faq.pricing.cheap.q': '¿Por qué cuesta poco?',
+  'faq.pricing.cheap.a':
+    'Hace una sola cosa: abrir en clase solo las webs que decide el profesor. No graba pantallas.',
+  'faq.pricing.close.q': '¿Qué pasa si ClassroomPath cierra?',
+  'faq.pricing.close.a':
+    'El motor, OpenPath, es de código abierto y el centro puede alojarlo por su cuenta.',
   'faq.pricing.difference.q':
     '¿Qué diferencia a ClassroomPath de un proxy o un filtro DNS estándar?',
   'faq.pricing.difference.a':
     'ClassroomPath añade gestión: política alineada con el proyecto pedagógico, cola de solicitudes de desbloqueo y una capa de operación gestionada sobre OpenPath.',
+  'public.landing.description.freeOnly':
+    'Controla qué se abre y qué se bloquea en cada aula. Servicio gestionado sobre OpenPath, con un aula gratis para hasta 30 equipos y sin fecha de fin.',
+  'public.pricing.description.freeOnly':
+    'Un aula gratis por centro, hasta 30 equipos, sin coste y sin fecha de fin.',
+  'pricing.hero.title.freeOnly': 'La primera aula, gratis.',
+  'pricing.hero.body.freeOnly':
+    'Un aula por centro, hasta 30 equipos, sin coste y sin fecha de fin.',
+  'pricing.plan.later': 'Más adelante',
+  'pricing.tiers.title.freeOnly': 'Un aula gratis ahora. Más aulas, más adelante.',
+  'pricing.tiers.body.freeOnly':
+    'Todos los planes tendrán el mismo servicio. Solo cambiará el número de aulas.',
+  'pricing.notIncluded.title.freeOnly': 'Lo que no ofrecemos',
+  'pricing.notIncluded.body.freeOnly': 'De momento ClassroomPath no incluye nada de esto.',
+  'pricing.tiers.closed.notice':
+    'De momento solo se puede usar el aula gratis. Los planes con más aulas aún no se pueden contratar; los precios son orientativos. Si te interesan, ',
+  'pricing.tiers.closed.link': 'escríbenos',
+  'pricing.tiers.closed.after': '.',
+  'faq.pricing.more.a.freeOnly': 'Aún no se pueden contratar; escríbenos.',
+  'faq.pricing.help.a.freeOnly': 'Incluye la guía de instalación.',
+  'faq.pricing.payment.a.freeOnly':
+    'Ahora no se cobra nada. Cuando se puedan contratar más aulas, será con una factura al año.',
+  'landing.hero.body.freeOnly':
+    'ClassroomPath convierte la política digital del centro en reglas operativas reales: qué se abre, qué se bloquea y cómo se gestiona, aula por aula. Empieza con el aula gratis: hasta 30 equipos, sin coste y sin fecha de fin.',
+  'landing.hero.proof.freeOnly':
+    'Hasta 30 equipos por aula · aula gratis sin fecha de fin · código abierto auditable',
+  'landing.benefit.price.title.freeOnly': 'Empieza con el aula gratis',
+  'landing.benefit.price.text.freeOnly':
+    'El aula gratis incluye hasta 30 equipos, sin coste y sin fecha de fin.',
+  'landing.request.body.freeOnly':
+    'Cuéntanos si necesitas más aulas o una demo y quién lidera la parte técnica. Respondemos en 48 h.',
+  'public.contact.requestLabel.freeOnly': 'Solicitar más aulas o una demo',
+  'pricing.contact.title.freeOnly': '¿Necesitas más aulas o una demo?',
+  'pricing.contact.body.freeOnly':
+    'Cuéntanos qué necesitas y cuántas aulas tiene tu centro. Respondemos en 48 h.',
+  'contact.intent.more': 'Más aulas',
+  'onboarding.billing.freeBody':
+    'Solicita el aula gratis. La revisamos a mano y te avisaremos por correo cuando tu centro esté activo.',
+  'onboarding.billing.freeClassroom': 'Un aula gratis, hasta 30 equipos.',
+  'onboarding.billing.moreClassrooms.before': '¿Necesitas más aulas? Aún no se pueden contratar. ',
+  'onboarding.billing.moreClassrooms.link': 'Escríbenos',
+  'onboarding.billing.moreClassrooms.after': '.',
+  'billing.card.moreClassrooms.before': '¿Necesitas más aulas? ',
+  'billing.card.moreClassrooms.link': 'Escríbenos',
+  'billing.card.moreClassrooms.after': '.',
+  'classrooms.limit.closedBefore': 'De momento no se puede ampliar en línea.',
+  'classrooms.limit.closedLink': 'Escríbenos',
+  'classrooms.limit.closedAfter': ' si necesitas más.',
+  'faq.landing.time.a.freeOnly':
+    'Lo instala el centro con la guía. Empieza por un equipo y sigue con el resto cuando compruebes que va bien.',
 };
 
 export const classroomPathI18nCatalogs: Record<

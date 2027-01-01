@@ -1,5 +1,5 @@
 import { ShieldCheck } from 'lucide-react';
-import { PUBLIC_CONTACT_EMAIL } from '@classroompath/contracts';
+import { PAID_PLANS_OPEN } from '@classroompath/contracts';
 
 import { CLASSROOMPATH_PRODUCT_SCREENS } from '../../brand-assets';
 import { ContactForm } from '../../components/ContactForm';
@@ -21,6 +21,7 @@ interface LandingLoginLinkProps {
 
 interface LandingCallToActionProps {
   onNavigateToLogin: () => void;
+  paidPlansOpen?: boolean;
 }
 
 function LandingLoginLink({ onNavigateToLogin, className, children }: LandingLoginLinkProps) {
@@ -38,7 +39,10 @@ function LandingLoginLink({ onNavigateToLogin, className, children }: LandingLog
   );
 }
 
-export function LandingHeroSection({ onNavigateToLogin }: LandingCallToActionProps) {
+export function LandingHeroSection({
+  onNavigateToLogin: _onNavigateToLogin,
+  paidPlansOpen = PAID_PLANS_OPEN,
+}: LandingCallToActionProps) {
   const t = useClassroomPathT();
   return (
     <section className="relative overflow-hidden bg-slate-900">
@@ -58,7 +62,7 @@ export function LandingHeroSection({ onNavigateToLogin }: LandingCallToActionPro
             {t('landing.hero.title')}
           </h1>
           <p className="mt-6 max-w-2xl text-lg leading-8 text-slate-300">
-            {t('landing.hero.body')}
+            {t(paidPlansOpen ? 'landing.hero.body' : 'landing.hero.body.freeOnly')}
           </p>
           <div className="mt-8 flex flex-wrap gap-4">
             <a
@@ -68,13 +72,15 @@ export function LandingHeroSection({ onNavigateToLogin }: LandingCallToActionPro
               {t('public.nav.calculatePrice')}
             </a>
             <a
-              href="#request"
+              href="/register"
               className="rounded-lg border border-white/10 bg-white/5 px-6 py-3 text-sm font-semibold text-white transition hover:bg-white/10"
             >
               {t('public.nav.requestActivation')}
             </a>
           </div>
-          <p className="mt-6 text-sm text-slate-300">{t('landing.hero.proof')}</p>
+          <p className="mt-6 text-sm text-slate-300">
+            {t(paidPlansOpen ? 'landing.hero.proof' : 'landing.hero.proof.freeOnly')}
+          </p>
         </div>
 
         <div className="self-center">
@@ -85,9 +91,13 @@ export function LandingHeroSection({ onNavigateToLogin }: LandingCallToActionPro
   );
 }
 
-export function LandingQuickBenefitsSection() {
+export function LandingQuickBenefitsSection({
+  paidPlansOpen = PAID_PLANS_OPEN,
+}: {
+  paidPlansOpen?: boolean;
+} = {}) {
   const t = useClassroomPathT();
-  const quickBenefits = getQuickBenefits(t);
+  const quickBenefits = getQuickBenefits(t, paidPlansOpen);
   return (
     <RevealSection className="border-b border-slate-200 bg-white">
       <div className="mx-auto max-w-7xl px-6 py-16 lg:px-8">
@@ -309,47 +319,10 @@ export function LandingFitSection() {
   );
 }
 
-export function LandingPublicCampaignSection() {
-  const t = useClassroomPathT();
-  return (
-    <RevealSection
-      id="centros-publicos"
-      className="relative overflow-hidden border-y border-emerald-200 bg-emerald-50"
-    >
-      <div
-        className="absolute inset-0 opacity-[0.04]"
-        style={{
-          backgroundImage: 'radial-gradient(#065f46 1px, transparent 1px)',
-          backgroundSize: '24px 24px',
-        }}
-      />
-      <div className="relative mx-auto max-w-5xl px-6 py-16 lg:px-8">
-        <div className="rounded-[2rem] border border-emerald-200 bg-white/80 px-8 py-10 shadow-sm">
-          <div className="inline-flex items-center gap-2 rounded-full border border-emerald-300 bg-emerald-100 px-3 py-1 text-xs font-semibold uppercase tracking-[0.22em] text-emerald-700">
-            {t('landing.campaign.badge')}
-          </div>
-          <h2 className="mt-4 text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl">
-            {t('landing.campaign.title')}
-          </h2>
-          <p className="mt-5 text-base leading-8 text-slate-700">{t('landing.campaign.body')}</p>
-          <div className="mt-6 space-y-2 text-sm text-slate-700">
-            <p>{t('landing.campaign.detail1')}</p>
-            <p>{t('landing.campaign.detail2')}</p>
-            <p>{t('landing.campaign.detail3')}</p>
-          </div>
-          <a
-            href={`mailto:${PUBLIC_CONTACT_EMAIL}?subject=Consulta%20disponibilidad%20centro%20p%C3%BAblico`}
-            className="mt-8 inline-flex rounded-lg bg-emerald-700 px-6 py-3 text-sm font-semibold text-white transition hover:bg-emerald-800"
-          >
-            {t('landing.campaign.cta')}
-          </a>
-        </div>
-      </div>
-    </RevealSection>
-  );
-}
-
-export function LandingRequestSection({ onNavigateToLogin }: LandingCallToActionProps) {
+export function LandingRequestSection({
+  onNavigateToLogin,
+  paidPlansOpen = PAID_PLANS_OPEN,
+}: LandingCallToActionProps) {
   const t = useClassroomPathT();
   return (
     <section id="request" className="bg-slate-50 pb-24 pt-20">
@@ -360,17 +333,21 @@ export function LandingRequestSection({ onNavigateToLogin }: LandingCallToAction
               <ShieldCheck size={32} className="text-sky-600" />
             </div>
             <div className="text-sm font-semibold uppercase tracking-[0.18em] text-sky-700">
-              {t('public.contact.requestLabel')}
+              {t(
+                paidPlansOpen
+                  ? 'public.contact.requestLabel'
+                  : 'public.contact.requestLabel.freeOnly'
+              )}
             </div>
             <h2 className="mt-4 text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl">
               {t('landing.request.title')}
             </h2>
             <p className="mx-auto mt-5 max-w-2xl text-base leading-8 text-slate-600">
-              {t('landing.request.body')}
+              {t(paidPlansOpen ? 'landing.request.body' : 'landing.request.body.freeOnly')}
             </p>
           </div>
           <div className="mx-auto mt-10 max-w-2xl">
-            <ContactForm />
+            <ContactForm paidPlansOpen={paidPlansOpen} />
           </div>
           <p className="mt-8 text-center text-xs text-slate-400">
             {t('public.contact.loginPrompt')}{' '}

@@ -1,3 +1,5 @@
+import type { SchoolPlanId } from '@classroompath/contracts';
+
 import type { EmailText } from './email-layout.js';
 
 export type ApiLocale = 'en' | 'es';
@@ -92,6 +94,30 @@ export const apiCopy = {
       logoutRevocationFailed:
         'The OpenPath session could not be revoked. The local session was closed.',
       currentTermsRequired: 'You must accept the current terms version',
+    },
+    billing: {
+      planNames: {
+        free: 'Free classroom',
+        small: 'Small school',
+        medium: 'Medium school',
+        large: 'Large school',
+      } satisfies Record<SchoolPlanId, string>,
+      planActiveSubject: 'Your ClassroomPath plan is active',
+      planActivePreheader: 'Your plan is ready and you can start creating classrooms.',
+      planActiveTitle: 'Your plan is active',
+      planActiveBody: (planName: string, limit: number): string =>
+        limit === 1
+          ? `Your ${planName} plan is active. You can create 1 classroom.`
+          : `Your ${planName} plan is active. You can create up to ${String(limit)} classrooms.`,
+      planActiveActionLabel: 'Sign in',
+      planActiveGuideNote: (url: string): EmailText => [
+        'To install the computers, follow the ',
+        { link: { label: 'Installation guide (in Spanish)', url } },
+        '.',
+      ],
+      planActiveInvoiceNote: 'The invoice will arrive separately.',
+      planActiveReason:
+        'You received this email because your ClassroomPath sign-up request was approved.',
     },
     push: {
       newDomainRequestTitle: 'New domain request',
@@ -192,6 +218,30 @@ export const apiCopy = {
       noPendingInvitation: 'No tienes ninguna invitación pendiente.',
       logoutRevocationFailed: 'No se pudo revocar la sesión en OpenPath. La sesión local se cerró.',
       currentTermsRequired: 'Debes aceptar la versión vigente de los términos',
+    },
+    billing: {
+      planNames: {
+        free: 'Aula gratis',
+        small: 'Centro pequeño',
+        medium: 'Centro mediano',
+        large: 'Centro grande',
+      } satisfies Record<SchoolPlanId, string>,
+      planActiveSubject: 'Tu plan de ClassroomPath está activo',
+      planActivePreheader: 'Tu plan ya está listo y puedes crear aulas.',
+      planActiveTitle: 'Tu plan está activo',
+      planActiveBody: (planName: string, limit: number): string =>
+        limit === 1
+          ? `El plan ${planName} está activo. Puedes crear 1 aula.`
+          : `El plan ${planName} está activo. Puedes crear hasta ${String(limit)} aulas.`,
+      planActiveActionLabel: 'Entrar al panel',
+      planActiveGuideNote: (url: string): EmailText => [
+        'Para instalar los equipos, sigue la ',
+        { link: { label: 'Guía de instalación', url } },
+        '.',
+      ],
+      planActiveInvoiceNote: 'La factura te llegará por separado.',
+      planActiveReason:
+        'Recibes este correo porque se ha aprobado tu solicitud de alta en ClassroomPath.',
     },
     push: {
       newDomainRequestTitle: 'Nueva solicitud de dominio',

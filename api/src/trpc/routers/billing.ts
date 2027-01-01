@@ -19,7 +19,7 @@ const CheckoutSchema = z.object({
 });
 
 const ManualRequestSchema = z.object({
-  kind: z.enum(['public_campaign', 'custom_quote']),
+  kind: z.enum(['public_campaign', 'custom_quote', 'free_classroom', 'annual']),
   organizationName: z.string().trim().min(2).max(255),
   classrooms: z.number().int().min(1),
   note: z.string().trim().max(2000).optional(),

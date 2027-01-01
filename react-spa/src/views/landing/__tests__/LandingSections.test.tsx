@@ -18,8 +18,11 @@ describe('LandingSections', () => {
       })
     ).toBeInTheDocument();
     expect(screen.getByText(/Hasta\ 30\ equipos\ por\ aula/i)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Calcular precio' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Solicitar activación' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ver precios' })).toHaveAttribute('href', '/pricing');
+    expect(screen.getByRole('link', { name: 'Pedir mi aula gratis' })).toHaveAttribute(
+      'href',
+      '/register'
+    );
   });
 
   it('routes the footer access CTA through the login callback', () => {

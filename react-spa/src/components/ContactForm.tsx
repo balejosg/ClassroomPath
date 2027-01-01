@@ -1,15 +1,18 @@
 import React from 'react';
 import { Send, CheckCircle } from 'lucide-react';
-import { PUBLIC_CONTACT_EMAIL } from '@classroompath/contracts';
+import { PAID_PLANS_OPEN, PUBLIC_CONTACT_EMAIL } from '@classroompath/contracts';
 
 import { useClassroomPathT } from '../i18n/classroompath-i18n';
 import { cpTrpc } from '../lib/cp-trpc';
 
 type FormState = 'idle' | 'sending' | 'sent' | 'error';
 type ContactIntent = 'quote' | 'remoteActivation' | 'demo';
-type DeploymentPartnerNeed = 'no' | 'yes' | 'notSure';
 
-export function ContactForm() {
+export function ContactForm({
+  paidPlansOpen = PAID_PLANS_OPEN,
+}: {
+  paidPlansOpen?: boolean;
+} = {}) {
   const t = useClassroomPathT();
   const [state, setState] = React.useState<FormState>('idle');
   const [name, setName] = React.useState('');
@@ -18,8 +21,6 @@ export function ContactForm() {
   const [classrooms, setClassrooms] = React.useState('');
   const [technicalOwner, setTechnicalOwner] = React.useState('');
   const [intent, setIntent] = React.useState<ContactIntent>('quote');
-  const [deploymentPartnerNeed, setDeploymentPartnerNeed] =
-    React.useState<DeploymentPartnerNeed>('no');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -32,7 +33,6 @@ export function ContactForm() {
         email,
         classrooms: classrooms.trim() === '' ? undefined : Number(classrooms),
         technicalOwner: technicalOwner.trim() === '' ? undefined : technicalOwner.trim(),
-        deploymentPartnerNeed,
         intent,
       });
       setState('sent');
@@ -132,41 +132,21 @@ export function ContactForm() {
           />
         </div>
       </div>
-      <div className="grid gap-5 sm:grid-cols-2">
-        <div>
-          <label
-            htmlFor="contact-technical-owner"
-            className="block text-sm font-medium text-slate-700"
-          >
-            {t('contact.technicalOwner.label')}
-          </label>
-          <input
-            id="contact-technical-owner"
-            type="text"
-            value={technicalOwner}
-            onChange={(e) => setTechnicalOwner(e.target.value)}
-            className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
-            placeholder={t('contact.technicalOwner.placeholder')}
-          />
-        </div>
-        <div>
-          <label
-            htmlFor="contact-deployment-partner"
-            className="block text-sm font-medium text-slate-700"
-          >
-            {t('contact.partner.label')}
-          </label>
-          <select
-            id="contact-deployment-partner"
-            value={deploymentPartnerNeed}
-            onChange={(e) => setDeploymentPartnerNeed(e.target.value as DeploymentPartnerNeed)}
-            className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
-          >
-            <option value="no">{t('contact.no')}</option>
-            <option value="yes">{t('contact.yes')}</option>
-            <option value="notSure">{t('contact.notSure')}</option>
-          </select>
-        </div>
+      <div>
+        <label
+          htmlFor="contact-technical-owner"
+          className="block text-sm font-medium text-slate-700"
+        >
+          {t('contact.technicalOwner.label')}
+        </label>
+        <input
+          id="contact-technical-owner"
+          type="text"
+          value={technicalOwner}
+          onChange={(e) => setTechnicalOwner(e.target.value)}
+          className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
+          placeholder={t('contact.technicalOwner.placeholder')}
+        />
       </div>
       <div>
         <label htmlFor="contact-intent" className="block text-sm font-medium text-slate-700">
@@ -178,8 +158,12 @@ export function ContactForm() {
           onChange={(e) => setIntent(e.target.value as ContactIntent)}
           className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-200"
         >
-          <option value="quote">{t('contact.intent.quote')}</option>
-          <option value="remoteActivation">{t('contact.intent.remoteActivation')}</option>
+          <option value="quote">
+            {t(paidPlansOpen ? 'contact.intent.quote' : 'contact.intent.more')}
+          </option>
+          {paidPlansOpen ? (
+            <option value="remoteActivation">{t('contact.intent.remoteActivation')}</option>
+          ) : null}
           <option value="demo">{t('contact.intent.demo')}</option>
         </select>
       </div>

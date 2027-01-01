@@ -62,6 +62,32 @@ describe('OrganizationBillingCard', () => {
     mockClassrooms.mockReturnValue({ data: [{ id: 'a' }, { id: 'b' }] });
   });
 
+  it('shows only the contact link while paid plans are closed', () => {
+    render(<OrganizationBillingCard />);
+
+    expect(screen.getByText('North School')).toBeInTheDocument();
+    expect(screen.getByText('2 / 12 classrooms')).toBeInTheDocument();
+    const contactLink = screen.getByRole('link', { name: 'Write to us' });
+    expect(contactLink).toHaveAttribute('href', 'mailto:hola@classroompath.eu');
+    expect(contactLink.closest('p')).toHaveTextContent('Need more classrooms? Write to us.');
+    expect(screen.queryByLabelText('Classrooms to contract')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByText(/invoice/i)).not.toBeInTheDocument();
+  });
+
+  it('shows the closed subscription copy in Spanish', () => {
+    setClassroomPathTestLocale('es');
+    mockStatus.mockReturnValue(status({ billingMode: 'stripe' }));
+    render(<OrganizationBillingCard />);
+
+    const contactLink = screen.getByRole('link', { name: 'Escríbenos' });
+    expect(contactLink).toHaveAttribute('href', 'mailto:hola@classroompath.eu');
+    expect(contactLink.closest('p')).toHaveTextContent('¿Necesitas más aulas? Escríbenos.');
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Pago en línea/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/factura/i)).not.toBeInTheDocument();
+  });
+
   it('shows organization, plan, status, renewal date and classroom usage', () => {
     render(<OrganizationBillingCard />);
 
@@ -104,7 +130,7 @@ describe('OrganizationBillingCard', () => {
 
   it('sends a manual renewal request and confirms it', () => {
     manualMutate.mockImplementation((_input, options) => options.onSuccess());
-    render(<OrganizationBillingCard />);
+    render(<OrganizationBillingCard paidPlansOpen />);
 
     fireEvent.change(screen.getByLabelText('Classrooms to contract'), { target: { value: '20' } });
     fireEvent.click(screen.getByRole('button', { name: 'Request renewal or expansion' }));
@@ -113,18 +139,38 @@ describe('OrganizationBillingCard', () => {
       expect.objectContaining({
         organizationName: 'North School',
         classrooms: 20,
-        kind: 'public_campaign',
+        kind: 'annual',
       }),
       expect.anything()
     );
     expect(screen.getByRole('status')).toHaveTextContent('Request sent');
+    expect(
+      screen.getByText(
+        'Up to 25 classrooms: €490 a year, VAT not included. We will send you the invoice.'
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('uses the current limit as the initial value and rejects more than 25 classrooms', () => {
+    render(<OrganizationBillingCard paidPlansOpen />);
+
+    expect(screen.getByLabelText('Classrooms to contract')).toHaveValue(12);
+    fireEvent.change(screen.getByLabelText('Classrooms to contract'), { target: { value: '26' } });
+
+    expect(screen.getByRole('button', { name: 'Request renewal or expansion' })).toBeDisabled();
+    expect(screen.getByText(/For more than 25 classrooms/)).toBeInTheDocument();
+    fireEvent.submit(screen.getByLabelText('Classrooms to contract').closest('form')!);
+    expect(manualMutate).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Up to 25 classrooms per school. For more, request a quote.'
+    );
   });
 
   it('shows the localized error when the manual request fails', () => {
     const serverMessage = 'boom';
     const error = trpcError('BAD_REQUEST', serverMessage);
     manualMutate.mockImplementation((_input, options) => options.onError(error));
-    render(<OrganizationBillingCard />);
+    render(<OrganizationBillingCard paidPlansOpen />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Request renewal or expansion' }));
 
@@ -150,7 +196,7 @@ describe('OrganizationBillingCard', () => {
     manualMutate.mockImplementation((_input, options) =>
       options.onError(trpcError(code, serverMessage))
     );
-    render(<OrganizationBillingCard />);
+    render(<OrganizationBillingCard paidPlansOpen />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Solicitar renovación o ampliación' }));
 
@@ -170,7 +216,7 @@ describe('OrganizationBillingCard', () => {
     checkoutMutate.mockImplementation((_input, options) =>
       options.onError(trpcError(code, serverMessage))
     );
-    render(<OrganizationBillingCard />);
+    render(<OrganizationBillingCard paidPlansOpen />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Renovar o ampliar en línea' }));
 
@@ -179,7 +225,7 @@ describe('OrganizationBillingCard', () => {
   });
 
   it('rejects an invalid classroom count without calling the API', () => {
-    render(<OrganizationBillingCard />);
+    render(<OrganizationBillingCard paidPlansOpen />);
 
     fireEvent.change(screen.getByLabelText('Classrooms to contract'), { target: { value: '0' } });
     fireEvent.click(screen.getByRole('button', { name: 'Request renewal or expansion' }));
@@ -190,7 +236,7 @@ describe('OrganizationBillingCard', () => {
 
   it('starts an online checkout when the deployment supports it', () => {
     mockStatus.mockReturnValue(status({ billingMode: 'stripe' }));
-    render(<OrganizationBillingCard />);
+    render(<OrganizationBillingCard paidPlansOpen />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Renew or expand online' }));
 

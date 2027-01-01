@@ -18,9 +18,9 @@ See:
 
 The current session and browser boundary is documented in [`../SESSION_SECURITY_MODEL.md`](../SESSION_SECURITY_MODEL.md), including cookie storage, origin checks, logout behavior, and residual constraints.
 
-## "What if a pilot creates more support work than expected?"
+## "What if an initial rollout creates more support work than expected?"
 
-That is exactly why the pilot should stay limited and measured. Use [`pilot-runbook.md`](pilot-runbook.md) to define scope, ownership, and exit criteria before expanding.
+That is exactly why the initial rollout should stay limited and measured. Use [`pilot-runbook.md`](pilot-runbook.md) to define scope, ownership, and exit criteria before expanding.
 
 ## "Can we evaluate this without assuming compliance claims?"
 
@@ -33,7 +33,7 @@ See:
 
 ## "How do we know whether the product fits our estate?"
 
-Start with [`compatibility-matrix.md`](compatibility-matrix.md) and then confirm rollout scope during the pilot design.
+Start with [`compatibility-matrix.md`](compatibility-matrix.md) and then confirm rollout scope during the initial rollout design.
 
 ## "What if we need self-hosting instead?"
 

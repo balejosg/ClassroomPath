@@ -17,6 +17,8 @@ const queryClient = new QueryClient({
   },
 });
 
+export const cpQueryClient = queryClient;
+
 const cpTrpcClient = cpTrpcReact.createClient({
   links: [
     httpBatchLink({

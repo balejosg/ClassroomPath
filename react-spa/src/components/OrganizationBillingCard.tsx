@@ -5,6 +5,11 @@
  */
 import React, { useState } from 'react';
 import {
+  MAX_SELF_SERVICE_CLASSROOMS,
+  PAID_PLANS_OPEN,
+  PUBLIC_CONTACT_EMAIL,
+} from '@classroompath/contracts';
+import {
   createOnboardingPolicy,
   supportsOnlineCheckout,
 } from '@classroompath/contracts/onboarding-policy';
@@ -19,6 +24,7 @@ import {
   useCreateManualBillingRequest,
   useOnboardingStatus,
 } from '../lib/hooks';
+import { SchoolPlanPriceLine } from '../views/onboarding/OnboardingCards';
 import { formatBillingDate } from './BillingStatusBanner';
 
 type Billing = NonNullable<OnboardingStatusDto['billing']>;
@@ -34,6 +40,7 @@ function getStatusKey(billing: Billing) {
 
 function getPlanKey(productKind: string | null) {
   if (productKind === 'annual') return 'billing.card.plan.annual';
+  if (productKind === 'free_classroom') return 'billing.card.plan.free';
   if (productKind === 'pilot') return 'billing.card.plan.pilot';
   if (productKind === 'public_campaign') return 'billing.card.plan.campaign';
   if (productKind === 'custom_quote') return 'billing.card.plan.quote';
@@ -66,10 +73,12 @@ function BillingDetails({
   organizationName,
   billing,
   onlineCheckout,
+  paidPlansOpen,
 }: {
   organizationName: string;
   billing: Billing;
   onlineCheckout: boolean;
+  paidPlansOpen: boolean;
 }) {
   const { locale, t } = useClassroomPathI18n();
   const classroomsQuery = cpTrpcReact.classrooms.list.useQuery();
@@ -83,6 +92,9 @@ function BillingDetails({
   const date = getRelevantDate(billing);
   const formattedDate = formatBillingDate(date.value, locale);
   const pending = checkoutMutation.isPending || manualRequestMutation.isPending;
+  const parsedCount = Number(classrooms);
+  const tooManyManualClassrooms =
+    !onlineCheckout && Number.isInteger(parsedCount) && parsedCount > MAX_SELF_SERVICE_CLASSROOMS;
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -124,11 +136,16 @@ function BillingDetails({
       return;
     }
 
+    if (count > MAX_SELF_SERVICE_CLASSROOMS) {
+      setError(t('onboarding.error.tooManyClassrooms', { max: MAX_SELF_SERVICE_CLASSROOMS }));
+      return;
+    }
+
     manualRequestMutation.mutate(
       {
         organizationName,
         classrooms: count,
-        kind: 'public_campaign',
+        kind: 'annual',
         note: t('billing.card.manualNote'),
       },
       {
@@ -174,45 +191,80 @@ function BillingDetails({
         ) : null}
       </dl>
 
-      <form
-        noValidate
-        onSubmit={handleSubmit}
-        className="mt-5 flex flex-wrap items-end gap-3 border-t border-slate-100 pt-4"
-      >
-        <label className="text-sm text-slate-700">
-          <span className="mb-1 block">{t('billing.card.classroomsInput')}</span>
-          <input
-            type="number"
-            min={1}
-            value={classrooms}
-            onChange={(event) => setClassrooms(event.target.value)}
-            className="w-32 rounded-lg border border-slate-200 px-3 py-2"
-          />
-        </label>
-        <button
-          type="submit"
-          disabled={pending}
-          className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50 touch:min-h-11"
-        >
-          {onlineCheckout ? t('billing.card.renewOnline') : t('billing.card.requestRenewal')}
-        </button>
-      </form>
+      {paidPlansOpen ? (
+        <>
+          <form
+            noValidate
+            onSubmit={handleSubmit}
+            className="mt-5 flex flex-wrap items-end gap-3 border-t border-slate-100 pt-4"
+          >
+            <label className="text-sm text-slate-700">
+              <span className="mb-1 block">{t('billing.card.classroomsInput')}</span>
+              <input
+                type="number"
+                min={1}
+                value={classrooms}
+                onChange={(event) => setClassrooms(event.target.value)}
+                className="w-32 rounded-lg border border-slate-200 px-3 py-2"
+              />
+            </label>
+            <button
+              type="submit"
+              disabled={pending || tooManyManualClassrooms}
+              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50 touch:min-h-11"
+            >
+              {onlineCheckout ? t('billing.card.renewOnline') : t('billing.card.requestRenewal')}
+            </button>
+          </form>
 
-      {error ? (
-        <p role="alert" className="mt-3 text-sm text-red-600">
-          {error}
-        </p>
-      ) : null}
-      {notice ? (
-        <p role="status" className="mt-3 text-sm text-green-700">
-          {notice}
-        </p>
-      ) : null}
+          {!onlineCheckout ? (
+            <div className="mt-2">
+              <SchoolPlanPriceLine classrooms={classrooms} />
+            </div>
+          ) : null}
+
+          {error ? (
+            <p role="alert" className="mt-3 text-sm text-red-600">
+              {error}
+            </p>
+          ) : null}
+          {notice ? (
+            <p role="status" className="mt-3 text-sm text-green-700">
+              {notice}
+            </p>
+          ) : null}
+        </>
+      ) : (
+        <div className="mt-5 space-y-1 border-t border-slate-100 pt-4 text-sm text-slate-700">
+          <p>
+            {t('billing.card.moreClassrooms.before')}
+            <a
+              href={`mailto:${PUBLIC_CONTACT_EMAIL}`}
+              className="font-medium text-blue-700 underline hover:text-blue-900"
+            >
+              {t('billing.card.moreClassrooms.link')}
+            </a>
+            {t('billing.card.moreClassrooms.after')}
+          </p>
+          <p>
+            <a
+              href={`mailto:${PUBLIC_CONTACT_EMAIL}`}
+              className="font-medium text-blue-700 underline hover:text-blue-900"
+            >
+              {PUBLIC_CONTACT_EMAIL}
+            </a>
+          </p>
+        </div>
+      )}
     </section>
   );
 }
 
-export function OrganizationBillingCard() {
+export function OrganizationBillingCard({
+  paidPlansOpen = PAID_PLANS_OPEN,
+}: {
+  paidPlansOpen?: boolean;
+} = {}) {
   const status = useOnboardingStatus().data;
   if (status?.organization?.role !== 'admin' || !status.billing) return null;
 
@@ -221,6 +273,7 @@ export function OrganizationBillingCard() {
       organizationName={status.organization.name}
       billing={status.billing}
       onlineCheckout={supportsOnlineCheckout(createOnboardingPolicy(status.policy ?? {}))}
+      paidPlansOpen={paidPlansOpen}
     />
   );
 }

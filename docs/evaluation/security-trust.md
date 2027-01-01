@@ -57,7 +57,7 @@ The documented release shape is visible in this repository:
 - Whether your school wants a managed service or direct self-operation of the OSS core
 - Which endpoints, browsers, and classroom devices you need to cover first
 - How your internal approval flow should handle policy changes, invitations, and delegated administration
-- What rollout evidence you need from a pilot before a wider deployment
+- What rollout evidence you need from an initial rollout before a wider deployment
 
 Use [`it-evaluation-checklist.md`](it-evaluation-checklist.md) as the working checklist.
 

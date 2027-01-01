@@ -18,7 +18,7 @@ const NOT_PROVIDED = 'No indicado';
 
 const INTENT_LABELS = {
   quote: 'Presupuesto',
-  remoteActivation: 'Activación remota',
+  remoteActivation: 'Sesión remota',
   demo: 'Demo',
 } as const;
 
@@ -34,7 +34,7 @@ export interface ContactRequestInput {
   email: string;
   classrooms?: number;
   technicalOwner?: string;
-  deploymentPartnerNeed: 'no' | 'yes' | 'notSure';
+  deploymentPartnerNeed?: 'no' | 'yes' | 'notSure';
   intent: 'quote' | 'remoteActivation' | 'demo';
 }
 
@@ -66,7 +66,10 @@ function buildContactMessage(input: ContactRequestInput): {
 } {
   const classroomsLabel = input.classrooms === undefined ? NOT_PROVIDED : String(input.classrooms);
   const technicalOwner = input.technicalOwner?.trim() || NOT_PROVIDED;
-  const deploymentPartner = DEPLOYMENT_PARTNER_LABELS[input.deploymentPartnerNeed];
+  const deploymentPartner =
+    input.deploymentPartnerNeed === undefined
+      ? null
+      : DEPLOYMENT_PARTNER_LABELS[input.deploymentPartnerNeed];
   const intentLabel = INTENT_LABELS[input.intent];
 
   const fields: Array<[string, string]> = [
@@ -76,7 +79,9 @@ function buildContactMessage(input: ContactRequestInput): {
     ['Email', input.email],
     ['N.º de aulas (aprox.)', classroomsLabel],
     ['Responsable técnico', technicalOwner],
-    ['¿Necesita socio de implantación?', deploymentPartner],
+    ...(deploymentPartner === null
+      ? []
+      : [['¿Necesita socio de implantación?', deploymentPartner] as [string, string]]),
   ];
 
   const rows: ReadonlyArray<{ label: string; value: EmailText }> = [
@@ -86,7 +91,9 @@ function buildContactMessage(input: ContactRequestInput): {
     { label: 'Email', value: [{ mailto: input.email }] },
     { label: 'N.º de aulas (aprox.)', value: classroomsLabel },
     { label: 'Responsable técnico', value: technicalOwner },
-    { label: '¿Necesita socio de implantación?', value: deploymentPartner },
+    ...(deploymentPartner === null
+      ? []
+      : [{ label: '¿Necesita socio de implantación?', value: deploymentPartner }]),
   ];
 
   const rendered = renderEmail({
