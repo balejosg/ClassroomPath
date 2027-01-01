@@ -30,6 +30,20 @@ describe('renderPublicPage', () => {
     expect(rendered?.appHtml).toContain('Calcula el primer año en segundos');
   });
 
+  it('uses the Spanish product screens in the served landing HTML', () => {
+    const rendered = renderPublicPage({ pathname: '/', locale: 'es' });
+
+    expect(rendered?.appHtml).toContain('/brand/screens/es/');
+    expect(rendered?.appHtml).not.toContain('/brand/screens/en/');
+  });
+
+  it('uses the English product screens in the served landing HTML', () => {
+    const rendered = renderPublicPage({ pathname: '/', locale: 'en' });
+
+    expect(rendered?.appHtml).toContain('/brand/screens/en/');
+    expect(rendered?.appHtml).not.toContain('/brand/screens/es/');
+  });
+
   it('returns null for non-public SSR routes', () => {
     expect(renderPublicPage({ pathname: '/login', locale: 'en' })).toBeNull();
   });

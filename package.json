@@ -34,6 +34,7 @@
     "build:openpath": "bash scripts/build-openpath.sh",
     "build:api": "bash scripts/build-openpath-workspaces.sh @openpath/shared @openpath/domain-db @openpath/api",
     "build:spa": "bash scripts/build-openpath-workspaces.sh @openpath/shared @openpath/react-spa",
+    "brand:screens": "node scripts/capture-product-screens.mjs",
     "dev": "bash scripts/run-openpath.sh npm run dev --workspace=@openpath/api",
     "start": "bash scripts/run-openpath.sh npm run start --workspace=@openpath/api",
     "test": "bash scripts/run-openpath.sh npm test",

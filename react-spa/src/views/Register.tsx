@@ -151,6 +151,8 @@ export function Register({ onLoginClick, onAuthenticated }: Props) {
           <img
             src={CLASSROOMPATH_BRAND_ASSETS.logoHorizontal}
             alt="ClassroomPath"
+            width={560}
+            height={128}
             className="mx-auto mb-6 h-12 w-auto"
           />
           <h1 className="text-2xl font-bold mb-4 text-center">{t('auth.register.reviewEmail')}</h1>
@@ -187,6 +189,8 @@ export function Register({ onLoginClick, onAuthenticated }: Props) {
         <img
           src={CLASSROOMPATH_BRAND_ASSETS.logoHorizontal}
           alt="ClassroomPath"
+          width={560}
+          height={128}
           className="mx-auto mb-6 h-12 w-auto"
         />
         <h1 className="text-2xl font-bold mb-6 text-center">{t('auth.register.title')}</h1>

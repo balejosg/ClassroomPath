@@ -29,4 +29,15 @@ describe('SharedFooter', () => {
     const link = screen.getByRole('link', { name: CONTACT_EMAIL });
     expect(link).toHaveAttribute('href', `mailto:${CONTACT_EMAIL}`);
   });
+
+  it('renders the brand mark logo instead of the blue shield box', () => {
+    const { container } = render(<SharedFooter />);
+
+    const logo = container.querySelector('footer img[src="/brand/classroompath-logo-mark.svg"]');
+    expect(logo).not.toBeNull();
+    expect(logo).toHaveAttribute('alt', '');
+    expect(logo).toHaveAttribute('width');
+    expect(logo).toHaveAttribute('height');
+    expect(container.querySelector('footer svg.lucide-shield-check')).toBeNull();
+  });
 });

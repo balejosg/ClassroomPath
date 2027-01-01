@@ -13,7 +13,6 @@ import {
   useOnboardingStatus,
   useWaitForInvitation,
 } from '../lib/hooks';
-import { CLASSROOMPATH_BRAND_ASSETS } from '../brand-assets';
 import { reportError } from '../lib/reportError';
 import { getTrpcErrorMessage } from '../lib/trpc-error';
 import { OnboardingAlert } from './onboarding/OnboardingAlerts';
@@ -199,19 +198,7 @@ export function Onboarding({ initialOrgName, onWaitClick, onLogout }: Props) {
         </h1>
         <p className="text-center text-gray-600 mb-10">{t('onboarding.subtitle')}</p>
 
-        {path === null ? (
-          <>
-            <img
-              src={CLASSROOMPATH_BRAND_ASSETS.onboardingGovernance}
-              alt=""
-              aria-hidden="true"
-              data-testid="onboarding-governance-illustration"
-              className="mx-auto mb-10 aspect-[8/5] w-full max-w-3xl rounded-lg object-cover shadow-sm"
-            />
-
-            <OnboardingFeatureStrip />
-          </>
-        ) : null}
+        {path === null ? <OnboardingFeatureStrip /> : null}
 
         {error ? <OnboardingAlert tone="error" message={error} /> : null}
 

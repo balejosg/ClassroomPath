@@ -375,6 +375,9 @@ export const classroomPathI18nEn = {
   'waiting.checkNow': 'Check now',
   'waiting.cancel': 'Cancel request',
   'waiting.autoRefresh': 'This page updates automatically every 30 seconds.',
+  'waiting.step.requestSent': 'Request sent',
+  'waiting.step.schoolAddsYou': 'Your school adds you',
+  'waiting.step.enterDashboard': 'You enter the dashboard',
   // --- Section: billing (billing events, banners, and success/cancel flows) ---
   'billing.cancel.title': 'Payment canceled',
   'billing.cancel.body':
@@ -612,13 +615,8 @@ export const classroomPathI18nEn = {
     'ClassroomPath turns the school digital policy into real operating rules: what opens, what is blocked, and how it is managed, classroom by classroom. Public pricing, lightweight remote activation, and no vendor lock-in.',
   'landing.hero.proof':
     'Up to 30 computers per classroom · remote support for school IT · auditable open source',
-  'landing.hero.cardLabel': 'Managed service on OpenPath',
-  'landing.hero.card1':
-    'ClassroomPath is not a generic teaching suite. It organizes classroom web access so the school can apply a clear digital policy.',
-  'landing.hero.card2':
-    'The focus is deciding what opens, what is blocked, and how that decision is sustained without more daily load for the IT team.',
-  'landing.hero.card3':
-    'If you need a quote, you go by classroom pricing. If you want to start small, request remote activation.',
+  'landing.hero.scene.teacherAlt': "Teacher dashboard with today's schedule",
+  'landing.hero.scene.requestAlt': 'Pending student request to unblock a website',
   'landing.positioning.title': 'We do not sell more screen time.',
   'landing.positioning.body':
     'We help make Internet available when it adds educational value, under a clear and sustainable school criterion.',
@@ -626,6 +624,14 @@ export const classroomPathI18nEn = {
   'landing.flow.title': 'How it works in practice',
   'landing.flow.body':
     'The improvement is not only blocking. It is turning the school digital policy into a clear operation: what is allowed, who decides it, and how it is sustained without constant improvisation.',
+  'landing.flow.image.allowedSitesAlt': 'List of allowed websites in a group',
+  'landing.flow.image.classroomsAlt': 'Classrooms with their active group',
+  'landing.flow.image.requestAlt': 'Pending unblock request card',
+  'landing.student.label': 'The student',
+  'landing.student.title': 'What they see when a site is not allowed',
+  'landing.student.body':
+    'A clear notice and a button to ask for it. The request reaches your dashboard and you decide.',
+  'landing.student.imageAlt': 'Blocked page shown to the student',
   'landing.roles.label': 'Profiles',
   'landing.roles.title': 'What each profile gains',
   'landing.fit.label': 'Fit',
@@ -1264,6 +1270,9 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   // --- Section (es): billing (billing events, banners, and success/cancel flows) ---
   'waiting.cancel': 'Cancelar solicitud',
   'waiting.autoRefresh': 'Esta página se actualiza automáticamente cada 30 segundos.',
+  'waiting.step.requestSent': 'Solicitud enviada',
+  'waiting.step.schoolAddsYou': 'Tu centro te añade',
+  'waiting.step.enterDashboard': 'Entras en el panel',
   'billing.cancel.title': 'Pago cancelado',
   'billing.cancel.body':
     'No se activó ningún centro. Puedes volver al alta del centro y retomar el proceso cuando quieras.',
@@ -1499,13 +1508,8 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
     'ClassroomPath convierte la política digital del centro en reglas operativas reales: qué se abre, qué se bloquea y cómo se gestiona, aula por aula. Con precio público, activación remota ligera y sin dependencia de proveedor.',
   'landing.hero.proof':
     'Hasta 30 equipos por aula · apoyo remoto al equipo TIC del centro · código abierto auditable',
-  'landing.hero.cardLabel': 'Servicio gestionado sobre OpenPath',
-  'landing.hero.card1':
-    'ClassroomPath no vende una suite docente generalista. Ordena el acceso web por aula para que el centro pueda aplicar una política digital clara.',
-  'landing.hero.card2':
-    'El foco está en decidir qué se abre, qué se bloquea y cómo se sostiene esa decisión sin más carga diaria para el equipo TIC.',
-  'landing.hero.card3':
-    'Si necesitas presupuesto, vas a precio por aula. Si quieres empezar con poco alcance, solicitas una activación remota.',
+  'landing.hero.scene.teacherAlt': 'Panel del profesor con el horario de hoy',
+  'landing.hero.scene.requestAlt': 'Petición pendiente de un alumno para desbloquear una web',
   'landing.positioning.title': 'No vendemos más tiempo de pantalla.',
   'landing.positioning.body':
     'Ayudamos a que Internet esté disponible cuando aporta valor pedagógico, bajo un criterio claro y sostenible para el centro.',
@@ -1513,6 +1517,14 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'landing.flow.title': 'Cómo funciona en la práctica',
   'landing.flow.body':
     'La mejora no está solo en bloquear. Está en convertir la política digital del centro en una operación clara: qué se permite, quién lo decide y cómo se sostiene sin improvisación continua.',
+  'landing.flow.image.allowedSitesAlt': 'Lista de webs permitidas en un grupo',
+  'landing.flow.image.classroomsAlt': 'Aulas con su grupo activo',
+  'landing.flow.image.requestAlt': 'Tarjeta de una petición pendiente de desbloqueo',
+  'landing.student.label': 'El alumno',
+  'landing.student.title': 'Lo que ve cuando una web no está permitida',
+  'landing.student.body':
+    'Un aviso claro y un botón para pedirla. La petición te llega al panel y decides tú.',
+  'landing.student.imageAlt': 'Página de bloqueo que ve el alumno',
   'landing.roles.label': 'Perfiles',
   'landing.roles.title': 'Qué gana cada perfil',
   'landing.fit.label': 'Encaje',

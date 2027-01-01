@@ -1,4 +1,5 @@
 import { CLASSROOMPATH_BRAND_ASSETS } from '../../brand-assets';
+import { ProductScene } from '../../components/ProductScene';
 
 interface AuthSplitLayoutProps {
   heroTitle: string;
@@ -21,14 +22,14 @@ export function AuthSplitLayout({ heroTitle, children }: AuthSplitLayoutProps) {
           <img
             src={CLASSROOMPATH_BRAND_ASSETS.logoHorizontal}
             alt="ClassroomPath"
+            width={560}
+            height={128}
+            loading="lazy"
             className="mb-10 h-12 w-auto rounded-md bg-white/95 px-3 py-2 shadow-sm"
           />
-          <img
-            src={CLASSROOMPATH_BRAND_ASSETS.authHero}
-            alt=""
-            aria-hidden="true"
-            className="mb-10 aspect-[4/3] w-full max-w-lg rounded-lg object-cover shadow-2xl shadow-slate-950/40"
-          />
+          <div className="mb-10 max-w-lg">
+            <ProductScene decorative />
+          </div>
           <h1 className="text-4xl font-bold text-white leading-tight">{heroTitle}</h1>
         </div>
       </div>

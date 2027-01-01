@@ -1,9 +1,11 @@
 import { ShieldCheck } from 'lucide-react';
 import { PUBLIC_CONTACT_EMAIL } from '@classroompath/contracts';
 
+import { CLASSROOMPATH_PRODUCT_SCREENS } from '../../brand-assets';
 import { ContactForm } from '../../components/ContactForm';
+import { ProductScene } from '../../components/ProductScene';
 import { RevealSection } from '../../components/RevealSection';
-import { useClassroomPathT } from '../../i18n/classroompath-i18n';
+import { useClassroomPathI18n, useClassroomPathT } from '../../i18n/classroompath-i18n';
 import {
   getFitSignals,
   getPracticalSteps,
@@ -75,15 +77,8 @@ export function LandingHeroSection({ onNavigateToLogin }: LandingCallToActionPro
           <p className="mt-6 text-sm text-slate-300">{t('landing.hero.proof')}</p>
         </div>
 
-        <div className="rounded-[2rem] border border-white/10 bg-white/5 p-8 shadow-2xl backdrop-blur">
-          <div className="text-sm font-semibold uppercase tracking-[0.18em] text-sky-300">
-            {t('landing.hero.cardLabel')}
-          </div>
-          <div className="mt-4 space-y-4 text-sm leading-7 text-slate-300">
-            <p>{t('landing.hero.card1')}</p>
-            <p>{t('landing.hero.card2')}</p>
-            <p>{t('landing.hero.card3')}</p>
-          </div>
+        <div className="self-center">
+          <ProductScene eager />
         </div>
       </div>
     </section>
@@ -129,8 +124,30 @@ export function LandingPositioningSection() {
 }
 
 export function LandingPracticalFlowSection() {
-  const t = useClassroomPathT();
+  const { locale, t } = useClassroomPathI18n();
   const practicalSteps = getPracticalSteps(t);
+  const screens = CLASSROOMPATH_PRODUCT_SCREENS[locale];
+  const stepScreens = [
+    {
+      screen: screens.allowedSites,
+      alt: t('landing.flow.image.allowedSitesAlt'),
+      wrapperClass: 'bg-white',
+      imageClass: 'h-full w-auto max-w-full object-contain',
+    },
+    {
+      screen: screens.classrooms,
+      alt: t('landing.flow.image.classroomsAlt'),
+      wrapperClass: 'bg-slate-100',
+      imageClass: 'h-full w-auto max-w-full object-contain',
+    },
+    {
+      screen: screens.request,
+      alt: t('landing.flow.image.requestAlt'),
+      wrapperClass: 'bg-slate-100',
+      imageClass: 'h-[172px] w-auto max-w-full rounded-lg object-contain shadow-md',
+    },
+  ] as const;
+
   return (
     <RevealSection className="bg-slate-50">
       <div className="mx-auto max-w-7xl px-6 py-20 lg:px-8">
@@ -144,22 +161,85 @@ export function LandingPracticalFlowSection() {
           <p className="mt-5 text-base leading-8 text-slate-600">{t('landing.flow.body')}</p>
         </div>
 
-        <div className="mt-10 grid gap-6 lg:grid-cols-3">
-          {practicalSteps.map((item) => (
-            <div
-              key={item.step}
-              className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
-            >
-              <div className="text-sm font-semibold uppercase tracking-[0.18em] text-sky-700">
-                {item.step}
+        <div className="mx-auto mt-10 grid max-w-md gap-6 lg:max-w-none lg:grid-cols-3">
+          {practicalSteps.map((item, index) => {
+            const stepScreen = stepScreens[index];
+            if (!stepScreen) return null;
+            return (
+              <div
+                key={item.step}
+                className="overflow-hidden rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+              >
+                <div
+                  className={`-mx-6 -mt-6 mb-5 flex h-[190px] items-center justify-center overflow-hidden border-b border-slate-200 ${stepScreen.wrapperClass}`}
+                >
+                  <img
+                    src={stepScreen.screen.src}
+                    alt={stepScreen.alt}
+                    width={stepScreen.screen.width}
+                    height={stepScreen.screen.height}
+                    loading="lazy"
+                    className={stepScreen.imageClass}
+                  />
+                </div>
+                <div className="text-sm font-semibold uppercase tracking-[0.18em] text-sky-700">
+                  {item.step}
+                </div>
+                <div className="mt-3 text-xl font-semibold text-slate-900">{item.title}</div>
+                <p className="mt-3 text-sm leading-7 text-slate-600">{item.text}</p>
               </div>
-              <div className="mt-3 text-xl font-semibold text-slate-900">{item.title}</div>
-              <p className="mt-3 text-sm leading-7 text-slate-600">{item.text}</p>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </RevealSection>
+  );
+}
+
+export function LandingStudentViewSection() {
+  const { locale, t } = useClassroomPathI18n();
+  const screens = CLASSROOMPATH_PRODUCT_SCREENS[locale];
+
+  return (
+    <section className="border-t border-slate-200 bg-white">
+      <div className="mx-auto flex max-w-7xl flex-col gap-12 px-6 py-20 lg:flex-row lg:items-center lg:gap-12 lg:px-8">
+        <div className="lg:flex-1">
+          <div className="text-sm font-semibold uppercase tracking-[0.18em] text-sky-700">
+            {t('landing.student.label')}
+          </div>
+          <h2 className="mt-4 text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl">
+            {t('landing.student.title')}
+          </h2>
+          <p className="mt-5 text-base leading-8 text-slate-600">{t('landing.student.body')}</p>
+        </div>
+
+        <div className="lg:flex-[1.3]">
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-[0_20px_45px_-15px_rgba(15,23,42,0.35)]">
+            <div className="flex items-center gap-1.5 bg-slate-200 px-3.5 py-2.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-slate-400" />
+              <span className="h-2.5 w-2.5 rounded-full bg-slate-300" />
+              <span className="h-2.5 w-2.5 rounded-full bg-slate-300" />
+            </div>
+            <picture>
+              <source
+                media="(min-width: 640px)"
+                srcSet={screens.blockedPage.src}
+                width={screens.blockedPage.width}
+                height={screens.blockedPage.height}
+              />
+              <img
+                src={screens.blockedPageNarrow.src}
+                alt={t('landing.student.imageAlt')}
+                width={screens.blockedPageNarrow.width}
+                height={screens.blockedPageNarrow.height}
+                loading="lazy"
+                className="block h-auto w-full"
+              />
+            </picture>
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }
 

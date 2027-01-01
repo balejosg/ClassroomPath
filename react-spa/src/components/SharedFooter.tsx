@@ -1,7 +1,7 @@
-import { ShieldCheck } from 'lucide-react';
 import { PUBLIC_CONTACT_EMAIL } from '@classroompath/contracts';
 
 import { useClassroomPathT } from '../i18n/classroompath-i18n';
+import { BrandMark } from './BrandMark';
 
 export function SharedFooter() {
   const t = useClassroomPathT();
@@ -10,9 +10,7 @@ export function SharedFooter() {
       <div className="mx-auto max-w-7xl px-6 py-10 lg:px-8">
         <div className="flex flex-col items-center justify-between gap-6 sm:flex-row">
           <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-600">
-              <ShieldCheck size={18} className="text-white" />
-            </div>
+            <BrandMark className="h-8 w-8 shrink-0" />
             <span className="text-sm font-semibold text-slate-900">ClassroomPath</span>
             <span className="text-slate-300">·</span>
             <span className="text-sm text-slate-500">{t('public.nav.footerManaged')}</span>

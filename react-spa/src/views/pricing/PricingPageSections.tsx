@@ -11,6 +11,7 @@
 import React from 'react';
 import { ArrowRight, Building2, Calculator, School, ShieldCheck } from 'lucide-react';
 
+import { BrandMark } from '../../components/BrandMark';
 import { ContactForm } from '../../components/ContactForm';
 import { FaqAccordion } from '../../components/FaqAccordion';
 import { RevealSection } from '../../components/RevealSection';
@@ -78,9 +79,7 @@ export function PricingPageHeader({ onNavigateToLogin }: { onNavigateToLogin: ()
       <div className="mx-auto max-w-7xl px-6 py-5 lg:px-8">
         <div className="flex items-center justify-between gap-4">
           <a href="/" className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-600 shadow-lg shadow-sky-900/50">
-              <ShieldCheck size={22} className="text-white" />
-            </div>
+            <BrandMark className="h-10 w-10 shrink-0" eager />
             <div>
               <div className="text-base font-semibold tracking-tight text-white">ClassroomPath</div>
               <div className="text-xs text-slate-400">{t('public.nav.tagline')}</div>

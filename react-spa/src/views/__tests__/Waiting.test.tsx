@@ -54,15 +54,35 @@ describe('Waiting View', () => {
     render(<Waiting onStatusChange={mockOnStatusChange} onCancelSuccess={mockOnCancelSuccess} />);
 
     expect(screen.getByText('Esperando invitación')).toBeInTheDocument();
-    expect(screen.getByTestId('waiting-room-illustration')).toHaveAttribute(
-      'src',
-      '/brand/classroompath-waiting-room.png'
-    );
+    expect(screen.queryByTestId('waiting-room-illustration')).not.toBeInTheDocument();
     expect(
       screen.getByText(/Un administrador de tu institución debe añadirte/)
     ).toBeInTheDocument();
+
+    const steps = screen.getByTestId('waiting-steps');
+    expect(steps.tagName).toBe('OL');
+    const items = screen.getAllByRole('listitem');
+    expect(items).toHaveLength(3);
+    expect(items[0]).toHaveTextContent('Solicitud enviada');
+    expect(items[0]).not.toHaveAttribute('aria-current');
+    expect(items[1]).toHaveTextContent('Tu centro te añade');
+    expect(items[1]).toHaveAttribute('aria-current', 'step');
+    expect(items[2]).toHaveTextContent('Entras en el panel');
+    expect(items[2]).not.toHaveAttribute('aria-current');
     expect(screen.getByText('Verificar ahora')).toBeInTheDocument();
     expect(screen.getByText('Cancelar solicitud')).toBeInTheDocument();
+  });
+
+  it('renders the three waiting steps in English', () => {
+    setClassroomPathTestLocale('en');
+    render(<Waiting onStatusChange={mockOnStatusChange} onCancelSuccess={mockOnCancelSuccess} />);
+
+    const items = screen.getAllByRole('listitem');
+    expect(items).toHaveLength(3);
+    expect(items[0]).toHaveTextContent('Request sent');
+    expect(items[1]).toHaveTextContent('Your school adds you');
+    expect(items[1]).toHaveAttribute('aria-current', 'step');
+    expect(items[2]).toHaveTextContent('You enter the dashboard');
   });
 
   it('should call refetch when "Verificar ahora" is clicked', () => {

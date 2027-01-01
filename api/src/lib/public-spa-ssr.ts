@@ -31,20 +31,55 @@ export interface PublicSpaRenderer {
   render(options: RenderPublicSpaOptions): Promise<string | null>;
 }
 
+const OG_IMAGE_PATH = '/brand/classroompath-og-cover.png';
+
+type HeadMetadataContext = {
+  page: RenderedPublicPage;
+  origin: string;
+  canonicalUrl: string;
+};
+
+type ManagedMetaTag = {
+  attribute: 'name' | 'property';
+  key: string;
+  value: (context: HeadMetadataContext) => string;
+};
+
+const MANAGED_META_TAGS: readonly ManagedMetaTag[] = [
+  { attribute: 'name', key: 'description', value: ({ page }) => page.description },
+  { attribute: 'property', key: 'og:type', value: () => 'website' },
+  { attribute: 'property', key: 'og:title', value: ({ page }) => page.title },
+  { attribute: 'property', key: 'og:description', value: ({ page }) => page.description },
+  { attribute: 'property', key: 'og:url', value: ({ canonicalUrl }) => canonicalUrl },
+  { attribute: 'property', key: 'og:image', value: ({ origin }) => `${origin}${OG_IMAGE_PATH}` },
+  { attribute: 'name', key: 'twitter:title', value: ({ page }) => page.title },
+  { attribute: 'name', key: 'twitter:description', value: ({ page }) => page.description },
+  { attribute: 'name', key: 'twitter:image', value: ({ origin }) => `${origin}${OG_IMAGE_PATH}` },
+];
+
+const MANAGED_META_KEYS_PATTERN = MANAGED_META_TAGS.map(({ key }) =>
+  key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+).join('|');
+const MANAGED_META_TAG_PATTERN = new RegExp(
+  `<meta\\b[^>]*?(?:^|\\s)(?:name|property)\\s*=\\s*(?:"(?:${MANAGED_META_KEYS_PATTERN})"|'(?:${MANAGED_META_KEYS_PATTERN})')[^>]*?>`,
+  'gi'
+);
+
 function injectHeadMetadata(indexHtml: string, page: RenderedPublicPage, origin: string): string {
   const titleTag = `<title>${escapeHtml(page.title)}</title>`;
   const canonicalUrl = `${origin}${page.canonicalPath}`;
+  const context: HeadMetadataContext = { page, origin, canonicalUrl };
   const metadata = [
-    `<meta name="description" content="${escapeHtml(page.description)}" />`,
     `<link rel="canonical" href="${escapeHtml(canonicalUrl)}" />`,
-    '<meta property="og:type" content="website" />',
-    `<meta property="og:title" content="${escapeHtml(page.title)}" />`,
-    `<meta property="og:description" content="${escapeHtml(page.description)}" />`,
-    `<meta property="og:url" content="${escapeHtml(canonicalUrl)}" />`,
+    ...MANAGED_META_TAGS.map(
+      ({ attribute, key, value }) =>
+        `<meta ${attribute}="${escapeHtml(key)}" content="${escapeHtml(value(context))}" />`
+    ),
   ].join('');
 
-  const withTitle = indexHtml.replace(/<title>[\s\S]*?<\/title>/i, titleTag);
-  return withTitle.replace('</head>', `${metadata}</head>`);
+  const withoutManagedMetaTags = indexHtml.replace(MANAGED_META_TAG_PATTERN, '');
+  const withTitle = withoutManagedMetaTags.replace(/<title>[\s\S]*?<\/title>/i, () => titleTag);
+  return withTitle.replace('</head>', (headClose) => `${metadata}${headClose}`);
 }
 
 function injectLocale(indexHtml: string, locale: ProductLocale): string {

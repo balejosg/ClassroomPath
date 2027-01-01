@@ -34,6 +34,13 @@ describe('PricingPageSections', () => {
     fireEvent.click(screen.getAllByText('Iniciar sesión')[0] as HTMLElement);
     expect(onNavigateToLogin).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Solicitar presupuesto, activación o demo')).toBeInTheDocument();
+
+    const headerLogo = document.querySelector(
+      'header img[src="/brand/classroompath-logo-mark.svg"]'
+    );
+    expect(headerLogo).not.toBeNull();
+    expect(headerLogo).toHaveAttribute('alt', '');
+    expect(document.querySelector('header svg.lucide-shield-check')).toBeNull();
   });
 
   it('renders the calculator summary through the extracted section', () => {

@@ -90,10 +90,8 @@ describe('Onboarding View', () => {
     render(<Onboarding onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />);
 
     expect(screen.getByText(/Te damos la bienvenida a ClassroomPath/i)).toBeInTheDocument();
-    expect(screen.getByTestId('onboarding-governance-illustration')).toHaveAttribute(
-      'src',
-      '/brand/classroompath-onboarding-governance.png'
-    );
+    expect(screen.queryByTestId('onboarding-governance-illustration')).not.toBeInTheDocument();
+    expect(document.querySelector('img')).toBeNull();
     expect(
       screen.getByRole('button', { name: /Unirme a mi centro como docente/ })
     ).toBeInTheDocument();

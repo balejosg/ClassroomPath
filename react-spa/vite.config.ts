@@ -16,7 +16,7 @@ export default defineConfig({
   plugins: [react()],
   base: '/',
   resolve: {
-    dedupe: ['react', 'react-dom'],
+    dedupe: ['react', 'react-dom', '@tanstack/react-query'],
     alias: {
       // NOTE: Order matters. Keep the more-specific alias first so
       // subpath imports like "@openpath/shared/domain" don't get captured by "@openpath".
