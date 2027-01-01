@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { afterEach, describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { runReleasePromoteCommand } from '../scripts/release-promote.mjs';
 import {
@@ -10,8 +11,9 @@ import {
   findWorkflowStepByName,
   readProjectText,
   readProjectWorkflow,
-  type WorkflowDefinition,
 } from './helpers/ops-contracts.ts';
+
+const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 const temporaryRoots: string[] = [];
 
@@ -277,46 +279,32 @@ describe('production promotion workflow separation', () => {
     );
   });
 
-  test('the approval rehearsal workflow reuses the shared push function with a dry run', () => {
-    const rehearsalPath = '.github/workflows/production-approval-rehearsal.yml';
-    const rehearsalText = readProjectText(rehearsalPath);
-    const rehearsal = readProjectWorkflow(rehearsalPath) as WorkflowDefinition;
-    assert.ok(rehearsal.on?.workflow_dispatch);
-    assert.deepEqual(
-      Object.keys(rehearsal.on ?? {}),
-      ['workflow_dispatch'],
-      'rehearsal must be manual only'
-    );
-    assert.deepEqual(rehearsal.permissions, { contents: 'read' });
-    const entries = Object.entries(rehearsal.jobs ?? {});
-    assert.equal(entries.length, 1);
-    const [jobName, job] = entries[0];
-    assert.equal((job as { environment?: string }).environment, 'production-promotion');
-    assert.deepEqual(job['runs-on'], 'ubuntu-latest');
+  test('only the promotion workflow uses the production-promotion environment and tag deploy key', () => {
+    const workflowDir = resolve(projectRoot, '.github/workflows');
+    const workflowFiles = readdirSync(workflowDir)
+      .filter((entry) => /\.ya?ml$/.test(entry))
+      .sort();
+    const environmentUsers: string[] = [];
+    const secretUsers: string[] = [];
 
-    const pushStep = (job.steps ?? []).find((step) =>
-      String(step.run ?? '').includes('production_tag_push_remote')
-    );
-    assert.ok(pushStep, `${jobName} must call the shared production tag push function`);
-    assert.equal(
-      pushStep.env?.PRODUCTION_TAG_DEPLOY_KEY,
-      '${{ secrets.PRODUCTION_TAG_DEPLOY_KEY }}'
-    );
-    const run = String(pushStep.run ?? '');
-    assert.match(run, /scripts\/lib\/production-tag-push\.sh/u);
-    assert.match(run, /production_tag_push_remote production-approval-rehearsal/u);
-    assert.match(run, /--dry-run/u);
-    assert.match(run, /\$RUNNER_TEMP\/production-tag-deploy-key/u);
-    assert.match(run, /chmod 600 "\$key_file"/u);
-    assert.match(run, /trap 'rm -f "\$key_file"' EXIT/u);
-    assert.match(run, /unset PRODUCTION_TAG_DEPLOY_KEY/u);
-    assert.doesNotMatch(rehearsalText, /git tag/u);
-    assert.doesNotMatch(rehearsalText, /PROMOTION_TAG_PUSH_TOKEN/u);
-    assert.doesNotMatch(rehearsalText, /CLASSROOMPATH_PROMOTION_APP/u);
-    assert.equal((rehearsalText.match(/secrets\.PRODUCTION_TAG_DEPLOY_KEY/g) ?? []).length, 1);
-    const cleanup = findWorkflowStepByName(job, 'Remove production tag deploy key');
-    assert.equal(cleanup.if, 'always()');
-    assert.match(String(cleanup.run), /rm -f "\$RUNNER_TEMP\/production-tag-deploy-key"/u);
+    for (const fileName of workflowFiles) {
+      const relativePath = `.github/workflows/${fileName}`;
+      const workflow = readProjectWorkflow(relativePath);
+      const usesEnvironment = Object.values(workflow.jobs ?? {}).some((job) => {
+        const environment = job.environment;
+        const name = typeof environment === 'string' ? environment : environment?.name;
+        return name === 'production-promotion';
+      });
+      if (usesEnvironment) {
+        environmentUsers.push(fileName);
+      }
+      if (readProjectText(relativePath).includes('secrets.PRODUCTION_TAG_DEPLOY_KEY')) {
+        secretUsers.push(fileName);
+      }
+    }
+
+    assert.deepEqual(environmentUsers, ['promote-current-staging-candidate.yml']);
+    assert.deepEqual(secretUsers, ['promote-current-staging-candidate.yml']);
   });
 });
 

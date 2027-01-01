@@ -44,10 +44,8 @@ When the classroom canary is approved, the operator gets a Telegram message with
    received the Telegram notice for **Promote Current Staging Candidate** for that exact RC and
    reviewed both file lists: the first is the code being released; the second is the workflow and
    tooling code that will run the approval, tag, and verification steps and may be newer than the
-   RC. Never approve a promotion without having received its notice. Approve a
-   **Production Approval Rehearsal** only if you launched that rehearsal yourself; never approve
-   an unsolicited or unexpected rehearsal. Only the environment holds
-   `PRODUCTION_TAG_DEPLOY_KEY`.
+   RC. Never approve a request on `production-promotion` without having received the notice for
+   that version. Only the environment holds `PRODUCTION_TAG_DEPLOY_KEY`.
 
    An agent can launch steps 1-3 for you when you ask it to, because no tag is created without
    your approval in step 4. Approve `production-promotion` from the GitHub mobile app (the
@@ -83,10 +81,7 @@ pending, that check fails and no tag is created; launch the promotion again once
 verified on staging. Rejecting the approval makes the workflow fail; the final Telegram notice
 checks the GitHub approval records and tag refs, and only claims the tag is absent after confirming
 that query. If the run is cancelled, the notice reports cancellation and the confirmed tag state.
-Approval requests expire after 30 days. The manual `Production Approval Rehearsal` workflow uses
-the same `production-promotion` environment and runs `git push --dry-run` with the tag deploy key
-against a test tag; it creates no local or remote ref, and must only be approved when you started
-it yourself.
+Approval requests expire after 30 days.
 
 **Queue while awaiting approval.** The promotion keeps sharing the `nightly-staging-candidate`
 concurrency group with the nightly. A promotion waiting for approval therefore retains the queue so
