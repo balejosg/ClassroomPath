@@ -44,7 +44,7 @@ function buildVerification(
     name: 'Ana Ruiz',
     verificationExpiresAt: '2027-01-02T11:30:00.000Z',
     verificationUrl:
-      'https://classroompath.test/login?email=ana.ruiz%40example.org&token=4f9c1e7ab2d0',
+      'https://classroompath.test/login?email=ana.ruiz%40example.org&token=test-token',
     ...overrides,
   });
 }
@@ -299,7 +299,7 @@ describe('user email content', () => {
       },
       {
         email: buildVerification(),
-        url: 'https://classroompath.test/login?email=ana.ruiz%40example.org&token=4f9c1e7ab2d0',
+        url: 'https://classroompath.test/login?email=ana.ruiz%40example.org&token=test-token',
       },
       {
         email: buildReset(),

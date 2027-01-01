@@ -107,7 +107,7 @@ describe('request-locale', () => {
       email: 'ana.ruiz@example.org',
       locale,
       name: 'Ana Ruiz',
-      verificationToken: '4f9c1e7ab2d0',
+      verificationToken: 'test-token',
       verificationExpiresAt: '2027-01-02T11:30:00.000Z',
     });
 
@@ -143,7 +143,7 @@ describe('request-locale', () => {
       email: 'ana.ruiz@example.org',
       locale: resolveRequestLocale({ headers: {} }),
       name: 'Ana Ruiz',
-      verificationToken: '4f9c1e7ab2d0',
+      verificationToken: 'test-token',
       verificationExpiresAt: '2027-01-02T11:30:00.000Z',
     });
 
