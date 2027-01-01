@@ -314,7 +314,7 @@ Files that do not fit the above categories, including staging gates, git process
 
 ---
 
-## Appendix A: api/tests/integration/ (12 files)
+## Appendix A: api/tests/integration/ (13 files)
 
 These are live API integration tests against a real database. They do NOT read workflow YAML.
 
@@ -322,6 +322,7 @@ These are live API integration tests against a real database. They do NOT read w
 | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | api/tests/integration/billing.integration.test.ts              | Billing tRPC: free self-service block, manual-only mode block, annual checkout, entitlement activation from webhook                            |
 | api/tests/integration/classrooms.integration.test.ts           | Classrooms tRPC: list/getById with schedule group, readable group names, enrollment ticket for tenant classrooms                               |
+| api/tests/integration/email-locale.integration.test.ts         | Localized user emails: Spanish Accept-Language invitation and reset subjects written to the test mailbox sink                                  |
 | api/tests/integration/gateway.integration.test.ts              | Gateway integration: API-only mode, unauthenticated 401, refresh token rejection, wrong-issuer rejection                                       |
 | api/tests/integration/groups.integration.test.ts               | Groups tRPC: name/slug conflict, cross-org slug isolation, clone rules + templates                                                             |
 | api/tests/integration/invitations.integration.test.ts          | Invitations tRPC: user creation delivery metadata, invitation accept end-to-end, existing-user accept                                          |

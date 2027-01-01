@@ -1,4 +1,8 @@
+import type { EmailText } from './email-layout.js';
+
 export type ApiLocale = 'en' | 'es';
+
+export type OrganizationInvitationRole = 'admin' | 'teacher';
 
 export function resolveApiLocale(locale?: string | null): ApiLocale {
   return locale?.toLowerCase().startsWith('es') ? 'es' : 'en';
@@ -7,22 +11,70 @@ export function resolveApiLocale(locale?: string | null): ApiLocale {
 export const apiCopy = {
   en: {
     email: {
-      greeting: (name: string) => `Hello ${name},`,
-      invitationSubject: (organizationName: string) =>
-        `Invitation to ${organizationName} on ClassroomPath`,
-      invitationIntro: (organizationName: string, role: string) =>
-        `${organizationName} invited you to ClassroomPath as ${role}.`,
-      invitationAction: (invitationUrl: string) => `Activate your access here: ${invitationUrl}`,
-      invitationActionLabel: 'Activate your access',
-      linkExpires: (expiresAtIso: string) => `This link expires on ${expiresAtIso}.`,
-      resetSubject: 'Reset your ClassroomPath access',
-      resetIntro: 'Your administrator generated a link to reset your ClassroomPath access.',
-      resetAction: (resetUrl: string) => `Use it here: ${resetUrl}`,
-      resetActionLabel: 'Reset access',
+      greeting: (name: string | null) => (name ? `Hello ${name},` : 'Hello,'),
+      contactHelp: (email: string): EmailText => ['Questions? Write to ', { mailto: email }],
+      tagline: 'Web filtering by classroom',
+      buttonFallback: 'Button not working? Copy this address into your browser:',
+      invitationSubject: (organizationName: string | null) =>
+        organizationName
+          ? `Invitation to ${organizationName} on ClassroomPath`
+          : 'Invitation to your school on ClassroomPath',
+      invitationPreheader: (organizationName: string | null, role: OrganizationInvitationRole) =>
+        `${organizationName ?? 'Your school'} invited you as ${
+          role === 'admin' ? 'an administrator' : 'a teacher'
+        }.`,
+      invitationTitle: (organizationName: string | null) =>
+        `You have been invited to ${organizationName ?? 'your school'}`,
+      invitationIntro: (
+        organizationName: string | null,
+        role: OrganizationInvitationRole
+      ): EmailText => [
+        { strong: organizationName ?? 'Your school' },
+        ' uses ClassroomPath to decide which websites can be opened in each classroom, and has invited you as ',
+        role === 'admin' ? 'an ' : 'a ',
+        { strong: role === 'admin' ? 'administrator' : 'teacher' },
+        '.',
+      ],
+      invitationBody:
+        'Activate your access to get in. If you do not have an account yet, you will choose your password then.',
+      invitationActionLabel: 'Activate access',
+      invitationExpiresNote: (date: string, timeZoneLabel: string): EmailText => [
+        'This link expires on ',
+        { strong: date },
+        ` (${timeZoneLabel}). If you miss it, ask your school for a new invitation.`,
+      ],
+      invitationReason: (organizationName: string | null) =>
+        `You received this email because an administrator at ${
+          organizationName ?? 'your school'
+        } entered your address to invite you. If you were not expecting it, you can ignore it: no account will be created.`,
       verificationSubject: 'Verify your ClassroomPath email',
-      verificationIntro: 'Your ClassroomPath account has been created.',
-      verificationAction: (verificationUrl: string) => `Verify your email here: ${verificationUrl}`,
+      verificationPreheader: 'We just need to confirm that this address is yours.',
+      verificationTitle: 'Verify your email',
+      verificationIntro:
+        'Your ClassroomPath account has been created. We just need to confirm that this address is yours; then you can sign in.',
       verificationActionLabel: 'Verify email',
+      verificationExpiresNote: (date: string, timeZoneLabel: string): EmailText => [
+        'This link expires on ',
+        { strong: date },
+        ` (${timeZoneLabel}). If you miss it, ask for another one from the sign-in screen.`,
+      ],
+      verificationReason:
+        'You received this email because someone created a ClassroomPath account with this address. If it was not you, you can ignore it: nobody can sign in to that account until the email is verified.',
+      resetSubject: 'Reset your ClassroomPath access',
+      resetPreheader: 'Choose a new password. The link lasts one hour.',
+      resetTitle: 'Choose a new password',
+      resetIntro:
+        'Your school administrator generated this link so you can get back into ClassroomPath.',
+      resetActionLabel: 'Reset password',
+      resetExpiresNote: (date: string, timeZoneLabel: string): EmailText => [
+        'This link expires on ',
+        { strong: date },
+        ` (${timeZoneLabel}). If you miss it, ask your school administrator for another one.`,
+      ],
+      resetForwardingNote:
+        'Do not forward this email: anyone who opens the link can change your password.',
+      resetReason:
+        'You received this email because your school administrator requested it for your account. If you do not need it, you can ignore it: your current password still works.',
     },
     errors: {
       invitationDeliveryFailed:
@@ -60,23 +112,70 @@ export const apiCopy = {
   },
   es: {
     email: {
-      greeting: (name: string) => `Hola ${name},`,
-      invitationSubject: (organizationName: string) =>
-        `Invitación a ${organizationName} en ClassroomPath`,
-      invitationIntro: (organizationName: string, role: string) =>
-        `${organizationName} te invitó a ClassroomPath como ${role}.`,
-      invitationAction: (invitationUrl: string) => `Activa tu acceso aquí: ${invitationUrl}`,
-      invitationActionLabel: 'Activa tu acceso',
-      linkExpires: (expiresAtIso: string) => `Este enlace vence el ${expiresAtIso}.`,
-      resetSubject: 'Restablece tu acceso a ClassroomPath',
-      resetIntro: 'Tu administrador generó un enlace para restablecer tu acceso a ClassroomPath.',
-      resetAction: (resetUrl: string) => `Úsalo aquí: ${resetUrl}`,
-      resetActionLabel: 'Restablecer acceso',
+      greeting: (name: string | null) => (name ? `Hola, ${name}:` : 'Hola:'),
+      contactHelp: (email: string): EmailText => ['¿Dudas? Escríbenos a ', { mailto: email }],
+      tagline: 'Filtrado web escolar por aula',
+      buttonFallback: '¿No funciona el botón? Copia esta dirección en tu navegador:',
+      invitationSubject: (organizationName: string | null) =>
+        organizationName
+          ? `Invitación a ${organizationName} en ClassroomPath`
+          : 'Invitación a tu centro en ClassroomPath',
+      invitationPreheader: (organizationName: string | null, role: OrganizationInvitationRole) =>
+        `${organizationName ?? 'Tu centro'} te ha invitado ${
+          role === 'admin' ? 'con permisos de administración' : 'como docente'
+        }.`,
+      invitationTitle: (organizationName: string | null) =>
+        `Te han invitado a ${organizationName ?? 'tu centro'}`,
+      invitationIntro: (
+        organizationName: string | null,
+        role: OrganizationInvitationRole
+      ): EmailText => [
+        { strong: organizationName ?? 'Tu centro' },
+        ' usa ClassroomPath para decidir qué páginas web se pueden abrir en cada aula, y te ha invitado ',
+        ...(role === 'admin'
+          ? [{ strong: 'con permisos de administración' }, '.']
+          : ['como ', { strong: 'docente' }, '.']),
+      ],
+      invitationBody:
+        'Activa tu acceso para entrar. Si todavía no tienes cuenta, elegirás tu contraseña en ese momento.',
+      invitationActionLabel: 'Activar acceso',
+      invitationExpiresNote: (date: string, timeZoneLabel: string): EmailText => [
+        'El enlace caduca el ',
+        { strong: date },
+        ` (${timeZoneLabel}). Si se te pasa, pide otra invitación a tu centro.`,
+      ],
+      invitationReason: (organizationName: string | null) =>
+        `Recibes este correo porque la administración de ${
+          organizationName ?? 'tu centro'
+        } ha escrito tu dirección para invitarte. Si no lo esperabas, no hagas nada: no se creará ninguna cuenta.`,
       verificationSubject: 'Verifica tu correo de ClassroomPath',
-      verificationIntro: 'Tu cuenta de ClassroomPath ya está creada.',
-      verificationAction: (verificationUrl: string) =>
-        `Verifica tu correo aquí: ${verificationUrl}`,
+      verificationPreheader: 'Solo falta confirmar que esta dirección es tuya.',
+      verificationTitle: 'Verifica tu correo',
+      verificationIntro:
+        'Tu cuenta de ClassroomPath ya está creada. Solo falta confirmar que esta dirección es tuya; después podrás iniciar sesión.',
       verificationActionLabel: 'Verificar correo',
+      verificationExpiresNote: (date: string, timeZoneLabel: string): EmailText => [
+        'El enlace caduca el ',
+        { strong: date },
+        ` (${timeZoneLabel}). Si se te pasa, pide otro desde la pantalla de inicio de sesión.`,
+      ],
+      verificationReason:
+        'Recibes este correo porque alguien ha creado una cuenta en ClassroomPath con esta dirección. Si no has sido tú, no hagas nada: sin verificar el correo no se puede entrar en esa cuenta.',
+      resetSubject: 'Restablece tu acceso a ClassroomPath',
+      resetPreheader: 'Elige una contraseña nueva. El enlace dura una hora.',
+      resetTitle: 'Elige una contraseña nueva',
+      resetIntro:
+        'La administración de tu centro ha generado este enlace para que puedas volver a entrar en ClassroomPath.',
+      resetActionLabel: 'Restablecer contraseña',
+      resetExpiresNote: (date: string, timeZoneLabel: string): EmailText => [
+        'El enlace caduca el ',
+        { strong: date },
+        ` (${timeZoneLabel}). Si se te pasa, pide otro a la administración de tu centro.`,
+      ],
+      resetForwardingNote:
+        'No reenvíes este correo: quien abra el enlace puede cambiar tu contraseña.',
+      resetReason:
+        'Recibes este correo porque la administración de tu centro lo ha pedido para tu cuenta. Si no lo necesitas, no hagas nada: tu contraseña actual sigue funcionando.',
     },
     errors: {
       invitationDeliveryFailed: 'No se pudo enviar la invitación. Reintenta desde esta pantalla.',

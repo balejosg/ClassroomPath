@@ -64,7 +64,7 @@ price IDs become mandatory. If `CP_BILLING_MODE=manual_only`, deploy-time sync r
 ### Email Delivery
 
 - `RESEND_API_KEY`
-- `RESEND_FROM_EMAIL`
+- `RESEND_FROM_EMAIL`: a bare address is sent as `ClassroomPath <address>`; a value that already includes a display name is kept as-is
 - `CP_FAKE_EMAIL_DELIVERY`
 - `CP_EMAIL_PREFLIGHT_MODE`
 

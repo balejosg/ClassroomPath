@@ -10,6 +10,7 @@ export async function createOrganizationUser(params: {
   email: string;
   name: string;
   role: 'admin' | 'teacher';
+  locale?: string | null;
 }) {
   return createOrganizationInvitation({
     organizationId: params.organizationId,
@@ -17,6 +18,7 @@ export async function createOrganizationUser(params: {
     email: params.email,
     name: params.name,
     role: params.role,
+    locale: params.locale,
   });
 }
 

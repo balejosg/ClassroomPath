@@ -20,6 +20,7 @@ export async function createOrganizationInvitation(params: {
   name: string;
   role: 'admin' | 'teacher';
   invitedBy: string;
+  locale?: string | null;
 }): Promise<
   OrganizationInvitationSummary & {
     emailSent: boolean;
@@ -41,6 +42,7 @@ export async function createOrganizationInvitation(params: {
     const email = buildOrganizationInvitationEmail({
       expiresAtIso: expiresAt.toISOString(),
       invitationUrl,
+      locale: params.locale,
       organizationName: organization.name,
       recipientName: trimmedName,
       role: params.role,
@@ -50,6 +52,7 @@ export async function createOrganizationInvitation(params: {
       subject: email.subject,
       text: email.text,
       html: email.html,
+      replyTo: email.replyTo,
     });
 
     if (!delivery.sent) {

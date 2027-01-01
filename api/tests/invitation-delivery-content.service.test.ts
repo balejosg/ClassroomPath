@@ -17,9 +17,9 @@ describe('invitation-delivery-content.service', () => {
     assert.match(email.subject, /Invitation/);
     assert.match(email.text, /Ada Lovelace/);
     assert.match(email.text, /teacher/);
-    assert.match(email.text, /Activate your access here/);
-    assert.match(email.text, /classroompath\.test\/accept/);
-    assert.match(email.html, /<strong>teacher<\/strong>/);
+    assert.match(email.text, /Activate access:\nhttps:\/\/classroompath\.test\/accept/);
+    assert.match(email.html, />teacher<\/strong>/);
+    assert.equal(email.replyTo, 'hola@classroompath.eu');
   });
 
   test('builds Spanish tenant invitation email copy when requested', () => {
@@ -33,7 +33,7 @@ describe('invitation-delivery-content.service', () => {
     });
 
     assert.match(email.subject, /Invitación/);
-    assert.match(email.text, /Activa tu acceso aquí/);
-    assert.match(email.html, /Activa tu acceso/);
+    assert.match(email.text, /Activa tu acceso para entrar/);
+    assert.match(email.html, /Activar acceso/);
   });
 });

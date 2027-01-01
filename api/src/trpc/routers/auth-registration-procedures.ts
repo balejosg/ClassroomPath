@@ -4,6 +4,7 @@ import { TRPCError } from '@trpc/server';
 
 import { publicProcedure } from '../trpc.js';
 import { forwardOpenPathAuthProcedure } from '../../lib/openpath-auth-client.js';
+import { resolveRequestLocale } from '../../lib/request-locale.js';
 import {
   generateEmailVerificationDelivery,
   registerSelfServiceUser,
@@ -31,6 +32,7 @@ export const authRegistrationProcedures = {
         name: input.name,
         password: input.password,
         termsVersion: input.termsVersion,
+        locale: resolveRequestLocale(ctx.req),
       })
     ),
 
@@ -59,7 +61,12 @@ export const authRegistrationProcedures = {
         email: z.string().trim().email(),
       })
     )
-    .mutation(async ({ input }) => generateEmailVerificationDelivery({ email: input.email })),
+    .mutation(async ({ input, ctx }) =>
+      generateEmailVerificationDelivery({
+        email: input.email,
+        locale: resolveRequestLocale(ctx.req),
+      })
+    ),
 
   verifyEmail: publicProcedure
     .input(

@@ -90,6 +90,30 @@ describe('log hygiene', () => {
     assert.doesNotMatch(output, /machine-token-value|teacher@example\.com/);
   });
 
+  it('returns the manual verification link and hides PII when the expiry date is invalid', async () => {
+    process.env.PUBLIC_URL = 'https://classroompath.test';
+    process.env.RESEND_API_KEY = 're_test_123';
+    process.env.RESEND_FROM_EMAIL = 'noreply@classroompath.test';
+    delete process.env.CP_FAKE_EMAIL_DELIVERY;
+    let result: Awaited<ReturnType<typeof deliverEmailVerification>> | undefined;
+
+    const output = await captureLogLines(async () => {
+      result = await deliverEmailVerification({
+        email: 'ana.secreta@example.com',
+        name: 'Ana Secreta',
+        verificationToken: 'token-secreto',
+        verificationExpiresAt: 'not-a-date',
+      });
+    });
+
+    assert.equal(result?.emailSent, false);
+    assert.equal(
+      result?.verificationUrl,
+      'https://classroompath.test/login?email=ana.secreta%40example.com&token=token-secreto'
+    );
+    assert.doesNotMatch(output, /Ana Secreta|ana\.secreta@example\.com|token-secreto|https?:\/\//);
+  });
+
   it('keeps the address out of the log when a verification email fails', async () => {
     process.env.RESEND_API_KEY = 're_test_123';
     process.env.RESEND_FROM_EMAIL = 'noreply@classroompath.test';

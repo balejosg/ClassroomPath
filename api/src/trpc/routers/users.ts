@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { createTenantAdminProcedure, router } from '../trpc.js';
+import { resolveRequestLocale } from '../../lib/request-locale.js';
 import {
   assignOrganizationUserRole,
   createOrganizationUser,
@@ -81,6 +82,7 @@ export const usersRouter = router({
         email: input.email,
         name: input.name,
         role: input.role,
+        locale: resolveRequestLocale(ctx.req),
       });
     }),
 

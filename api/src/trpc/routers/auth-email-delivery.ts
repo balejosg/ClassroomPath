@@ -1,11 +1,19 @@
 import { randomUUID } from 'node:crypto';
 
+import { PUBLIC_CONTACT_EMAIL } from '@classroompath/contracts';
 import bcrypt from 'bcrypt';
 
 import { config } from '../../config.js';
 import { replaceEmailVerificationToken } from '../../db/openpath-repos/auth-tokens.repo.js';
-import { getApiCopy } from '../../lib/api-content.js';
+import { getApiCopy, resolveApiLocale } from '../../lib/api-content.js';
+import {
+  formatEmailDate,
+  formatEmailTimeZoneLabel,
+  sanitizeEmailDisplayName,
+} from '../../lib/email-format.js';
+import { renderEmail } from '../../lib/email-layout.js';
 import { logger } from '../../lib/logger.js';
+import { scrubLogText } from '../../openpath/request-log.js';
 import { sendTransactionalEmail } from '../../services/email.service.js';
 
 export interface EmailVerificationDeliveryResult {
@@ -28,6 +36,41 @@ function buildEmailVerificationUrl(params: { email: string; token: string }): st
   return `${config.publicUrl}/login?email=${encodeURIComponent(params.email)}&token=${encodeURIComponent(params.token)}`;
 }
 
+export function buildEmailVerificationEmail(params: {
+  locale?: string | null;
+  name: string;
+  verificationExpiresAt: string;
+  verificationUrl: string;
+}): {
+  html: string;
+  replyTo: string;
+  subject: string;
+  text: string;
+} {
+  const locale = resolveApiLocale(params.locale);
+  const copy = getApiCopy(locale).email;
+  const recipientName = sanitizeEmailDisplayName(params.name);
+  const date = formatEmailDate(params.verificationExpiresAt, locale);
+  const timeZoneLabel = formatEmailTimeZoneLabel(locale);
+  const rendered = renderEmail({
+    locale,
+    preheader: copy.verificationPreheader,
+    title: copy.verificationTitle,
+    greeting: copy.greeting(recipientName),
+    paragraphs: [copy.verificationIntro],
+    action: { label: copy.verificationActionLabel, url: params.verificationUrl },
+    notes: [copy.verificationExpiresNote(date, timeZoneLabel)],
+    reason: copy.verificationReason,
+  });
+
+  return {
+    subject: copy.verificationSubject,
+    replyTo: PUBLIC_CONTACT_EMAIL,
+    html: rendered.html,
+    text: rendered.text,
+  };
+}
+
 export async function issueOpenPathEmailVerificationToken(
   userId: string
 ): Promise<EmailVerificationTokenIssueResult> {
@@ -47,6 +90,21 @@ export async function issueOpenPathEmailVerificationToken(
   };
 }
 
+function redactVerificationDeliveryError(
+  error: unknown,
+  sensitiveValues: readonly string[]
+): string {
+  let message = error instanceof Error ? error.message : String(error);
+
+  for (const value of sensitiveValues) {
+    if (value.length > 0) {
+      message = message.split(value).join('[REDACTED]');
+    }
+  }
+
+  return scrubLogText(message);
+}
+
 export async function deliverEmailVerification(params: {
   email: string;
   locale?: string | null;
@@ -60,31 +118,32 @@ export async function deliverEmailVerification(params: {
   });
 
   let emailSent = false;
-  const copy = getApiCopy(params.locale).email;
   try {
+    const email = buildEmailVerificationEmail({
+      locale: params.locale,
+      name: params.name,
+      verificationExpiresAt: params.verificationExpiresAt,
+      verificationUrl,
+    });
     const delivery = await sendTransactionalEmail({
       to: params.email,
-      subject: copy.verificationSubject,
-      text: [
-        copy.greeting(params.name),
-        '',
-        copy.verificationIntro,
-        copy.verificationAction(verificationUrl),
-        '',
-        copy.linkExpires(params.verificationExpiresAt),
-      ].join('\n'),
-      html: [
-        `<p>${copy.greeting(params.name)}</p>`,
-        `<p>${copy.verificationIntro}</p>`,
-        `<p><a href="${verificationUrl}">${copy.verificationActionLabel}</a></p>`,
-        `<p>${copy.linkExpires(`<strong>${params.verificationExpiresAt}</strong>`)}</p>`,
-      ].join(''),
+      subject: email.subject,
+      text: email.text,
+      html: email.html,
+      replyTo: email.replyTo,
     });
 
     emailSent = delivery.sent;
   } catch (error) {
     logger.warn('Email verification delivery failed', {
-      error: error instanceof Error ? error.message : String(error),
+      error: redactVerificationDeliveryError(error, [
+        params.name,
+        sanitizeEmailDisplayName(params.name) ?? '',
+        params.email,
+        params.verificationToken,
+        verificationUrl,
+        encodeURIComponent(params.email),
+      ]),
     });
   }
 

@@ -1,5 +1,6 @@
 import bcrypt from 'bcrypt';
 import { TRPCError } from '@trpc/server';
+import { PUBLIC_CONTACT_EMAIL } from '@classroompath/contracts';
 import { and, eq } from 'drizzle-orm';
 import { randomBytes } from 'node:crypto';
 
@@ -11,7 +12,13 @@ import {
 } from '../db/openpath-repos/auth-tokens.repo.js';
 import { getUserByEmail } from '../db/openpath-repos/users.repo.js';
 import { config } from '../config.js';
-import { apiCopy, getApiCopy } from '../lib/api-content.js';
+import { apiCopy, getApiCopy, resolveApiLocale } from '../lib/api-content.js';
+import {
+  formatEmailDate,
+  formatEmailTimeZoneLabel,
+  sanitizeEmailDisplayName,
+} from '../lib/email-format.js';
+import { renderEmail } from '../lib/email-layout.js';
 import { generateId } from '../lib/id.js';
 import {
   deleteAuditEventByIdBestEffort,
@@ -25,6 +32,41 @@ function createPasswordResetToken(): string {
 }
 
 const RESET_DELIVERY_FAILED_MESSAGE = apiCopy.en.errors.resetDeliveryFailed;
+
+export function buildPasswordResetEmail(params: {
+  expiresAtIso: string;
+  locale?: string | null;
+  name: string;
+  resetUrl: string;
+}): {
+  html: string;
+  replyTo: string;
+  subject: string;
+  text: string;
+} {
+  const locale = resolveApiLocale(params.locale);
+  const copy = getApiCopy(locale).email;
+  const recipientName = sanitizeEmailDisplayName(params.name);
+  const date = formatEmailDate(params.expiresAtIso, locale);
+  const timeZoneLabel = formatEmailTimeZoneLabel(locale);
+  const rendered = renderEmail({
+    locale,
+    preheader: copy.resetPreheader,
+    title: copy.resetTitle,
+    greeting: copy.greeting(recipientName),
+    paragraphs: [copy.resetIntro],
+    action: { label: copy.resetActionLabel, url: params.resetUrl },
+    notes: [copy.resetExpiresNote(date, timeZoneLabel), copy.resetForwardingNote],
+    reason: copy.resetReason,
+  });
+
+  return {
+    subject: copy.resetSubject,
+    replyTo: PUBLIC_CONTACT_EMAIL,
+    html: rendered.html,
+    text: rendered.text,
+  };
+}
 
 export async function generateTenantResetToken(params: {
   organizationId: string;
@@ -74,26 +116,20 @@ export async function generateTenantResetToken(params: {
     userId: user.id,
     email: user.email,
   });
-  const copy = getApiCopy(params.locale).email;
 
   try {
+    const email = buildPasswordResetEmail({
+      expiresAtIso: expiresAt.toISOString(),
+      locale: params.locale,
+      name: user.name,
+      resetUrl,
+    });
     const delivery = await sendTransactionalEmail({
       to: user.email,
-      subject: copy.resetSubject,
-      text: [
-        copy.greeting(user.name),
-        '',
-        copy.resetIntro,
-        copy.resetAction(resetUrl),
-        '',
-        copy.linkExpires(expiresAt.toISOString()),
-      ].join('\n'),
-      html: [
-        `<p>${copy.greeting(user.name)}</p>`,
-        `<p>${copy.resetIntro}</p>`,
-        `<p><a href="${resetUrl}">${copy.resetActionLabel}</a></p>`,
-        `<p>${copy.linkExpires(`<strong>${expiresAt.toISOString()}</strong>`)}</p>`,
-      ].join(''),
+      subject: email.subject,
+      text: email.text,
+      html: email.html,
+      replyTo: email.replyTo,
     });
 
     if (!delivery.sent) {

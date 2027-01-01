@@ -8,6 +8,7 @@ import type { OpenPathRegistrationPayload } from '../../lib/openpath-auth-schema
 
 type ResolveRegistrationEmailVerificationParams = {
   registration: OpenPathRegistrationPayload;
+  locale?: string | null;
 };
 
 type VerificationFlowDependencies = {
@@ -51,5 +52,6 @@ export async function deliverRegistrationEmailVerification(
     name: user.name,
     verificationToken: verification.verificationToken,
     verificationExpiresAt: verification.verificationExpiresAt,
+    ...(params.locale === undefined ? {} : { locale: params.locale }),
   });
 }

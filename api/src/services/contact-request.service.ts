@@ -1,6 +1,6 @@
 import { PUBLIC_CONTACT_EMAIL } from '@classroompath/contracts';
 
-import { escapeHtml } from '../lib/html.js';
+import { renderEmail, type EmailText } from '../lib/email-layout.js';
 import { logger } from '../lib/logger.js';
 import { refusal } from '../lib/trpc-errors.js';
 import {
@@ -64,25 +64,45 @@ function buildContactMessage(input: ContactRequestInput): {
   subject: string;
   text: string;
 } {
+  const classroomsLabel = input.classrooms === undefined ? NOT_PROVIDED : String(input.classrooms);
+  const technicalOwner = input.technicalOwner?.trim() || NOT_PROVIDED;
+  const deploymentPartner = DEPLOYMENT_PARTNER_LABELS[input.deploymentPartnerNeed];
+  const intentLabel = INTENT_LABELS[input.intent];
+
   const fields: Array<[string, string]> = [
-    ['Qué necesitas', INTENT_LABELS[input.intent]],
+    ['Qué necesitas', intentLabel],
     ['Nombre', input.name],
     ['Centro', input.center],
     ['Email', input.email],
-    [
-      'N.º de aulas (aprox.)',
-      input.classrooms === undefined ? NOT_PROVIDED : String(input.classrooms),
-    ],
-    ['Responsable técnico', input.technicalOwner?.trim() || NOT_PROVIDED],
-    ['¿Necesita socio de implantación?', DEPLOYMENT_PARTNER_LABELS[input.deploymentPartnerNeed]],
+    ['N.º de aulas (aprox.)', classroomsLabel],
+    ['Responsable técnico', technicalOwner],
+    ['¿Necesita socio de implantación?', deploymentPartner],
   ];
+
+  const rows: ReadonlyArray<{ label: string; value: EmailText }> = [
+    { label: 'Qué necesitas', value: intentLabel },
+    { label: 'Nombre', value: input.name },
+    { label: 'Centro', value: input.center },
+    { label: 'Email', value: [{ mailto: input.email }] },
+    { label: 'N.º de aulas (aprox.)', value: classroomsLabel },
+    { label: 'Responsable técnico', value: technicalOwner },
+    { label: '¿Necesita socio de implantación?', value: deploymentPartner },
+  ];
+
+  const rendered = renderEmail({
+    locale: 'es',
+    preheader: `${intentLabel} · ${input.name}`,
+    title: `Solicitud de ${input.center}`,
+    paragraphs: [],
+    rows,
+    reason: `Enviado desde el formulario de contacto de la web. Si respondes a este correo, le llegará a ${input.name}.`,
+    showContact: false,
+  });
 
   return {
     subject: `Solicitud ClassroomPath: ${sanitizeSubjectPart(input.center)}`,
     text: fields.map(([label, value]) => `${label}: ${value}`).join('\n'),
-    html: fields
-      .map(([label, value]) => `<p><strong>${label}</strong>: ${escapeHtml(value)}</p>`)
-      .join(''),
+    html: rendered.html,
   };
 }
 

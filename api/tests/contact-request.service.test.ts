@@ -84,7 +84,9 @@ describe('contact-request.service', () => {
     );
     assert.match(mail.html, /&lt;Ana &amp; &quot;Co&quot;&gt;/);
     assert.doesNotMatch(mail.html, /<Ana & "Co">/);
-    assert.match(mail.html, /N\.º de aulas \(aprox\.\)<\/strong>: No indicado/);
+    assert.match(mail.html, /N\.º de aulas \(aprox\.\)<\/td>/);
+    assert.match(mail.html, />No indicado<\/td>/);
+    assert.match(mail.html, /<a class="cp-link" href="mailto:ana@example\.com"/);
   });
 
   it('strips control characters and newlines from the subject', async () => {
@@ -100,6 +102,46 @@ describe('contact-request.service', () => {
     const subject = calls[0]!.subject;
     assert.equal(subject, 'Solicitud ClassroomPath: IES Central Bcc: otro@example.com');
     assert.doesNotMatch(subject, /[\r\n\u0000-\u001f\u007f]/);
+  });
+
+  it('keeps subject and text intact while escaping values in the HTML layout', async () => {
+    const { calls, sendEmail } = captureSender();
+    const service = createContactRequestService({ now: () => 0, sendEmail });
+    const input = baseInput({
+      name: '<a href="https://malo.example">Ana</a>',
+      center: '<b>IES</b> Central',
+      email: 'ana@example.com',
+    });
+
+    await service.submit(input, '203.0.113.16');
+
+    assert.equal(calls.length, 1);
+    const mail = calls[0]!;
+    assert.equal(mail.subject, 'Solicitud ClassroomPath: <b>IES</b> Central');
+    assert.equal(
+      mail.text,
+      [
+        'Qué necesitas: Presupuesto',
+        'Nombre: <a href="https://malo.example">Ana</a>',
+        'Centro: <b>IES</b> Central',
+        'Email: ana@example.com',
+        'N.º de aulas (aprox.): 12',
+        'Responsable técnico: No indicado',
+        '¿Necesita socio de implantación?: No',
+      ].join('\n')
+    );
+    assert.match(mail.html, /&lt;a href=&quot;https:\/\/malo\.example&quot;&gt;Ana&lt;\/a&gt;/);
+    assert.doesNotMatch(mail.html, /<a href="https:\/\/malo\.example">Ana<\/a>/);
+    assert.match(mail.html, /&lt;b&gt;IES&lt;\/b&gt; Central/);
+    assert.doesNotMatch(mail.html, /<b>IES<\/b>/);
+    assert.match(mail.html, /<h1[^>]*>Solicitud de &lt;b&gt;IES&lt;\/b&gt; Central<\/h1>/);
+    assert.match(
+      mail.html,
+      /Presupuesto · &lt;a href=&quot;https:\/\/malo\.example&quot;&gt;Ana&lt;\/a&gt;/
+    );
+    assert.match(mail.html, /Enviado desde el formulario de contacto de la web/);
+    assert.doesNotMatch(mail.html, /¿Dudas\?/);
+    assert.match(mail.html, /<a class="cp-link" href="mailto:ana@example\.com"/);
   });
 
   it('fails with email_unavailable when delivery reports sent: false', async () => {

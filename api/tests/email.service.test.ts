@@ -222,12 +222,60 @@ describe('email.service', () => {
     assert.strictEqual(headers['Content-Type'], 'application/json');
 
     assert.deepStrictEqual(JSON.parse(String(seenInit?.body)), {
-      from: 'noreply@classroompath.test',
+      from: 'ClassroomPath <noreply@classroompath.test>',
       to: ['teacher@example.com'],
       subject: 'Invite',
       html: '<p>Hello</p>',
       text: 'Hello',
     });
+  });
+
+  it('keeps a configured sender display name as-is', async () => {
+    process.env.RESEND_API_KEY = 're_test_123';
+    process.env.RESEND_FROM_EMAIL = 'ClassroomPath Soporte <soporte@classroompath.test>';
+
+    let seenBody: Record<string, unknown> | undefined;
+    globalThis.fetch = (async (_input, init) => {
+      seenBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return new Response(JSON.stringify({ id: 'email_123' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    await sendTransactionalEmail({
+      to: 'teacher@example.com',
+      subject: 'Invite',
+      html: '<p>Hello</p>',
+      text: 'Hello',
+    });
+
+    assert.equal(seenBody?.from, 'ClassroomPath Soporte <soporte@classroompath.test>');
+  });
+
+  it('sends user emails from ClassroomPath when the configured address is bare', async () => {
+    process.env.RESEND_API_KEY = 're_test_123';
+    process.env.RESEND_FROM_EMAIL = 'noreply@classroompath.test';
+
+    let seenBody: Record<string, unknown> | undefined;
+    globalThis.fetch = (async (_input, init) => {
+      seenBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return new Response(JSON.stringify({ id: 'email_123' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    await sendTransactionalEmail({
+      to: 'teacher@example.com',
+      subject: 'Verify',
+      html: '<p>Hello</p>',
+      text: 'Hello',
+      replyTo: 'hola@classroompath.eu',
+    });
+
+    assert.equal(seenBody?.from, 'ClassroomPath <noreply@classroompath.test>');
+    assert.equal(seenBody?.reply_to, 'hola@classroompath.eu');
   });
 
   it('includes reply_to only when replyTo is provided', async () => {

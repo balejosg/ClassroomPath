@@ -43,6 +43,15 @@ function isReservedTestRecipient(to: string): boolean {
   return normalized.endsWith('@test.local') || normalized.endsWith('@classroompath.test');
 }
 
+export function formatResendFromAddress(fromEmail: string): string {
+  const trimmed = fromEmail.trim();
+  if (trimmed.length === 0 || trimmed.includes('<') || trimmed.includes('>')) {
+    return trimmed;
+  }
+
+  return `ClassroomPath <${trimmed}>`;
+}
+
 async function writeMockDelivery(params: SendEmailParams): Promise<SendEmailResult> {
   await appendTestEmailSinkEntry({
     to: params.to,
@@ -78,7 +87,8 @@ export async function sendTransactionalEmail(params: SendEmailParams): Promise<S
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      from: config.resendFromEmail,
+      from:
+        config.resendFromEmail === null ? null : formatResendFromAddress(config.resendFromEmail),
       to: [params.to],
       subject: params.subject,
       html: params.html,

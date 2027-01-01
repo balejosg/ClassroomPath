@@ -2,6 +2,7 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 import { forwardOpenPathAuthProcedure } from '../../lib/openpath-auth-client.js';
+import { resolveRequestLocale } from '../../lib/request-locale.js';
 import { generateTenantResetToken } from '../../services/auth-recovery.service.js';
 import { assertOrgAdminTenantProcedureContext } from '../tenant-procedure-helpers.js';
 import { publicProcedure, tenantProcedure } from '../trpc.js';
@@ -20,6 +21,7 @@ export const authRecoveryProcedures = {
         organizationId: ctx.organizationId,
         email: input.email,
         actedBy: ctx.user.sub,
+        locale: resolveRequestLocale(ctx.req),
       });
     }),
 

@@ -204,6 +204,7 @@ export async function registerSelfServiceUser(params: {
   name: string;
   password: string;
   termsVersion: string;
+  locale?: string | null;
 }) {
   const email = normalizeEmailAddress(params.email);
   const name = normalizeDisplayName(params.name);
@@ -226,7 +227,10 @@ export async function registerSelfServiceUser(params: {
     termsVersion: params.termsVersion,
   });
 
-  const delivery = await deliverRegistrationEmailVerification({ registration });
+  const delivery = await deliverRegistrationEmailVerification({
+    registration,
+    locale: params.locale,
+  });
 
   return {
     ...delivery,
@@ -261,7 +265,10 @@ export async function signUpWithGoogle(params: {
   return storeSessionFromPayload(params.res, session, { clientMode: params.clientMode });
 }
 
-export async function generateEmailVerificationDelivery(params: { email: string }) {
+export async function generateEmailVerificationDelivery(params: {
+  email: string;
+  locale?: string | null;
+}) {
   const email = normalizeEmailAddress(params.email);
   const user = await getOpenPathUserByEmail(email);
   if (!user) {
@@ -282,6 +289,7 @@ export async function generateEmailVerificationDelivery(params: { email: string 
 
   return deliverEmailVerification({
     email: user.email,
+    locale: params.locale,
     name: user.name,
     verificationToken: verification.verificationToken,
     verificationExpiresAt: verification.verificationExpiresAt,
