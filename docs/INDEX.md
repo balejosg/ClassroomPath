@@ -63,6 +63,7 @@ Rules:
 - Add a cross-system mutation: [`docs/runbooks/add-cross-system-mutation.md`](runbooks/add-cross-system-mutation.md)
 - Add a database table: [`docs/runbooks/add-database-table.md`](runbooks/add-database-table.md)
 - Write integration tests (canonical harness, signToken, scenario builder): [`docs/runbooks/write-integration-tests.md`](runbooks/write-integration-tests.md)
+- Organization privacy operations (export, delete, receipt and daily retention): [`docs/runbooks/organization-privacy-operations.md`](runbooks/organization-privacy-operations.md)
 - Docker + Nginx Proxy Manager: [`docs/DOCKER.md`](DOCKER.md)
 - Secrets and private operations: [`docs/SECRETS.md`](SECRETS.md)
 - Session/security model: [`docs/SESSION_SECURITY_MODEL.md`](SESSION_SECURITY_MODEL.md)

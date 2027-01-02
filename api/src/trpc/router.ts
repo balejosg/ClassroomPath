@@ -16,6 +16,7 @@ import { pushRouter } from './routers/push.js';
 import { windowsOfflineInstallerRouter } from './routers/windows-offline-installer.js';
 import { enrollmentPinRouter } from './routers/enrollment-pin.js';
 import { contactRouter } from './routers/contact.js';
+import { platformRouter } from './routers/platform.js';
 
 export const appRouter = router({
   auth: authRouter,
@@ -35,6 +36,7 @@ export const appRouter = router({
   windowsOfflineInstaller: windowsOfflineInstallerRouter,
   enrollmentPin: enrollmentPinRouter,
   contact: contactRouter,
+  platform: platformRouter,
 });
 
 export type AppRouter = typeof appRouter;

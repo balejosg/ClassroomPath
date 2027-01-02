@@ -36,3 +36,14 @@ export function throwConflictOnUniqueViolation(err: unknown, message: string): n
 
   throw err;
 }
+
+export function isPgForeignKeyViolation(err: unknown): boolean {
+  let current: unknown = err;
+  for (let depth = 0; depth < 5 && typeof current === 'object' && current !== null; depth += 1) {
+    if ('code' in current && (current as { code?: unknown }).code === '23503') {
+      return true;
+    }
+    current = 'cause' in current ? (current as { cause?: unknown }).cause : undefined;
+  }
+  return false;
+}

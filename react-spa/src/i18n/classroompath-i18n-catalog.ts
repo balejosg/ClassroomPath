@@ -491,6 +491,70 @@ export const classroomPathI18nEn = {
   'platform.auditAction.manual-request.approved': 'Manual request approved',
   'platform.auditAction.manual-request.rejected': 'Manual request rejected',
   'platform.auditAction.entitlement.updated': 'Usage right updated',
+  'platform.organizations': 'Schools',
+  'platform.organizations.searchLabel': 'Search schools for data download or deletion',
+  'platform.organizations.searchPlaceholder': 'Search by name or exact id (at least 2 characters)',
+  'platform.organizations.searching': 'Searching schools...',
+  'platform.organizations.noResults': 'No schools match your search.',
+  'platform.organizations.selectPrompt': 'Search and choose a school to see its summary.',
+  'platform.organizations.summaryTitle': 'Summary',
+  'platform.organizations.loadingSummary': 'Loading summary...',
+  'platform.organizations.people': '{count} people',
+  'platform.organizations.classroomsCount': '{count} classrooms',
+  'platform.organizations.groupsCount': '{count} groups',
+  'platform.organizations.rulesCount': '{count} rules',
+  'platform.organizations.machinesCount': '{count} computers',
+  'platform.organizations.requestsCount': '{count} requests',
+  'platform.organizations.schedulesCount': '{count} schedules',
+  'platform.organizations.invitationsCount': '{count} invitations',
+  'platform.organizations.downloadData': 'Download data',
+  'platform.organizations.downloadingData': 'Preparing download...',
+  'platform.organizations.deleteSchool': 'Delete school',
+  'platform.organizations.actionFailed': 'Could not complete the action. Try again.',
+  'platform.organizations.loadError': 'Could not load the school summary.',
+  'platform.organizations.deleteDialogTitle': 'Delete school',
+  'platform.organizations.deleteWarning':
+    'This permanently deletes the school and all its data. This cannot be undone.',
+  'platform.organizations.deleteSummary':
+    'This will delete: {people} people, {classrooms} classrooms, {groups} groups, {rules} rules, {machines} computers, {requests} requests, {schedules} schedules and {invitations} invitations.',
+  'platform.organizations.blockedTitle': 'This school cannot be deleted yet',
+  'platform.organizations.confirmLabel': 'Type the exact school name to confirm: {name}',
+  'platform.organizations.confirmInputLabel': 'School name',
+  'platform.organizations.confirmHint':
+    'The name must match exactly, including case, spaces and accents.',
+  'platform.organizations.deleteConfirm': 'Delete school permanently',
+  'platform.organizations.deleting': 'Deleting...',
+  'platform.organizations.receiptSaved':
+    'School deleted. The receipt was downloaded; keep it for 90 days, the lifetime of backup copies.',
+  'platform.organizations.downloadReceiptAgain': 'Download again',
+  'platform.organizations.reason.organization_has_machines':
+    'The school still has computers in its classrooms. Download its data before uninstalling or removing them from the panel; health reports of removed computers disappear within 30 days.',
+  'platform.organizations.reason.organization_has_stripe_billing':
+    'The school has Stripe billing records that must be kept for invoices. It cannot be deleted here.',
+  'platform.organizations.reason.organization_classroom_shared':
+    'One of its classrooms also belongs to another school. Unlink it from the other school first.',
+  'platform.organizations.reason.organization_group_shared':
+    'One of its groups also belongs to another school. Unlink it from the other school first.',
+  'platform.organizations.reason.organization_member_shared':
+    'One of its people also belongs to another school. Resolve that membership first.',
+  'platform.organizations.reason.organization_member_used_outside':
+    'A person from this school still appears in resources or history of another school. Unlink them from the other school first.',
+  'platform.organizations.reason.organization_group_used_by_foreign_classroom':
+    'Another school uses one of its groups in a classroom. Remove that group from the other school first.',
+  'platform.organizations.reason.organization_group_used_by_schedule':
+    'A schedule outside this school uses one of its groups. Remove that schedule first.',
+  'platform.organizations.reason.organization_group_used_by_exemption':
+    'A computer exemption outside this school uses one of its groups. Remove that exemption first.',
+  'platform.organizations.reason.organization_group_used_by_foreign_role':
+    'A role of someone outside this school uses one of its groups. Remove that group from the role first.',
+  'platform.organizations.reason.organization_group_used_by_foreign_push':
+    'A notification subscription of someone outside this school uses one of its groups. Remove it first.',
+  'platform.organizations.reason.organization_group_bound_outside':
+    'One of its group rules is bound to a classroom outside this school. Unbind it first.',
+  'platform.organizations.reason.foreign_rule_bound_to_classroom':
+    'A rule of another school is bound to one of its classrooms. Unbind or remove that rule first.',
+  'platform.organizations.reason.unknown':
+    'There is a pending dependency that prevents deletion. Check the school data first.',
   // --- Section: admin (organization admin banners and access requests) ---
   'admin.pendingUsersBanner': '{count} users waiting for approval',
   'admin.pendingUsersBanner.one': '{count} user waiting for approval',
@@ -1346,6 +1410,72 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'platform.auditActor.user': 'Usuario',
   'platform.auditTarget.manual_request': 'Solicitud manual',
   'platform.auditTarget.entitlement': 'Derecho de uso',
+  'platform.organizations': 'Centros',
+  'platform.organizations.searchLabel': 'Buscar centros para descargar sus datos o borrarlos',
+  'platform.organizations.searchPlaceholder':
+    'Buscar por nombre o id exacto (al menos 2 caracteres)',
+  'platform.organizations.searching': 'Buscando centros...',
+  'platform.organizations.noResults': 'Ningún centro coincide con la búsqueda.',
+  'platform.organizations.selectPrompt': 'Busca y elige un centro para ver su resumen.',
+  'platform.organizations.summaryTitle': 'Resumen',
+  'platform.organizations.loadingSummary': 'Cargando resumen...',
+  'platform.organizations.people': '{count} personas',
+  'platform.organizations.classroomsCount': '{count} aulas',
+  'platform.organizations.groupsCount': '{count} grupos',
+  'platform.organizations.rulesCount': '{count} reglas',
+  'platform.organizations.machinesCount': '{count} equipos',
+  'platform.organizations.requestsCount': '{count} solicitudes',
+  'platform.organizations.schedulesCount': '{count} horarios',
+  'platform.organizations.invitationsCount': '{count} invitaciones',
+  'platform.organizations.downloadData': 'Descargar datos',
+  'platform.organizations.downloadingData': 'Preparando descarga...',
+  'platform.organizations.deleteSchool': 'Borrar centro',
+  'platform.organizations.actionFailed': 'No se pudo completar la acción. Inténtalo de nuevo.',
+  'platform.organizations.loadError': 'No se pudo cargar el resumen del centro.',
+  'platform.organizations.deleteDialogTitle': 'Borrar centro',
+  'platform.organizations.deleteWarning':
+    'Se borrará el centro y todos sus datos para siempre. No se puede deshacer.',
+  'platform.organizations.deleteSummary':
+    'Se borrarán: {people} personas, {classrooms} aulas, {groups} grupos, {rules} reglas, {machines} equipos, {requests} solicitudes, {schedules} horarios y {invitations} invitaciones.',
+  'platform.organizations.blockedTitle': 'Este centro todavía no se puede borrar',
+  'platform.organizations.confirmLabel':
+    'Escribe el nombre exacto del centro para confirmar: {name}',
+  'platform.organizations.confirmInputLabel': 'Nombre del centro',
+  'platform.organizations.confirmHint':
+    'El nombre debe coincidir exactamente, con mayúsculas, espacios y tildes.',
+  'platform.organizations.deleteConfirm': 'Borrar centro para siempre',
+  'platform.organizations.deleting': 'Borrando...',
+  'platform.organizations.receiptSaved':
+    'Centro borrado. Se ha descargado el justificante; guárdalo 90 días, lo que duran las copias de seguridad.',
+  'platform.organizations.downloadReceiptAgain': 'Descargar otra vez',
+  'platform.organizations.reason.organization_has_machines':
+    'El centro todavía tiene equipos en sus aulas. Descarga sus datos antes de desinstalarlos o quitarlos desde el panel; los informes de equipos quitados desaparecen solos en un máximo de 30 días.',
+  'platform.organizations.reason.organization_has_stripe_billing':
+    'El centro tiene registros de pago con Stripe que hay que conservar para las facturas. No se puede borrar aquí.',
+  'platform.organizations.reason.organization_classroom_shared':
+    'Una de sus aulas también pertenece a otro centro. Desvincúlala del otro centro primero.',
+  'platform.organizations.reason.organization_group_shared':
+    'Uno de sus grupos también pertenece a otro centro. Desvincúlalo del otro centro primero.',
+  'platform.organizations.reason.organization_member_shared':
+    'Una de sus personas también pertenece a otro centro. Resuelve antes esa pertenencia.',
+  'platform.organizations.reason.organization_member_used_outside':
+    'Una persona de este centro todavía figura en recursos o historial de otro centro. Desvincúlala del otro centro primero.',
+  'platform.organizations.reason.organization_group_used_by_foreign_classroom':
+    'Otro centro usa uno de sus grupos en un aula. Quita ese grupo del otro centro primero.',
+  'platform.organizations.reason.organization_group_used_by_schedule':
+    'Un horario de fuera de este centro usa uno de sus grupos. Quita ese horario primero.',
+  'platform.organizations.reason.organization_group_used_by_exemption':
+    'Una excepción de equipo de fuera de este centro usa uno de sus grupos. Quita esa excepción primero.',
+  'platform.organizations.reason.organization_group_used_by_foreign_role':
+    'Un papel de alguien de fuera de este centro usa uno de sus grupos. Quita ese grupo del papel primero.',
+  'platform.organizations.reason.organization_group_used_by_foreign_push':
+    'Un aviso de alguien de fuera de este centro usa uno de sus grupos. Quítalo primero.',
+  'platform.organizations.reason.organization_group_bound_outside':
+    'Una regla de sus grupos está ligada a un aula de fuera de este centro. Deslígala primero.',
+  'platform.organizations.reason.foreign_rule_bound_to_classroom':
+    'Una regla de otro centro está ligada a una de sus aulas. Desliga o quita esa regla primero.',
+  'platform.organizations.reason.unknown':
+    'Hay una dependencia pendiente que impide el borrado. Revisa los datos del centro primero.',
   // --- Section (es): admin (organization admin banners and access requests) ---
   'platform.auditTarget.organization': 'Organización',
   'platform.auditAction.manual-request.approved': 'Solicitud manual aprobada',

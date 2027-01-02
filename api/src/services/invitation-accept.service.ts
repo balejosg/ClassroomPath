@@ -1,9 +1,10 @@
-import { eq, and } from 'drizzle-orm';
+import { asc, eq, and, inArray } from 'drizzle-orm';
 
 import { db } from '../db/index.js';
 import * as schema from '../db/schema.js';
 import { detachExclusiveTeacherFromClassrooms } from '../db/openpath-repos/classroom-exclusive-access.repo.js';
 import { generateId } from '../lib/id.js';
+import { refusal } from '../lib/trpc-errors.js';
 import { throwConflictOnUniqueViolation } from '../lib/pg-errors.js';
 import {
   SINGLE_ORG_MEMBERSHIP_MESSAGE,
@@ -33,6 +34,22 @@ export async function acceptOrganizationInvitation(params: {
       }
 
       const currentMembership = existingMemberships[0] ?? null;
+
+      const organizationIds = [
+        ...new Set([
+          params.organizationId,
+          ...(currentMembership ? [currentMembership.organizationId] : []),
+        ]),
+      ].sort();
+      const lockedOrganizations = await tx
+        .select({ id: schema.cpOrganizations.id })
+        .from(schema.cpOrganizations)
+        .where(inArray(schema.cpOrganizations.id, organizationIds))
+        .orderBy(asc(schema.cpOrganizations.id))
+        .for('key share');
+      if (!lockedOrganizations.some((row) => row.id === params.organizationId)) {
+        throw refusal('NOT_FOUND', 'Organization not found', 'organization_not_found');
+      }
 
       if (currentMembership?.organizationId === params.organizationId) {
         await tx

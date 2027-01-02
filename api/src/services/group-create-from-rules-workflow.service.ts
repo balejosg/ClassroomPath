@@ -1,4 +1,7 @@
+import { db } from '../db/index.js';
 import { getGroupById, type WhitelistGroupRow } from '../db/openpath-repos/groups.repo.js';
+import { deleteOrphanGroupWithoutLink } from '../db/openpath-repos/organization-privacy.repo.js';
+import { isPgForeignKeyViolation } from '../lib/pg-errors.js';
 import { publishWhitelistGroupChanged } from '../db/openpath-repos/publish.js';
 import { runUpstreamFirstProvisioningWorkflow } from '../lib/cross-system-workflow-engine.js';
 import type {
@@ -72,14 +75,25 @@ export async function runCreateOrganizationGroupFromRulesWorkflow(params: {
         return;
       }
 
-      await linkOrganizationGroup({
-        organizationId: params.organizationId,
-        actorUserId: params.actorUserId,
-        actorRole: params.actorRole,
-        groupId: state.group.id,
-        publicName: params.publicName,
-        visibility: params.visibility,
-      });
+      try {
+        await linkOrganizationGroup({
+          organizationId: params.organizationId,
+          actorUserId: params.actorUserId,
+          actorRole: params.actorRole,
+          groupId: state.group.id,
+          publicName: params.publicName,
+          visibility: params.visibility,
+        });
+      } catch (error) {
+        if (isPgForeignKeyViolation(error)) {
+          try {
+            await deleteOrphanGroupWithoutLink(db, state.group.id);
+          } catch {
+            // Never replace the original foreign-key failure.
+          }
+        }
+        throw error;
+      }
 
       return {
         organizationId: params.organizationId,

@@ -8,6 +8,7 @@ import {
   useRejectManualBillingRequest,
 } from '../lib/hooks';
 import { useClassroomPathI18n, type ClassroomPathT } from '../i18n/classroompath-i18n';
+import { PlatformOrganizationsSection } from './PlatformOrganizationsSection';
 
 type ResolutionNotes = Record<string, string>;
 
@@ -126,6 +127,8 @@ export function PlatformAdminPanel({ onLogout, onBackToOrganization }: PlatformA
           aria-label={t('platform.searchSchools')}
           placeholder={t('platform.searchSchools')}
         />
+
+        <PlatformOrganizationsSection />
 
         <Card className="p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">

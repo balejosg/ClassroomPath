@@ -78,6 +78,7 @@ export const ALLOWED_MESSAGES = [
   'Privacy retention cleanup finished',
   'Privacy retention table failed',
   'Privacy retention run failed',
+  'Privacy retention canary organization failed',
 ];
 
 const RE2_SPECIAL = /[\\^$.*+?()[\]{}|]/gu;

@@ -7,9 +7,20 @@ import { fileURLToPath } from 'node:url';
 // An administrator removing a machine must also record its token hash, so this
 // repo never deletes `machines` rows itself: it calls removeMachines from
 // domain-db. Deleting a classroom cascades to its machines, so it is guarded too.
+// deleteOrganizationClassrooms is the organization-deletion sibling: it runs
+// inside the caller's FOR UPDATE transaction after verifying no machines exist
+// or after removeOrganizationMachines recorded their tokens.
+// deleteOrphanClassroomWithoutLink only deletes a just-created classroom with
+// no organization link after a failed link insert, so it cannot have machines.
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 const SCANNED = ['api/src', 'api/scripts', 'scripts'];
-const EMPTY_CLASSROOM = 'api/src/db/openpath-repos/classrooms.repo.ts';
+const EXEMPT_FUNCTIONS = new Map<string, string[]>([
+  ['api/src/db/openpath-repos/classrooms.repo.ts', ['deleteClassroomById']],
+  [
+    'api/src/db/openpath-repos/organization-privacy.repo.ts',
+    ['deleteOrganizationClassrooms', 'deleteOrphanClassroomWithoutLink'],
+  ],
+]);
 
 const DELETIONS = [
   /\.delete\(\s*(?:\w+\.)?(?:machines|classrooms)\b/g,
@@ -63,13 +74,15 @@ describe('machine deletion guard', () => {
 
     for (const file of SCANNED.flatMap(sourceFiles)) {
       const source = readFileSync(path.join(repoRoot, file), 'utf8');
-      const range =
-        file === EMPTY_CLASSROOM ? functionRange(source, 'deleteClassroomById') : undefined;
-      let excused = 0;
+      const ranges = (EXEMPT_FUNCTIONS.get(file) ?? []).map((name) => functionRange(source, name));
+      const usedRanges = new Set<number>();
 
       for (const offset of findDeletions(source)) {
-        if (range && offset >= range[0] && offset < range[1] && excused === 0) {
-          excused += 1;
+        const rangeIndex = ranges.findIndex(
+          (range, index) => !usedRanges.has(index) && offset >= range[0] && offset < range[1]
+        );
+        if (rangeIndex >= 0) {
+          usedRanges.add(rangeIndex);
           continue;
         }
         const line = source.slice(0, offset).split('\n').length;

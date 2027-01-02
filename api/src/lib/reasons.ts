@@ -52,6 +52,32 @@ export const REASONS = {
   app_request_conflict: 'The application request clashes with its current state.',
   app_request_not_found: 'The application request does not exist.',
   platform_admin_not_deletable: 'A platform administrator account cannot be deleted.',
+  organization_not_found: 'The organization does not exist.',
+  organization_search_query_too_short: 'An organization search needs at least two characters.',
+  organization_confirmation_name_mismatch:
+    'The confirmation name does not exactly match the organization name.',
+  organization_has_machines: 'The organization still has machines in its classrooms.',
+  organization_has_stripe_billing: 'The organization has Stripe billing records that must be kept.',
+  organization_classroom_shared:
+    'A classroom of the organization also belongs to another organization.',
+  organization_group_shared: 'A group of the organization also belongs to another organization.',
+  organization_member_shared: 'A member of the organization also belongs to another organization.',
+  organization_member_used_outside:
+    'A member to be deleted still appears in resources or history of another organization.',
+  organization_group_used_by_foreign_classroom:
+    'A group of the organization is used by a classroom of another organization.',
+  organization_group_used_by_schedule:
+    'A group of the organization is used by a schedule outside the organization.',
+  organization_group_used_by_exemption:
+    'A group of the organization is used by a machine exemption outside the organization.',
+  organization_group_used_by_foreign_role:
+    'A group of the organization is used by a role of a person outside the organization.',
+  organization_group_used_by_foreign_push:
+    'A group of the organization is used by a notification subscription of a person outside the organization.',
+  organization_group_bound_outside:
+    'A rule of a group of the organization is bound to a classroom outside the organization.',
+  foreign_rule_bound_to_classroom:
+    'A rule of another organization is bound to a classroom of this organization.',
 } as const;
 
 export type Reason = keyof typeof REASONS;

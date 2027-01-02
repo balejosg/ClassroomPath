@@ -25,6 +25,24 @@ vi.mock('../../lib/hooks', () => ({
     mutate: mockReject,
     isPending: false,
   })),
+  usePlatformOrganizationSearch: vi.fn(() => ({
+    data: [],
+    isLoading: false,
+    isError: false,
+  })),
+  usePlatformOrganizationDeletionPreview: vi.fn(() => ({
+    data: null,
+    isLoading: false,
+    isError: false,
+  })),
+  usePlatformExportOrganization: vi.fn(() => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+  })),
+  usePlatformDeleteOrganization: vi.fn(() => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+  })),
 }));
 
 describe('PlatformAdminPanel', () => {

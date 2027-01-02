@@ -79,4 +79,9 @@ export const NON_TENANT_ALLOWLIST: ReadonlySet<string> = new Set<string>([
   'push.getVapidPublicKey',
   // contact (public website contact form)
   'contact.submit',
+  // platform (protectedProcedure + assertPlatformAdmin; global platform operation)
+  'platform.searchOrganizations',
+  'platform.previewOrganizationDeletion',
+  'platform.exportOrganization',
+  'platform.deleteOrganization',
 ]);

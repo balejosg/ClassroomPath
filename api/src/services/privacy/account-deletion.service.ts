@@ -146,6 +146,100 @@ export async function deleteUserAccountInTransaction(
   params: DeleteUserAccountParams
 ): Promise<DeleteUserAccountResult> {
   const now = params.now ?? new Date();
+
+  let lockedMemberships: Array<{
+    id: string;
+    userId: string;
+    organizationId: string;
+    role: string;
+  }> = [];
+  let lockedOrganizationId: string | null = null;
+
+  if (params.organizationId) {
+    const [organization] = await tx
+      .select({ id: schema.cpOrganizations.id })
+      .from(schema.cpOrganizations)
+      .where(eq(schema.cpOrganizations.id, params.organizationId))
+      .for('share')
+      .limit(1);
+    lockedOrganizationId = organization?.id ?? null;
+
+    lockedMemberships = await tx
+      .select({
+        id: schema.cpMemberships.id,
+        userId: schema.cpMemberships.userId,
+        organizationId: schema.cpMemberships.organizationId,
+        role: schema.cpMemberships.role,
+      })
+      .from(schema.cpMemberships)
+      .where(
+        and(
+          eq(schema.cpMemberships.organizationId, params.organizationId),
+          or(eq(schema.cpMemberships.userId, params.userId), eq(schema.cpMemberships.role, 'admin'))
+        )
+      )
+      .orderBy(asc(schema.cpMemberships.userId), asc(schema.cpMemberships.id))
+      .for('update');
+  } else {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const [initialMembership] = await tx
+        .select({ organizationId: schema.cpMemberships.organizationId })
+        .from(schema.cpMemberships)
+        .where(eq(schema.cpMemberships.userId, params.userId))
+        .limit(1);
+      if (!initialMembership) {
+        lockedMemberships = [];
+        lockedOrganizationId = null;
+        break;
+      }
+
+      const [organization] = await tx
+        .select({ id: schema.cpOrganizations.id })
+        .from(schema.cpOrganizations)
+        .where(eq(schema.cpOrganizations.id, initialMembership.organizationId))
+        .for('share')
+        .limit(1);
+      lockedOrganizationId = organization?.id ?? null;
+
+      const membershipRows = await tx
+        .select({
+          id: schema.cpMemberships.id,
+          userId: schema.cpMemberships.userId,
+          organizationId: schema.cpMemberships.organizationId,
+          role: schema.cpMemberships.role,
+        })
+        .from(schema.cpMemberships)
+        .where(eq(schema.cpMemberships.userId, params.userId))
+        .orderBy(asc(schema.cpMemberships.userId), asc(schema.cpMemberships.id))
+        .for('update');
+      if (membershipRows.length === 0) {
+        lockedMemberships = [];
+        break;
+      }
+
+      const currentOrganizationId = membershipRows[0]!.organizationId;
+      if (currentOrganizationId === initialMembership.organizationId) {
+        lockedMemberships = membershipRows;
+        break;
+      }
+
+      const [newOrganization] = await tx
+        .select({ id: schema.cpOrganizations.id })
+        .from(schema.cpOrganizations)
+        .where(eq(schema.cpOrganizations.id, currentOrganizationId))
+        .for('share')
+        .limit(1);
+      if (!newOrganization) {
+        lockedMemberships = membershipRows;
+        lockedOrganizationId = null;
+        break;
+      }
+      lockedOrganizationId = newOrganization.id;
+      lockedMemberships = membershipRows;
+      break;
+    }
+  }
+
   const user = await lockOpenPathUserForDeletion(tx, params.userId);
 
   if (!user) {
@@ -162,26 +256,10 @@ export async function deleteUserAccountInTransaction(
 
   let membership: { organizationId: string; role: string } | null = null;
   if (params.organizationId) {
-    // Lock the person's membership and every admin membership of the
-    // organization in the same order in every deletion so concurrent
-    // deletions cannot deadlock or both remove the last administrators.
-    const lockedMemberships = await tx
-      .select({
-        userId: schema.cpMemberships.userId,
-        organizationId: schema.cpMemberships.organizationId,
-        role: schema.cpMemberships.role,
-      })
-      .from(schema.cpMemberships)
-      .where(
-        and(
-          eq(schema.cpMemberships.organizationId, params.organizationId),
-          or(eq(schema.cpMemberships.userId, user.id), eq(schema.cpMemberships.role, 'admin'))
-        )
-      )
-      .orderBy(asc(schema.cpMemberships.userId))
-      .for('update');
-
-    const currentMembership = lockedMemberships.find((row) => row.userId === user.id) ?? null;
+    const currentMembership =
+      lockedMemberships.find(
+        (row) => row.userId === user.id && row.organizationId === params.organizationId
+      ) ?? null;
     if (!currentMembership) {
       throw new TRPCError({
         code: 'FORBIDDEN',
@@ -204,15 +282,11 @@ export async function deleteUserAccountInTransaction(
       role: currentMembership.role,
     };
   } else {
-    const [currentMembership] = await tx
-      .select({
-        organizationId: schema.cpMemberships.organizationId,
-        role: schema.cpMemberships.role,
-      })
-      .from(schema.cpMemberships)
-      .where(eq(schema.cpMemberships.userId, user.id))
-      .limit(1);
-    membership = currentMembership ?? null;
+    const currentMembership =
+      lockedMemberships.find((row) => row.userId === user.id) ?? lockedMemberships[0] ?? null;
+    membership = currentMembership
+      ? { organizationId: currentMembership.organizationId, role: currentMembership.role }
+      : null;
   }
 
   const organizationId = params.organizationId ?? membership?.organizationId ?? null;

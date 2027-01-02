@@ -249,6 +249,12 @@ void describe('privacy 12-month retention integration', { concurrency: 1 }, () =
         createdAt: AFTER_12_MONTHS,
       },
     ]);
+    // Register the two surviving names so the 30-day orphan-name step does
+    // not remove them; this test guards the 12-month boundary only.
+    await openpathDb.insert(openpathSchema.machines).values([
+      { id: 'machine_host_exact', hostname: 'host-exact', classroomId: 'class_ret' },
+      { id: 'machine_host_after', hostname: 'host-after', classroomId: 'class_ret' },
+    ]);
     await openpathDb.insert(openpathSchema.healthReports).values([
       { hostname: 'host-old', status: 'ok', reportedAt: BEFORE_12_MONTHS },
       { hostname: 'host-exact', status: 'ok', reportedAt: EXACTLY_12_MONTHS },

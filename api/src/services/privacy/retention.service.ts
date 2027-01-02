@@ -6,11 +6,23 @@ import { logger } from '../../lib/logger.js';
 import { pool } from '../../db/pool.js';
 import { isPlatformAdminEmail } from '../billing/billing-utils.js';
 import { deleteUserAccountInTransaction } from './account-deletion.service.js';
+import {
+  CANARY_CLEANUP_SINCE,
+  CANARY_CLEANUP_MAX_ORGANIZATIONS,
+  deleteCanaryOrganizations,
+} from './organization-deletion.service.js';
+
+export {
+  CANARY_CLEANUP_SINCE,
+  CANARY_CLEANUP_MAX_ORGANIZATIONS,
+} from './organization-deletion.service.js';
 
 /** Single retention period: no environment variable can change it. */
 export const RETENTION_MONTHS = 12;
 export const RETENTION_BATCH_SIZE = 100;
 export const RETENTION_ADVISORY_LOCK_KEY = 20270112;
+export const HEALTH_REPORT_ORPHAN_RETENTION_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export interface RetentionCounts {
   requests: number;
@@ -26,6 +38,10 @@ export interface RetentionRunResult {
   skipped: boolean;
   counts: RetentionCounts;
   failedTables: string[];
+  canaryOrganizationsDeleted: number;
+  canaryOrganizationsFailed: number;
+  canaryOrganizationsSkipped: number;
+  orphanHealthReportsDeleted: number;
 }
 
 function zeroCounts(): RetentionCounts {
@@ -72,6 +88,40 @@ async function deleteOlderInBatches(
       await tx.execute(sql`
         DELETE FROM ${sql.identifier(tableName)}
         WHERE ${sql.identifier(idColumn)}::text IN (${idParams})
+      `);
+      return ids.length;
+    });
+    total += deleted;
+    if (deleted === 0) return total;
+  }
+}
+
+async function deleteOrphanHealthReports(now: Date): Promise<number> {
+  const cutoff = new Date(now.getTime() - HEALTH_REPORT_ORPHAN_RETENTION_DAYS * DAY_MS);
+  let total = 0;
+  for (;;) {
+    const deleted = await db.transaction(async (tx) => {
+      const selected = await tx.execute<{ id: string }>(sql`
+        SELECT hr.id::text AS id
+        FROM health_reports hr
+        WHERE hr.reported_at < ${cutoff}
+          AND NOT EXISTS (
+            SELECT 1 FROM machines m
+            WHERE lower(m.hostname) = lower(hr.hostname)
+               OR lower(m.reported_hostname) = lower(hr.hostname)
+          )
+        ORDER BY hr.reported_at ASC, hr.id ASC
+        LIMIT ${RETENTION_BATCH_SIZE}
+      `);
+      const ids = selected.rows.map((row) => row.id);
+      if (ids.length === 0) return 0;
+      const idParams = sql.join(
+        ids.map((id) => sql`${id}::uuid`),
+        sql`, `
+      );
+      await tx.execute(sql`
+        DELETE FROM health_reports
+        WHERE id IN (${idParams})
       `);
       return ids.length;
     });
@@ -221,7 +271,15 @@ export async function runPrivacyRetention(now: Date = new Date()): Promise<Reten
     );
     locked = lockResult.rows[0]?.acquired === true;
     if (!locked) {
-      return { skipped: true, counts: zeroCounts(), failedTables: [] };
+      return {
+        skipped: true,
+        counts: zeroCounts(),
+        failedTables: [],
+        canaryOrganizationsDeleted: 0,
+        canaryOrganizationsFailed: 0,
+        canaryOrganizationsSkipped: 0,
+        orphanHealthReportsDeleted: 0,
+      };
     }
 
     const cutoff = retentionCutoff(now);
@@ -285,6 +343,19 @@ export async function runPrivacyRetention(now: Date = new Date()): Promise<Reten
     await runTableStep(failedTables, 'accounts', async () => {
       counts.accounts = await deleteOrphanAccounts(cutoff, now);
     });
+    let orphanHealthReportsDeleted = 0;
+    await runTableStep(failedTables, 'orphan_health_reports', async () => {
+      orphanHealthReportsDeleted = await deleteOrphanHealthReports(now);
+    });
+    let canaryOrganizationsDeleted = 0;
+    let canaryOrganizationsFailed = 0;
+    let canaryOrganizationsSkipped = 0;
+    await runTableStep(failedTables, 'canary_organizations', async () => {
+      const result = await deleteCanaryOrganizations(now);
+      canaryOrganizationsDeleted = result.deleted;
+      canaryOrganizationsFailed = result.failed;
+      canaryOrganizationsSkipped = result.skipped;
+    });
 
     logger.info('Privacy retention cleanup finished', {
       requests: counts.requests,
@@ -294,9 +365,21 @@ export async function runPrivacyRetention(now: Date = new Date()): Promise<Reten
       health_reports: counts.healthReports,
       invitations: counts.invitations,
       accounts: counts.accounts,
+      orphan_health_reports: orphanHealthReportsDeleted,
+      canary_organizations_deleted: canaryOrganizationsDeleted,
+      canary_organizations_failed: canaryOrganizationsFailed,
+      canary_organizations_skipped: canaryOrganizationsSkipped,
     });
 
-    return { skipped: false, counts, failedTables };
+    return {
+      skipped: false,
+      counts,
+      failedTables,
+      canaryOrganizationsDeleted,
+      canaryOrganizationsFailed,
+      canaryOrganizationsSkipped,
+      orphanHealthReportsDeleted,
+    };
   } finally {
     if (locked) {
       await releaseAdvisoryLock(client);

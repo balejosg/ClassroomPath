@@ -67,3 +67,28 @@ export function useApproveUser() {
 export function useRejectUser() {
   return cpTrpcReact.pendingUsers.reject.useMutation();
 }
+
+export function usePlatformOrganizationSearch(
+  query: string,
+  options: { enabled?: boolean; refetchOnWindowFocus?: boolean } = {}
+) {
+  return cpTrpcReact.platform.searchOrganizations.useQuery({ query }, options);
+}
+
+export function usePlatformOrganizationDeletionPreview(
+  organizationId: string | null,
+  options: { enabled?: boolean; refetchOnWindowFocus?: boolean } = {}
+) {
+  return cpTrpcReact.platform.previewOrganizationDeletion.useQuery(
+    { organizationId: organizationId ?? '' },
+    { ...options, enabled: Boolean(organizationId) && options.enabled !== false }
+  );
+}
+
+export function usePlatformExportOrganization() {
+  return cpTrpcReact.platform.exportOrganization.useMutation();
+}
+
+export function usePlatformDeleteOrganization() {
+  return cpTrpcReact.platform.deleteOrganization.useMutation();
+}

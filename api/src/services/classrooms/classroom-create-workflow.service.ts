@@ -7,6 +7,8 @@ import {
   getClassroomById,
   updateCaptivePortalDomainsIfSupported,
 } from '../../db/openpath-repos/classrooms.repo.js';
+import { deleteOrphanClassroomWithoutLink } from '../../db/openpath-repos/organization-privacy.repo.js';
+import { isPgForeignKeyViolation } from '../../lib/pg-errors.js';
 import * as schema from '../../db/schema.js';
 import { runUpstreamFirstProvisioningWorkflow } from '../../lib/cross-system-workflow-engine.js';
 import type {
@@ -80,11 +82,22 @@ export async function runCreateClassroomWorkflow(params: {
         .limit(1);
 
       if (existingLink.length === 0) {
-        await db.insert(schema.cpOrganizationClassrooms).values({
-          id: nanoid(),
-          organizationId: params.organizationId,
-          classroomId: state.classroom.id,
-        });
+        try {
+          await db.insert(schema.cpOrganizationClassrooms).values({
+            id: nanoid(),
+            organizationId: params.organizationId,
+            classroomId: state.classroom.id,
+          });
+        } catch (error) {
+          if (isPgForeignKeyViolation(error)) {
+            try {
+              await deleteOrphanClassroomWithoutLink(db, state.classroom.id);
+            } catch {
+              // Never replace the original foreign-key failure.
+            }
+          }
+          throw error;
+        }
       }
 
       return {

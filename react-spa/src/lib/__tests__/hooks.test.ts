@@ -16,6 +16,10 @@ const useBillingAuditTrailQuery = vi.fn();
 const usePendingUsersQuery = vi.fn();
 const useApproveUserMutation = vi.fn();
 const useRejectUserMutation = vi.fn();
+const usePlatformOrganizationSearchQuery = vi.fn();
+const usePlatformOrganizationDeletionPreviewQuery = vi.fn();
+const usePlatformExportOrganizationMutation = vi.fn();
+const usePlatformDeleteOrganizationMutation = vi.fn();
 
 vi.mock('../dual-trpc-provider', () => ({
   cpTrpcReact: {
@@ -42,6 +46,12 @@ vi.mock('../dual-trpc-provider', () => ({
       list: { useQuery: usePendingUsersQuery },
       approve: { useMutation: useApproveUserMutation },
       reject: { useMutation: useRejectUserMutation },
+    },
+    platform: {
+      searchOrganizations: { useQuery: usePlatformOrganizationSearchQuery },
+      previewOrganizationDeletion: { useQuery: usePlatformOrganizationDeletionPreviewQuery },
+      exportOrganization: { useMutation: usePlatformExportOrganizationMutation },
+      deleteOrganization: { useMutation: usePlatformDeleteOrganizationMutation },
     },
   },
 }));
@@ -109,5 +119,32 @@ describe('hook wrappers', () => {
     expect(usePendingUsersQuery).toHaveBeenCalledWith(undefined, pendingOptions);
     expect(useApproveUserMutation).toHaveBeenCalledTimes(1);
     expect(useRejectUserMutation).toHaveBeenCalledTimes(1);
+  });
+
+  it('forwards platform organization hooks to the tRPC client', async () => {
+    const hooks = await import('../hooks');
+    const searchOptions = { enabled: true, refetchOnWindowFocus: false };
+    const previewOptions = { enabled: true };
+
+    hooks.usePlatformOrganizationSearch('colegio', searchOptions);
+    hooks.usePlatformOrganizationDeletionPreview('org_1', previewOptions);
+    hooks.usePlatformOrganizationDeletionPreview(null, previewOptions);
+    hooks.usePlatformExportOrganization();
+    hooks.usePlatformDeleteOrganization();
+
+    expect(usePlatformOrganizationSearchQuery).toHaveBeenCalledWith(
+      { query: 'colegio' },
+      searchOptions
+    );
+    expect(usePlatformOrganizationDeletionPreviewQuery).toHaveBeenCalledWith(
+      { organizationId: 'org_1' },
+      { ...previewOptions, enabled: true }
+    );
+    expect(usePlatformOrganizationDeletionPreviewQuery).toHaveBeenCalledWith(
+      { organizationId: '' },
+      { ...previewOptions, enabled: false }
+    );
+    expect(usePlatformExportOrganizationMutation).toHaveBeenCalledTimes(1);
+    expect(usePlatformDeleteOrganizationMutation).toHaveBeenCalledTimes(1);
   });
 });

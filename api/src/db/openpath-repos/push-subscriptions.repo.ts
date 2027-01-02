@@ -90,6 +90,31 @@ export async function removeGroupIdFromAllSubscriptions(
   return updated.length;
 }
 
+export async function removeGroupIdFromSubscriptionsForUsers(
+  groupId: string,
+  userIds: readonly string[],
+  executor: Pick<typeof openpathDb, 'update'> = openpathDb
+): Promise<number> {
+  const normalizedUserIds = [
+    ...new Set(userIds.filter((userId) => typeof userId === 'string' && userId.length > 0)),
+  ];
+  if (normalizedUserIds.length === 0) return 0;
+  const updated = await executor
+    .update(pushSubscriptions)
+    .set({
+      groupIds: sql`array_remove(${pushSubscriptions.groupIds}, ${groupId}::text)`,
+    })
+    .where(
+      and(
+        sql`${pushSubscriptions.groupIds} @> ARRAY[${groupId}]::text[]`,
+        inArray(pushSubscriptions.userId, normalizedUserIds)
+      )
+    )
+    .returning({ id: pushSubscriptions.id });
+
+  return updated.length;
+}
+
 export async function deleteAllSubscriptionsOwnedBy(userId: string): Promise<number> {
   const deleted = await openpathDb
     .delete(pushSubscriptions)
