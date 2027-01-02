@@ -90,7 +90,7 @@ describe('log hygiene', () => {
     assert.doesNotMatch(output, /machine-token-value|teacher@example\.com/);
   });
 
-  it('returns the manual verification link and hides PII when the expiry date is invalid', async () => {
+  it('omits the verification link for normal addresses and hides PII when the expiry date is invalid', async () => {
     process.env.PUBLIC_URL = 'https://classroompath.test';
     process.env.RESEND_API_KEY = 're_test_123';
     process.env.RESEND_FROM_EMAIL = 'noreply@classroompath.test';
@@ -107,11 +107,32 @@ describe('log hygiene', () => {
     });
 
     assert.equal(result?.emailSent, false);
+    assert.equal(Object.hasOwn(result ?? {}, 'verificationUrl'), false);
+    assert.doesNotMatch(output, /Ana Secreta|ana\.secreta@example\.com|token-secreto|https?:\/\//);
+  });
+
+  it('keeps the token and link out of logs even for reserved test recipients', async () => {
+    process.env.PUBLIC_URL = 'https://classroompath.test';
+    process.env.RESEND_API_KEY = 're_test_123';
+    process.env.RESEND_FROM_EMAIL = 'noreply@classroompath.test';
+    delete process.env.CP_FAKE_EMAIL_DELIVERY;
+    let result: Awaited<ReturnType<typeof deliverEmailVerification>> | undefined;
+
+    const output = await captureLogLines(async () => {
+      result = await deliverEmailVerification({
+        email: 'ana.secreta@test.local',
+        name: 'Ana Secreta',
+        verificationToken: 'token-secreto',
+        verificationExpiresAt: 'not-a-date',
+      });
+    });
+
+    assert.equal(result?.emailSent, false);
     assert.equal(
       result?.verificationUrl,
-      'https://classroompath.test/login?email=ana.secreta%40example.com&token=token-secreto'
+      'https://classroompath.test/login?email=ana.secreta%40test.local&token=token-secreto'
     );
-    assert.doesNotMatch(output, /Ana Secreta|ana\.secreta@example\.com|token-secreto|https?:\/\//);
+    assert.doesNotMatch(output, /Ana Secreta|ana\.secreta@test\.local|token-secreto|https?:\/\//);
   });
 
   it('keeps the address out of the log when a verification email fails', async () => {
@@ -134,6 +155,7 @@ describe('log hygiene', () => {
 
     assert.equal(result?.email, 'teacher@example.com');
     assert.equal(result?.emailSent, false);
+    assert.equal(Object.hasOwn(result ?? {}, 'verificationUrl'), false);
     assert.match(output, /\[REDACTED\]/);
     assert.doesNotMatch(output, /teacher@example\.com/);
   });

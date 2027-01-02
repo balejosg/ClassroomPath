@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -15,6 +16,13 @@ function trpcResult(data: unknown) {
 }
 
 describe('generate-staging-windows-installer', () => {
+  test('defaults generated canary accounts to the reserved test.local domain', () => {
+    const source = readFileSync(scriptPath, 'utf8');
+
+    assert.match(source, /op-staging-canary-\$\{suffix\}@test\.local/);
+    assert.doesNotMatch(source, /op-staging-canary-\$\{suffix\}@example\.invalid/);
+  });
+
   test('explains that reusable installers need an organization admin service account', async () => {
     const server = createServer((request, response) => {
       const url = request.url ?? '';
@@ -45,7 +53,7 @@ describe('generate-staging-windows-installer', () => {
         env: {
           ...process.env,
           STAGING_PUBLIC_URL: `http://127.0.0.1:${port}`,
-          CANARY_EMAIL: 'canary@example.invalid',
+          CANARY_EMAIL: 'canary@test.local',
           CANARY_PASSWORD: 'not-a-real-secret',
           CLASSROOM_ID: 'classroom-1',
           OUTPUT_PATH: '/dev/null',

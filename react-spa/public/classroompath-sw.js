@@ -31,15 +31,23 @@ function buildLoginPath(nextPath) {
   return `/login?next=${encodeURIComponent(resolveInternalPath(nextPath, '/domain-requests'))}`;
 }
 
-async function refreshAppSession() {
-  const response = await fetch('/cp/trpc/auth.refresh', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'include',
-    body: JSON.stringify({ json: { clientMode: 'app' } }),
-  });
+let refreshAppSessionPromise = null;
 
-  return response.ok;
+async function refreshAppSession() {
+  if (refreshAppSessionPromise === null) {
+    refreshAppSessionPromise = fetch('/cp/trpc/auth.refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ clientMode: 'app' }),
+    })
+      .then((response) => response.ok)
+      .finally(() => {
+        refreshAppSessionPromise = null;
+      });
+  }
+
+  return refreshAppSessionPromise;
 }
 
 async function openClientWindow(path) {

@@ -8,6 +8,7 @@ import { setClassroomPathTestLocale } from '../../test/locale';
 
 const mockRegisterMutateAsync = vi.fn();
 const mockGoogleSignupMutateAsync = vi.fn();
+const mockResendVerificationMutateAsync = vi.fn();
 const mockPersistSession = vi.fn();
 const mockReportError = vi.fn();
 
@@ -37,6 +38,12 @@ vi.mock('../../lib/dual-trpc-provider', () => ({
       googleSignup: {
         useMutation: vi.fn(() => ({
           mutateAsync: mockGoogleSignupMutateAsync,
+          isPending: false,
+        })),
+      },
+      generateEmailVerificationToken: {
+        useMutation: vi.fn(() => ({
+          mutateAsync: mockResendVerificationMutateAsync,
           isPending: false,
         })),
       },
@@ -91,6 +98,11 @@ describe('Register View', () => {
         email: 'test@example.com',
         name: 'Test User',
       },
+    });
+    mockResendVerificationMutateAsync.mockResolvedValue({
+      email: 'test@example.com',
+      emailSent: true,
+      verificationRequired: true,
     });
   });
 
@@ -264,7 +276,7 @@ describe('Register View', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows the manual verification link when delivery could not be confirmed', async () => {
+  it('shows the contact message and no manual link when the email cannot be sent', async () => {
     mockRegisterMutateAsync.mockResolvedValue({
       email: 'test@example.com',
       emailSent: false,
@@ -273,33 +285,66 @@ describe('Register View', () => {
     });
 
     render(<Register onLoginClick={mockOnLoginClick} onAuthenticated={mockOnAuthenticated} />);
-
-    fireEvent.change(screen.getByPlaceholderText('usuario@dominio.com'), {
-      target: { value: 'test@example.com' },
-    });
-    fireEvent.change(screen.getByPlaceholderText('Tu nombre completo'), {
-      target: { value: 'Test User' },
-    });
-    fireEvent.change(screen.getAllByPlaceholderText('••••••••')[0], {
-      target: { value: 'StrongPassword1' },
-    });
-    fireEvent.change(screen.getAllByPlaceholderText('••••••••')[1], {
-      target: { value: 'StrongPassword1' },
-    });
-    fireEvent.click(screen.getByLabelText(/Acepto los/));
+    fillValidRegistrationForm();
     fireEvent.click(screen.getByRole('button', { name: /registrarse/i }));
 
-    expect(await screen.findByText('Enlace manual de verificación')).toBeInTheDocument();
     expect(
-      screen.getByText(
-        'No pudimos confirmar la entrega del correo a test@example.com. Usa el enlace manual de abajo.'
+      await screen.findByText(
+        'No hemos podido enviar el correo a test@example.com. Inténtalo otra vez dentro de unos minutos o escríbenos a hola@classroompath.eu.'
       )
     ).toBeInTheDocument();
+    expect(screen.queryByText('Enlace manual de verificación')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('register-manual-verification-link')).not.toBeInTheDocument();
+    expect(screen.queryByText(/token=abc123/)).not.toBeInTheDocument();
+  });
+
+  it('shows the localized delivery failure message in English without a manual link', async () => {
+    setClassroomPathTestLocale('en');
+    mockRegisterMutateAsync.mockResolvedValue({
+      email: 'test@example.com',
+      emailSent: false,
+      verificationRequired: true,
+      verificationUrl: 'https://classroompath.local/login?token=abc123',
+    });
+
+    render(<Register onLoginClick={mockOnLoginClick} onAuthenticated={mockOnAuthenticated} />);
+    fillValidRegistrationForm();
+    fireEvent.click(screen.getByTestId('register-submit'));
+
     expect(
-      screen.getByRole('link', {
-        name: 'https://classroompath.local/login?email=test%40example.com&token=abc123',
-      })
+      await screen.findByText(
+        'We could not send the email to test@example.com. Try again in a few minutes or write to us at hola@classroompath.eu.'
+      )
     ).toBeInTheDocument();
+    expect(screen.queryByTestId('register-manual-verification-link')).not.toBeInTheDocument();
+  });
+
+  it('lets the user request another verification email from registration', async () => {
+    mockResendVerificationMutateAsync.mockResolvedValue({
+      email: 'test@example.com',
+      emailSent: false,
+      verificationRequired: true,
+      verificationUrl: 'https://classroompath.local/login?token=abc123',
+    });
+
+    render(<Register onLoginClick={mockOnLoginClick} onAuthenticated={mockOnAuthenticated} />);
+    fillValidRegistrationForm();
+    fireEvent.click(screen.getByRole('button', { name: /registrarse/i }));
+
+    expect(await screen.findByText('Revisa tu correo')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('register-resend-verification'));
+
+    await waitFor(() => {
+      expect(mockResendVerificationMutateAsync).toHaveBeenCalledWith({
+        email: 'test@example.com',
+      });
+    });
+    expect(
+      await screen.findByText(
+        'No hemos podido enviar el correo a test@example.com. Inténtalo otra vez dentro de unos minutos o escríbenos a hola@classroompath.eu.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('register-manual-verification-link')).not.toBeInTheDocument();
   });
 
   it('reports registration failures without showing the server message', async () => {

@@ -78,26 +78,8 @@ export async function registerUser(page: Page, user: TestUser): Promise<void> {
   }
 
   const verificationLocator = page.getByText('Revisa tu correo');
-  const manualVerificationLink = page.getByTestId('register-manual-verification-link');
-  const verificationScreenVisible = await verificationLocator
-    .waitFor({ state: 'visible', timeout: 5000 })
-    .then(() => true)
-    .catch(() => false);
-
-  if (verificationScreenVisible) {
-    const manualLinkVisible = await manualVerificationLink
-      .waitFor({ state: 'visible', timeout: 5000 })
-      .then(() => true)
-      .catch(() => false);
-
-    if (manualLinkVisible) {
-      await manualVerificationLink.click();
-    } else {
-      await page.goto(verificationUrl);
-    }
-  } else {
-    await page.goto(verificationUrl);
-  }
+  await verificationLocator.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+  await page.goto(verificationUrl);
 
   await page.getByTestId('login-email').waitFor({ state: 'visible', timeout: 10000 });
   await page

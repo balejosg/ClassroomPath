@@ -15,6 +15,7 @@ import {
   type MockEmailDelivery,
 } from '@classroompath/testkit';
 import { closeConnection, db, schema } from '../../src/db/index.js';
+import { computeSessionCredential } from '../../src/lib/session-credential.js';
 import { openpathDb, openpathSchema } from '../../src/db/openpath.js';
 import { resolveCurrentGroup } from '@openpath/shared';
 import {
@@ -48,6 +49,7 @@ let mockReadyMode: 'ready' | 'degraded' | 'unavailable' = 'ready';
 let mockSystemInfoMode: 'healthy' | 'database-down' | 'unavailable' = 'healthy';
 let mockApiTokensListMode: 'ok' | 'unavailable' = 'ok';
 let mockLogoutMode: 'ok' | 'unavailable' = 'ok';
+let mockGoogleLoginMode: 'ok' | 'unavailable' = 'ok';
 
 interface MockOpenPathRoleInfo {
   role: string;
@@ -658,14 +660,23 @@ async function ensureMockOpenPathServer(): Promise<string> {
   });
 
   app.post('/trpc/auth.googleLogin', async (req, res) => {
+    if (mockGoogleLoginMode === 'unavailable') {
+      return res.status(503).json({
+        error: {
+          message: 'Mock Google login unavailable',
+          code: 'SERVICE_UNAVAILABLE',
+        },
+      });
+    }
+
     if (
       req.body?.idToken === 'new-google-signup-token' ||
       req.body?.idToken === 'existing-email-google-signup-token'
     ) {
-      const email =
-        req.body?.idToken === 'new-google-signup-token'
-          ? 'new-google-signup@test.local'
-          : 'existing-email-google-signup@test.local';
+      const isNewSignup = req.body?.idToken === 'new-google-signup-token';
+      const email = isNewSignup
+        ? 'new-google-signup@test.local'
+        : 'existing-email-google-signup@test.local';
       const [user] = await openpathDb
         .select({
           id: openpathSchema.users.id,
@@ -683,6 +694,17 @@ async function ensureMockOpenPathServer(): Promise<string> {
             code: 'FORBIDDEN',
           },
         });
+      }
+
+      if (!isNewSignup) {
+        await openpathDb
+          .update(openpathSchema.users)
+          .set({
+            googleId: 'existing-email-google-signup-sub',
+            emailVerified: true,
+            passwordHash: null,
+          })
+          .where(eq(openpathSchema.users.id, user.id));
       }
 
       const accessToken = signToken({
@@ -888,6 +910,79 @@ async function ensureMockOpenPathServer(): Promise<string> {
     res.json({ result: { data: [] } });
   });
 
+  app.post('/trpc/auth.refresh', (req, res) => {
+    const body = req.body as { refreshToken?: unknown } | undefined;
+    const refreshToken = typeof body?.refreshToken === 'string' ? body.refreshToken : '';
+    if (
+      !refreshToken ||
+      refreshToken === 'invalid-refresh-token' ||
+      revokedMockTokens.has(refreshToken)
+    ) {
+      return res.status(401).json({
+        error: {
+          message: 'Invalid refresh token',
+          code: 'UNAUTHORIZED',
+        },
+      });
+    }
+
+    let decoded: jwt.JwtPayload | null = null;
+    try {
+      decoded = jwt.verify(refreshToken, process.env.JWT_SECRET ?? '', {
+        issuer: 'openpath-api',
+      }) as jwt.JwtPayload;
+    } catch {
+      return res.status(401).json({
+        error: {
+          message: 'Invalid refresh token',
+          code: 'UNAUTHORIZED',
+        },
+      });
+    }
+
+    if (decoded.type !== 'refresh' || typeof decoded.sub !== 'string') {
+      return res.status(401).json({
+        error: {
+          message: 'Invalid refresh token',
+          code: 'UNAUTHORIZED',
+        },
+      });
+    }
+
+    revokedMockTokens.add(refreshToken);
+    const userId = decoded.sub;
+    const accessToken = signToken({
+      userId,
+      email: `${userId}@test.local`,
+      name: 'Refreshed User',
+      roles: [],
+    });
+    const nextRefreshToken = signToken({
+      userId,
+      email: `${userId}@test.local`,
+      name: 'Refreshed User',
+      roles: [],
+      type: 'refresh',
+    });
+
+    return res.json({
+      result: {
+        data: {
+          accessToken,
+          refreshToken: nextRefreshToken,
+          tokenType: 'Bearer',
+          expiresIn: 3600,
+          user: {
+            id: userId,
+            email: `${userId}@test.local`,
+            name: 'Refreshed User',
+            roles: [],
+          },
+        },
+      },
+    });
+  });
+
   app.post('/trpc/auth.logout', (req, res) => {
     if (mockLogoutMode === 'unavailable') {
       return res.status(503).json({
@@ -932,7 +1027,42 @@ async function ensureMockOpenPathServer(): Promise<string> {
       });
     }
 
-    res.json({ result: { data: { success: true } } });
+    if (body.newPassword === 'LegacyPassword123!') {
+      res.json({ result: { data: { success: true } } });
+      return;
+    }
+
+    const decoded = jwt.decode(authHeader.slice(7)) as jwt.JwtPayload | null;
+    const userId = typeof decoded?.sub === 'string' ? decoded.sub : 'change-password-user';
+    const email = typeof decoded?.email === 'string' ? decoded.email : 'change-password@test.local';
+    const name = typeof decoded?.name === 'string' ? decoded.name : 'Change Password User';
+    const accessToken = signToken({
+      userId,
+      email,
+      name,
+      roles: [],
+    });
+    const refreshToken = signToken({
+      userId,
+      email,
+      name,
+      roles: [],
+      type: 'refresh',
+    });
+
+    res.json({
+      result: {
+        data: {
+          success: true,
+          accessToken,
+          refreshToken,
+          expiresIn: 3600,
+          tokenType: 'Bearer',
+          sessionTransport: 'token',
+          user: { id: userId, email, name, roles: [] },
+        },
+      },
+    });
   });
 
   app.post('/trpc/auth.resetPassword', (req, res) => {
@@ -1019,12 +1149,17 @@ export function setMockOpenPathLogoutMode(mode: typeof mockLogoutMode): void {
   mockLogoutMode = mode;
 }
 
+export function setMockOpenPathGoogleLoginMode(mode: typeof mockGoogleLoginMode): void {
+  mockGoogleLoginMode = mode;
+}
+
 export function resetMockOpenPathUpstreamState(): void {
   revokedMockTokens.clear();
   mockVerificationTokens.clear();
   mockReadyMode = 'ready';
   mockSystemInfoMode = 'healthy';
   mockLogoutMode = 'ok';
+  mockGoogleLoginMode = 'ok';
   mockApiTokensListMode = 'ok';
   resetMockEmailDeliveries();
 }
@@ -1035,6 +1170,7 @@ export function signToken(params: {
   email: string;
   name: string;
   roles: unknown[];
+  cred?: string;
   expiresIn?: string | number;
   issuer?: string;
   type?: 'access' | 'refresh';
@@ -1056,6 +1192,14 @@ export function signToken(params: {
     payload.name = params.name;
     payload.roles = params.roles;
   }
+
+  payload.cred =
+    params.cred ??
+    computeSessionCredential({
+      id: params.userId,
+      passwordHash: 'hashed',
+      googleId: null,
+    });
 
   return jwt.sign(payload, jwtSecret, {
     issuer: params.issuer ?? 'openpath-api',

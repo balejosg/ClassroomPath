@@ -7,6 +7,7 @@ import { afterEach, describe, it, mock } from 'node:test';
 import { logger } from '../src/lib/logger.js';
 import {
   EmailDeliveryProviderError,
+  isReservedTestRecipient,
   sendTransactionalEmail,
 } from '../src/services/email.service.js';
 
@@ -45,6 +46,37 @@ afterEach(() => {
 });
 
 describe('email.service', () => {
+  it('recognizes only exact reserved test domains', () => {
+    for (const address of [
+      'a@test.local',
+      'a@classroompath.test',
+      '  A@TEST.LOCAL  ',
+      'User@ClassRoomPath.Test',
+    ]) {
+      assert.equal(isReservedTestRecipient(address), true, address);
+    }
+
+    for (const address of [
+      'a@test.local.example.com',
+      'a@evil-test.local',
+      '"x@test.local"@example.com',
+      'a@sub.test.local',
+      'a@test.local@example.com',
+      'a@test.local@test.local',
+      'user@test.local@classroompath.test',
+      'a@b@c@test.local',
+      'a@test.local.evil',
+      'a@classroompath.test.example.com',
+      'a@evil-classroompath.test',
+      'a @test.local',
+      '@test.local',
+      'test.local',
+      'a@example.com',
+    ]) {
+      assert.equal(isReservedTestRecipient(address), false, address);
+    }
+  });
+
   it('returns disabled delivery when Resend credentials are missing', async () => {
     delete process.env.RESEND_API_KEY;
     delete process.env.RESEND_FROM_EMAIL;

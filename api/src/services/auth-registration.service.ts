@@ -24,7 +24,6 @@ import {
   getAuthUserByEmail,
   getAuthUserByGoogleId,
   insertUser,
-  updateUser,
 } from '../db/openpath-repos/users.repo.js';
 import { generateId } from '../lib/id.js';
 import { logger } from '../lib/logger.js';
@@ -104,6 +103,13 @@ async function verifyGoogleIdentity(idToken: string): Promise<GoogleIdentity> {
       });
     }
 
+    if (payload.email_verified !== true) {
+      throw new TRPCError({
+        code: 'UNAUTHORIZED',
+        message: 'Google account email is not verified',
+      });
+    }
+
     const email = normalizeEmailAddress(payload.email);
 
     return {
@@ -158,17 +164,7 @@ async function ensureOpenPathGoogleUser(identity: GoogleIdentity): Promise<OpenP
       });
     }
 
-    await updateUser(emailUser.id, {
-      googleId: identity.googleId,
-      emailVerified: true,
-      updatedAt: new Date(),
-    });
-
-    return {
-      ...emailUser,
-      googleId: identity.googleId,
-      emailVerified: true,
-    };
+    return emailUser;
   }
 
   const createdUser = await insertUser({

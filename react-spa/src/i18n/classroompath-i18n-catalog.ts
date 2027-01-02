@@ -228,7 +228,7 @@ export const classroomPathI18nEn = {
   'auth.login.enterEmailForVerification': 'Enter your email to resend verification',
   'auth.login.verificationSent': 'We sent you a new verification link.',
   'auth.login.verificationDeliveryUnconfirmed':
-    'We could not confirm email delivery. Use the manual link.',
+    'We could not send the email to {email}. Try again in a few minutes or write to us at {contact}.',
   'auth.login.resendFailed': 'Could not resend verification',
   'auth.login.requiresVerification': 'You must verify your email before signing in.',
   'auth.login.invalidCredentials': 'Invalid credentials or connection error',
@@ -238,11 +238,11 @@ export const classroomPathI18nEn = {
   'auth.login.alreadyVerified': 'This email is already verified. You can sign in.',
   'auth.login.googleForbidden':
     'You cannot sign in with this Google account. Sign up first or ask your administrator to review it.',
-  'auth.login.manualVerificationLink': 'Manual verification link',
   'auth.login.resendVerification': 'Resend verification',
   'auth.register.title': 'Create account',
   'auth.register.reviewEmail': 'Check your email',
-  'auth.register.manualVerificationLink': 'Manual verification link',
+  'auth.register.resendVerification': 'Resend verification',
+  'auth.register.resendFailed': 'Could not resend verification',
   'auth.register.goToLogin': 'Go to sign in',
   'auth.register.fullName.placeholder': 'Your full name',
   'auth.register.acceptTermsPrefix': 'I accept the',
@@ -254,7 +254,7 @@ export const classroomPathI18nEn = {
   'auth.register.googleFailed': 'Could not continue with Google',
   'auth.register.linkSent': 'We sent a verification link to {email}.',
   'auth.register.linkUnconfirmed':
-    'We could not confirm that the email reached {email}. Use the manual link below.',
+    'We could not send the email to {email}. Try again in a few minutes or write to us at {contact}.',
   'auth.register.emailExists':
     'An account with this email already exists. Sign in or recover your password.',
   'auth.register.googleForbidden':
@@ -1084,7 +1084,7 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'auth.login.enterEmailForVerification': 'Introduce tu correo para reenviar la verificación',
   'auth.login.verificationSent': 'Te hemos enviado un nuevo enlace de verificación.',
   'auth.login.verificationDeliveryUnconfirmed':
-    'No hemos podido confirmar la entrega del correo. Usa el enlace manual.',
+    'No hemos podido enviar el correo a {email}. Inténtalo otra vez dentro de unos minutos o escríbenos a {contact}.',
   'auth.login.resendFailed': 'No se pudo reenviar la verificación',
   'auth.login.requiresVerification': 'Debes verificar tu correo antes de iniciar sesión.',
   'auth.login.invalidCredentials': 'Credenciales inválidas o error de conexión',
@@ -1094,11 +1094,11 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'auth.login.alreadyVerified': 'Este correo ya está verificado. Ya puedes iniciar sesión.',
   'auth.login.googleForbidden':
     'No puedes entrar con esta cuenta de Google. Regístrate primero o pide a tu administrador que la revise.',
-  'auth.login.manualVerificationLink': 'Enlace manual de verificación',
   'auth.login.resendVerification': 'Reenviar verificación',
   'auth.register.title': 'Crear cuenta',
   'auth.register.reviewEmail': 'Revisa tu correo',
-  'auth.register.manualVerificationLink': 'Enlace manual de verificación',
+  'auth.register.resendVerification': 'Reenviar verificación',
+  'auth.register.resendFailed': 'No se pudo reenviar la verificación',
   'auth.register.goToLogin': 'Ir a iniciar sesión',
   'auth.register.fullName.placeholder': 'Tu nombre completo',
   'auth.register.acceptTermsPrefix': 'Acepto los',
@@ -1110,7 +1110,7 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'auth.register.googleFailed': 'No se pudo continuar con Google',
   'auth.register.linkSent': 'Enviamos un enlace de verificación a {email}.',
   'auth.register.linkUnconfirmed':
-    'No pudimos confirmar la entrega del correo a {email}. Usa el enlace manual de abajo.',
+    'No hemos podido enviar el correo a {email}. Inténtalo otra vez dentro de unos minutos o escríbenos a {contact}.',
   'auth.register.emailExists':
     'Ya existe una cuenta con este correo. Inicia sesión o recupera la contraseña.',
   'auth.register.googleForbidden':

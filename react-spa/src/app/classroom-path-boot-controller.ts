@@ -197,6 +197,32 @@ export function installReportErrorSink<Sink>(args: {
   };
 }
 
+let inFlightSessionRefresh: Promise<unknown> | null = null;
+
+function refreshSessionOnce(
+  refresh: (input: { clientMode?: SessionClientMode }) => Promise<unknown>
+): Promise<unknown> {
+  if (inFlightSessionRefresh !== null) {
+    return inFlightSessionRefresh;
+  }
+
+  const pending = refresh({ clientMode: getSessionClientMode() });
+  inFlightSessionRefresh = pending;
+  pending.then(
+    () => {
+      if (inFlightSessionRefresh === pending) {
+        inFlightSessionRefresh = null;
+      }
+    },
+    () => {
+      if (inFlightSessionRefresh === pending) {
+        inFlightSessionRefresh = null;
+      }
+    }
+  );
+  return pending;
+}
+
 export function installUnauthorizedRefreshHandler(args: {
   refresh: (input: { clientMode?: SessionClientMode }) => Promise<unknown>;
   persistSession: (input: { user?: unknown }) => void;
@@ -204,9 +230,7 @@ export function installUnauthorizedRefreshHandler(args: {
 }): () => void {
   args.setUnauthorizedResponseHandler(async () => {
     try {
-      const payload = await args.refresh({
-        clientMode: getSessionClientMode(),
-      });
+      const payload = await refreshSessionOnce(args.refresh);
       args.persistSession({ user: extractSessionUser(payload) });
       return 'retry';
     } catch {
@@ -276,9 +300,7 @@ export async function refreshOnboardingSession(args: {
   refetch: () => void;
 }): Promise<'refetched' | 'failed'> {
   try {
-    const payload = await args.refreshSession({
-      clientMode: getSessionClientMode(),
-    });
+    const payload = await refreshSessionOnce(args.refreshSession);
     args.persistSession({ user: extractSessionUser(payload) });
     args.refetch();
     return 'refetched';

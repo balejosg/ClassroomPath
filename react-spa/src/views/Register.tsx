@@ -21,7 +21,6 @@ import {
   normalizeEmailAddress,
   normalizeVerificationDeliveryState,
   persistAuthSession,
-  shouldShowManualVerificationLink,
   type VerificationDeliveryState,
 } from './auth-helpers';
 
@@ -42,9 +41,11 @@ export function Register({ onLoginClick, onAuthenticated }: Props) {
   const [registrationState, setRegistrationState] = useState<VerificationDeliveryState | null>(
     null
   );
+  const [resendError, setResendError] = useState('');
 
   const registerMutation = cpTrpcReact.auth.register.useMutation();
   const googleSignupMutation = cpTrpcReact.auth.googleSignup.useMutation();
+  const resendVerificationMutation = cpTrpcReact.auth.generateEmailVerificationToken.useMutation();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -140,11 +141,40 @@ export function Register({ onLoginClick, onAuthenticated }: Props) {
     }
   };
 
-  const isBusy = registerMutation.isPending || googleSignupMutation.isPending;
+  const handleResendVerification = async () => {
+    if (!registrationState) return;
+
+    setResendError('');
+    try {
+      const delivery = normalizeVerificationDeliveryState(
+        await resendVerificationMutation.mutateAsync({ email: registrationState.email }),
+        registrationState.email
+      );
+      setRegistrationState(delivery);
+    } catch (err) {
+      setResendError(
+        getTrpcErrorMessage(
+          err,
+          {
+            TOO_MANY_REQUESTS: t('auth.error.tooManyAttempts'),
+          },
+          t('auth.register.resendFailed')
+        )
+      );
+      reportError('Failed to resend email verification', err, {
+        action: 'resend-email-verification',
+        userRole: 'anonymous',
+        email: registrationState.email,
+      });
+    }
+  };
+
+  const isBusy =
+    registerMutation.isPending ||
+    googleSignupMutation.isPending ||
+    resendVerificationMutation.isPending;
 
   if (registrationState) {
-    const shouldShowVerificationLink = shouldShowManualVerificationLink(registrationState);
-
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50 p-4">
         <Card className="w-full max-w-md p-8">
@@ -160,22 +190,23 @@ export function Register({ onLoginClick, onAuthenticated }: Props) {
             {getVerificationDeliveryMessage(registrationState, t)}
           </p>
 
-          {shouldShowVerificationLink ? (
-            <div className="mt-6 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm">
-              <p className="font-medium text-amber-900">
-                {t('auth.register.manualVerificationLink')}
-              </p>
-              <a
-                data-testid="register-manual-verification-link"
-                href={registrationState.verificationUrl}
-                className="mt-2 block break-all text-blue-600 hover:underline"
-              >
-                {registrationState.verificationUrl}
-              </a>
-            </div>
+          {resendError ? (
+            <div className="mt-4 rounded-md bg-red-100 p-3 text-sm text-red-700">{resendError}</div>
           ) : null}
 
-          <Button type="button" onClick={onLoginClick} className="mt-6 w-full cursor-pointer">
+          <Button
+            type="button"
+            data-testid="register-resend-verification"
+            onClick={() => void handleResendVerification()}
+            disabled={resendVerificationMutation.isPending}
+            className="mt-6 w-full cursor-pointer"
+          >
+            {resendVerificationMutation.isPending
+              ? t('app.common.processing')
+              : t('auth.register.resendVerification')}
+          </Button>
+
+          <Button type="button" onClick={onLoginClick} className="mt-3 w-full cursor-pointer">
             {t('auth.register.goToLogin')}
           </Button>
         </Card>

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { PUBLIC_CONTACT_EMAIL } from '@classroompath/contracts';
 import { Mail, Lock, ArrowRight, Loader2 } from 'lucide-react';
 import GoogleLoginButton from '../components/GoogleLoginButton';
 import { cpTrpcReact } from '../lib/dual-trpc-provider';
@@ -11,7 +12,6 @@ import {
   normalizeEmailAddress,
   normalizeVerificationDeliveryState,
   persistAuthSession,
-  shouldShowManualVerificationLink,
 } from './auth-helpers';
 
 interface LoginProps {
@@ -31,7 +31,6 @@ export function Login({ onLogin, onNavigateToRegister, onNavigateToResetPassword
   const [info, setInfo] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [verificationUrl, setVerificationUrl] = useState('');
   const [showResendVerification, setShowResendVerification] = useState(false);
   const [isVerifyingFromLink, setIsVerifyingFromLink] = useState(false);
   const handledVerificationLinkRef = useRef(false);
@@ -51,7 +50,6 @@ export function Login({ onLogin, onNavigateToRegister, onNavigateToResetPassword
     setEmail(normalizedEmail);
     setError('');
     setInfo(t('auth.login.verifyingEmail'));
-    setVerificationUrl('');
     setShowResendVerification(false);
     setIsVerifyingFromLink(true);
 
@@ -103,7 +101,6 @@ export function Login({ onLogin, onNavigateToRegister, onNavigateToResetPassword
 
     setError('');
     setInfo('');
-    setVerificationUrl('');
 
     try {
       const delivery = normalizeVerificationDeliveryState(
@@ -113,13 +110,13 @@ export function Login({ onLogin, onNavigateToRegister, onNavigateToResetPassword
         normalizedEmail
       );
       setShowResendVerification(true);
-      setVerificationUrl(
-        shouldShowManualVerificationLink(delivery) ? delivery.verificationUrl : ''
-      );
       setInfo(
         delivery.emailSent
           ? t('auth.login.verificationSent')
-          : t('auth.login.verificationDeliveryUnconfirmed')
+          : t('auth.login.verificationDeliveryUnconfirmed', {
+              email: delivery.email,
+              contact: PUBLIC_CONTACT_EMAIL,
+            })
       );
     } catch (err) {
       setError(
@@ -144,7 +141,6 @@ export function Login({ onLogin, onNavigateToRegister, onNavigateToResetPassword
     e.preventDefault();
     setError('');
     setInfo('');
-    setVerificationUrl('');
 
     const normalizedEmail = normalizeEmailAddress(email);
     setEmail(normalizedEmail);
@@ -179,7 +175,6 @@ export function Login({ onLogin, onNavigateToRegister, onNavigateToResetPassword
   const handleGoogleSuccess = async (idToken: string) => {
     setError('');
     setInfo('');
-    setVerificationUrl('');
     setShowResendVerification(false);
     try {
       const result = await googleLoginMutation.mutateAsync({
@@ -224,18 +219,6 @@ export function Login({ onLogin, onNavigateToRegister, onNavigateToResetPassword
             {info}
           </div>
         )}
-
-        {verificationUrl ? (
-          <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">
-            <p className="font-semibold text-amber-900">{t('auth.login.manualVerificationLink')}</p>
-            <a
-              href={verificationUrl}
-              className="mt-2 block break-all text-blue-600 hover:underline"
-            >
-              {verificationUrl}
-            </a>
-          </div>
-        ) : null}
 
         <form onSubmit={handleSubmit} className="space-y-5">
           <div>

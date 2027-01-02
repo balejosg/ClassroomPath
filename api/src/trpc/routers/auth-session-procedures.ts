@@ -3,7 +3,6 @@ import { TRPCError } from '@trpc/server';
 
 import { protectedProcedure, publicProcedure } from '../trpc.js';
 import {
-  forwardOpenPathAuthProcedure,
   forwardOpenPathSessionMutation,
   getOpenPathMeProfile,
   logoutOpenPathSession,
@@ -111,20 +110,26 @@ export const authSessionProcedures = {
         newPassword: z.string().min(8),
       })
     )
-    .mutation(async ({ input, ctx }) =>
-      forwardOpenPathAuthProcedure({
+    .mutation(async ({ input, ctx }) => {
+      const cookieHeader =
+        typeof ctx.req.headers.cookie === 'string' ? ctx.req.headers.cookie : undefined;
+      const clientMode = parseSessionClientMode(cookieHeader) ?? 'web';
+
+      return forwardOpenPathSessionMutation({
         procedure: 'auth.changePassword',
         req: ctx.req,
+        res: ctx.res,
         token: ctx.token,
         includeAuth: true,
         input,
+        session: { clientMode },
         defaultErrorCode: 'BAD_REQUEST',
         upstreamFailureMessage: 'Password change failed',
         unavailableMessage: 'Authentication service unavailable',
-      })
-    ),
+      });
+    }),
 
-  logout: protectedProcedure.mutation(async ({ ctx }) =>
+  logout: publicProcedure.mutation(async ({ ctx }) =>
     logoutOpenPathSession({
       req: ctx.req,
       res: ctx.res,

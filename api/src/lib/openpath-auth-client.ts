@@ -77,6 +77,10 @@ export async function logoutOpenPathSession(params: {
       unavailableMessage: 'Authentication service unavailable',
     });
   } catch (error) {
+    if (error instanceof TRPCError && error.code === 'UNAUTHORIZED') {
+      return { success: true };
+    }
+
     logger.error('Upstream logout revocation failed', {
       requestId: typeof params.req.requestId === 'string' ? params.req.requestId : undefined,
       error: error instanceof Error ? error.message : String(error),

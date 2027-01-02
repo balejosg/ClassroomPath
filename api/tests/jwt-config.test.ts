@@ -89,6 +89,8 @@ describe('ClassroomPath JWT configuration', () => {
         id: 'teacher-1',
         email: 'teacher@example.com',
         name: 'Teacher Example',
+        passwordHash: 'hash',
+        googleId: null,
       },
       []
     );
@@ -96,5 +98,10 @@ describe('ClassroomPath JWT configuration', () => {
     assert.strictEqual(tokens.expiresIn, '17m');
     assertTokenLifetime(tokens.accessToken, process.env.JWT_SECRET, 'access', 17 * 60);
     assertTokenLifetime(tokens.refreshToken, process.env.JWT_SECRET, 'refresh', 9 * 24 * 60 * 60);
+    const access = jwt.verify(tokens.accessToken, process.env.JWT_SECRET!) as jwt.JwtPayload;
+    const refresh = jwt.verify(tokens.refreshToken, process.env.JWT_SECRET!) as jwt.JwtPayload;
+    assert.equal(typeof access.cred, 'string');
+    assert.equal(typeof refresh.cred, 'string');
+    assert.ok(String(access.cred).length > 0);
   });
 });

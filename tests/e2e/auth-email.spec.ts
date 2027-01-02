@@ -32,7 +32,6 @@ type VerificationResponse = {
 const VERIFICATION_SUBJECT = 'Verifica tu correo de ClassroomPath';
 const RESET_SUBJECT = 'Restablece tu acceso a ClassroomPath';
 const BASE_URL = new URL(process.env.BASE_URL ?? 'http://localhost:5173');
-const EXPECT_MANUAL_VERIFICATION_LINK = ['localhost', '127.0.0.1'].includes(BASE_URL.hostname);
 const USE_LOCAL_SINK_LINK_READER = process.env.E2E_REAL_EMAIL !== '1';
 
 test.describe.serial('Auth email delivery UAT', () => {
@@ -75,13 +74,7 @@ test.describe.serial('Auth email delivery UAT', () => {
         expect(payload.emailSent).toBe(true);
 
         await expect(page.getByText('Revisa tu correo')).toBeVisible({ timeout: 10000 });
-        if (EXPECT_MANUAL_VERIFICATION_LINK) {
-          await expect(page.getByTestId('register-manual-verification-link')).toBeVisible({
-            timeout: 10000,
-          });
-        } else {
-          await expect(page.getByTestId('register-manual-verification-link')).toHaveCount(0);
-        }
+        await expect(page.getByTestId('register-manual-verification-link')).toHaveCount(0);
 
         return payload;
       } catch (error) {
@@ -312,13 +305,7 @@ test.describe.serial('Auth email delivery UAT', () => {
     await expect(page.getByText(/Te enviamos un nuevo enlace de verificacion/i)).toBeVisible({
       timeout: 10000,
     });
-    if (EXPECT_MANUAL_VERIFICATION_LINK) {
-      await expect(page.getByText('Enlace manual de verificacion')).toBeVisible({
-        timeout: 10000,
-      });
-    } else {
-      await expect(page.getByText('Enlace manual de verificacion')).toHaveCount(0);
-    }
+    await expect(page.getByText('Enlace manual de verificacion')).toHaveCount(0);
 
     const resentLink = await waitForDeliveryLink(mailbox, {
       subjectIncludes: VERIFICATION_SUBJECT,

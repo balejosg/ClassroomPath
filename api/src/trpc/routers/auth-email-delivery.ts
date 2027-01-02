@@ -14,13 +14,13 @@ import {
 import { renderEmail } from '../../lib/email-layout.js';
 import { logger } from '../../lib/logger.js';
 import { scrubLogText } from '../../openpath/request-log.js';
-import { sendTransactionalEmail } from '../../services/email.service.js';
+import { isReservedTestRecipient, sendTransactionalEmail } from '../../services/email.service.js';
 
 export interface EmailVerificationDeliveryResult {
   email: string;
   verificationRequired: true;
   emailSent: boolean;
-  verificationUrl: string;
+  verificationUrl?: string;
   verificationExpiresAt: string;
 }
 
@@ -147,13 +147,18 @@ export async function deliverEmailVerification(params: {
     });
   }
 
-  return {
+  const result: EmailVerificationDeliveryResult = {
     email: params.email,
     verificationRequired: true,
     emailSent,
-    verificationUrl,
     verificationExpiresAt: params.verificationExpiresAt,
   };
+
+  if (isReservedTestRecipient(params.email)) {
+    result.verificationUrl = verificationUrl;
+  }
+
+  return result;
 }
 
 export async function issueEmailVerificationDelivery(params: {

@@ -10,7 +10,6 @@ const mockResendVerificationMutateAsync = vi.fn();
 const mockVerifyEmailMutateAsync = vi.fn();
 const mockPersistSession = vi.fn();
 const mockReportError = vi.fn();
-const mockShouldShowManualVerificationLink = vi.fn();
 
 vi.mock('../../components/GoogleLoginButton', () => ({
   default: ({
@@ -65,17 +64,6 @@ vi.mock('../../lib/reportError', () => ({
   reportError: (...args: unknown[]) => mockReportError(...args),
 }));
 
-vi.mock('../auth-helpers', async () => {
-  const actual = await vi.importActual<typeof import('../auth-helpers')>('../auth-helpers');
-
-  return {
-    ...actual,
-    shouldShowManualVerificationLink: (
-      ...args: Parameters<typeof actual.shouldShowManualVerificationLink>
-    ) => mockShouldShowManualVerificationLink(...args),
-  };
-});
-
 function trpcError(code: string, message: string) {
   return { data: { code }, message };
 }
@@ -85,7 +73,6 @@ describe('Login View', () => {
     setClassroomPathTestLocale('es');
     vi.clearAllMocks();
     window.history.pushState({}, '', '/login');
-    mockShouldShowManualVerificationLink.mockReturnValue(false);
     mockResendVerificationMutateAsync.mockResolvedValue({
       email: 'teacher@example.com',
       emailSent: true,
@@ -213,11 +200,10 @@ describe('Login View', () => {
     expect(screen.queryByText('Enlace manual de verificación')).not.toBeInTheDocument();
   });
 
-  it('shows a manual verification link when resend delivery cannot be confirmed', async () => {
+  it('shows the contact message and no manual link when resend delivery fails', async () => {
     mockLoginMutateAsync.mockRejectedValue(
       new Error('Email verification required before signing in')
     );
-    mockShouldShowManualVerificationLink.mockReturnValue(true);
     mockResendVerificationMutateAsync.mockResolvedValue({
       email: 'teacher@example.com',
       emailSent: false,
@@ -238,10 +224,11 @@ describe('Login View', () => {
 
     expect(
       await screen.findByText(
-        'No hemos podido confirmar la entrega del correo. Usa el enlace manual.'
+        'No hemos podido enviar el correo a teacher@example.com. Inténtalo otra vez dentro de unos minutos o escríbenos a hola@classroompath.eu.'
       )
     ).toBeVisible();
-    expect(await screen.findByText('Enlace manual de verificación')).toBeVisible();
+    expect(screen.queryByText('Enlace manual de verificación')).not.toBeInTheDocument();
+    expect(screen.queryByText(/token=abc/)).not.toBeInTheDocument();
   });
 
   it('verifies the email automatically when the login route receives a token', async () => {

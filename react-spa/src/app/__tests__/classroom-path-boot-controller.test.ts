@@ -198,6 +198,69 @@ describe('classroom-path-boot-controller', () => {
     expect(setUnauthorizedResponseHandler).toHaveBeenLastCalledWith(null);
   });
 
+  it('shares one refresh request across concurrent unauthorized responses', async () => {
+    const installedHandlers: Array<(() => Promise<'retry' | false>) | null> = [];
+    let resolveRefresh!: (value: unknown) => void;
+    const refresh = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveRefresh = resolve;
+        })
+    );
+    const persistSession = vi.fn();
+    const setUnauthorizedResponseHandler = vi.fn((next) => {
+      installedHandlers.push(next);
+    });
+
+    const cleanup = installUnauthorizedRefreshHandler({
+      refresh,
+      persistSession,
+      setUnauthorizedResponseHandler,
+    });
+    const handler = installedHandlers[0];
+    if (!handler) throw new Error('expected unauthorized response handler');
+
+    const first = handler();
+    const second = handler();
+    const third = handler();
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledWith({ clientMode: 'web' });
+
+    resolveRefresh({ user: { id: 'user_shared' } });
+    await expect(Promise.all([first, second, third])).resolves.toEqual(['retry', 'retry', 'retry']);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(persistSession).toHaveBeenCalledTimes(3);
+
+    cleanup();
+  });
+
+  it('clears the shared refresh after a failure so a later attempt can retry', async () => {
+    const installedHandlers: Array<(() => Promise<'retry' | false>) | null> = [];
+    const refresh = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('expired'))
+      .mockResolvedValueOnce({ user: { id: 'user_retry' } });
+    const persistSession = vi.fn();
+    const setUnauthorizedResponseHandler = vi.fn((next) => {
+      installedHandlers.push(next);
+    });
+
+    const cleanup = installUnauthorizedRefreshHandler({
+      refresh,
+      persistSession,
+      setUnauthorizedResponseHandler,
+    });
+    const handler = installedHandlers[0];
+    if (!handler) throw new Error('expected unauthorized response handler');
+
+    await expect(handler()).resolves.toBe(false);
+    await expect(handler()).resolves.toBe('retry');
+    expect(refresh).toHaveBeenCalledTimes(2);
+
+    cleanup();
+  });
+
   it('preserves pending invitation acceptance and onboarding refresh effects', async () => {
     const acceptPendingInvitationMutation = vi.fn().mockResolvedValue({ user: { id: 'accepted' } });
     const refreshSession = vi.fn().mockResolvedValue({ user: { id: 'refreshed' } });

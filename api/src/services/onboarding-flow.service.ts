@@ -5,6 +5,7 @@ import { TRPCError } from '@trpc/server';
 import { db, schema } from '../db/index.js';
 import { config } from '../config.js';
 import * as jwt from '../lib/jwt.js';
+import { verifySessionCredential } from '../lib/session-credential.js';
 import { storeSessionFromPayload } from '../lib/session-cookies.js';
 import type { SessionClientMode } from '../lib/session-cookies.js';
 import { apiCopy } from '../lib/api-content.js';
@@ -29,6 +30,7 @@ export async function listAvailableOrganizations() {
 export async function createOrganizationSession(params: {
   name: string;
   userId: string;
+  token: string | null;
   res: Pick<Response, 'cookie'>;
   clientMode: SessionClientMode;
 }) {
@@ -42,12 +44,21 @@ export async function createOrganizationSession(params: {
   await onboardingService.assertCanStartOnboarding(params.userId);
 
   const result = await onboardingService.createOrganization(params.name, params.userId);
-  const user = await openpathUsers.getUserById(params.userId);
+  const user = await openpathUsers.getSessionUserById(params.userId);
 
   if (!user) {
     throw new TRPCError({
       code: 'INTERNAL_SERVER_ERROR',
       message: 'User not found after organization creation',
+    });
+  }
+
+  // OpenPath already validated this request token; decode it only to compare
+  // its credential with the same account row used to sign the new session.
+  if (!verifySessionCredential(params.token, user)) {
+    throw new TRPCError({
+      code: 'UNAUTHORIZED',
+      message: 'The session is no longer valid. Please sign in again.',
     });
   }
 

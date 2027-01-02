@@ -99,7 +99,7 @@ export function createTestUser(overrides: Partial<TestUser> = {}): TestUser {
   const random = Math.random().toString(36).substring(2, 8);
   const runtime = createE2EWorkerRuntime();
   return {
-    email: `test-${runtime.scopeToken}-${timestamp}-${random}@e2e-classroompath.local`,
+    email: `test-${runtime.scopeToken}-${timestamp}-${random}@test.local`,
     password: 'SecurePassword123!',
     name: `${prefixWorkerScopedLabel('E2E User', runtime)} ${timestamp}`,
     ...overrides,

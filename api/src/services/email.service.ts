@@ -38,9 +38,23 @@ export function getProviderErrorName(body: string): string | undefined {
   }
 }
 
-function isReservedTestRecipient(to: string): boolean {
+export function isReservedTestRecipient(to: string): boolean {
   const normalized = to.trim().toLowerCase();
-  return normalized.endsWith('@test.local') || normalized.endsWith('@classroompath.test');
+  if (normalized.length === 0 || /\s/u.test(normalized)) {
+    return false;
+  }
+
+  if (normalized.indexOf('@') !== normalized.lastIndexOf('@')) {
+    return false;
+  }
+
+  const at = normalized.lastIndexOf('@');
+  if (at <= 0) {
+    return false;
+  }
+
+  const domain = normalized.slice(at + 1);
+  return domain === 'test.local' || domain === 'classroompath.test';
 }
 
 export function formatResendFromAddress(fromEmail: string): string {

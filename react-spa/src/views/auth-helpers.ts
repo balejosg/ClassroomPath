@@ -1,3 +1,5 @@
+import { PUBLIC_CONTACT_EMAIL } from '@classroompath/contracts';
+
 import { persistSession } from '../lib/auth-storage';
 import type { ClassroomPathT } from '../i18n/classroompath-i18n';
 
@@ -5,7 +7,6 @@ export type AuthResultWithUser = { user: unknown };
 export type VerificationDeliveryState = {
   email: string;
   emailSent: boolean;
-  verificationUrl: string;
 };
 
 type PasswordSetupValidationOptions = {
@@ -17,8 +18,6 @@ type PasswordSetupValidationOptions = {
   termsRequiredMessage: string;
   passwordPolicy?: (password: string) => boolean;
 };
-
-const LOCAL_DEV_HOSTNAMES = new Set(['localhost', '127.0.0.1']);
 
 export function isAuthResultWithUser(value: unknown): value is AuthResultWithUser {
   return typeof value === 'object' && value !== null && 'user' in value;
@@ -42,19 +41,7 @@ export function normalizeVerificationDeliveryState(
   return {
     email: typeof candidate?.email === 'string' ? candidate.email : fallbackEmail,
     emailSent: candidate?.emailSent === true,
-    verificationUrl:
-      typeof candidate?.verificationUrl === 'string' ? candidate.verificationUrl : '',
   };
-}
-
-export function shouldShowManualVerificationLink(
-  delivery: Pick<VerificationDeliveryState, 'emailSent' | 'verificationUrl'>,
-  hostname = typeof window !== 'undefined' ? window.location.hostname : ''
-): boolean {
-  return (
-    delivery.verificationUrl.length > 0 &&
-    (!delivery.emailSent || LOCAL_DEV_HOSTNAMES.has(hostname))
-  );
 }
 
 export function getVerificationDeliveryMessage(
@@ -63,7 +50,10 @@ export function getVerificationDeliveryMessage(
 ): string {
   return delivery.emailSent
     ? t('auth.register.linkSent', { email: delivery.email })
-    : t('auth.register.linkUnconfirmed', { email: delivery.email });
+    : t('auth.register.linkUnconfirmed', {
+        email: delivery.email,
+        contact: PUBLIC_CONTACT_EMAIL,
+      });
 }
 
 export function getPasswordSetupError(options: PasswordSetupValidationOptions): string | null {

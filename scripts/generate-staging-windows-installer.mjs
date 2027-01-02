@@ -120,7 +120,7 @@ function sha256(bytes) {
 
 async function bootstrapAccount(session) {
   const suffix = `${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`;
-  const email = (process.env.CANARY_EMAIL ?? `op-staging-canary-${suffix}@example.invalid`).trim();
+  const email = (process.env.CANARY_EMAIL ?? `op-staging-canary-${suffix}@test.local`).trim();
   const secret = process.env.CANARY_PASSWORD?.trim() || password();
   const name = 'OpenPath Staging Canary';
 

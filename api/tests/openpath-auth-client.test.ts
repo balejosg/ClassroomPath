@@ -209,6 +209,34 @@ describe('openpath-auth-client', () => {
     );
   });
 
+  it('treats an upstream unauthorized logout as already closed and clears cookies', async () => {
+    process.env.OPENPATH_API_URL = 'http://example.test';
+    const cookieCalls: Array<{ name: string; value: string }> = [];
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ error: { message: 'Invalid token' } }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      });
+
+    const result = await logoutOpenPathSession({
+      req: { headers: {} },
+      res: {
+        cookie(name: string, value: string) {
+          cookieCalls.push({ name, value });
+        },
+      } as Pick<Response, 'cookie'>,
+      token: 'invalid-token',
+      refreshToken: 'refresh-token',
+    });
+
+    assert.deepStrictEqual(result, { success: true });
+    assert.deepStrictEqual(
+      cookieCalls.map((cookie) => cookie.name).sort(),
+      [ACCESS_COOKIE_NAME, REFRESH_COOKIE_NAME, SESSION_MODE_COOKIE_NAME].sort()
+    );
+    assert.ok(cookieCalls.every((cookie) => cookie.value === ''));
+  });
+
   it('clears cookies and returns an explicit degraded error when upstream logout revocation fails', async () => {
     process.env.OPENPATH_API_URL = 'http://example.test';
     const cookieCalls: Array<{ name: string; value: string }> = [];
@@ -221,8 +249,8 @@ describe('openpath-auth-client', () => {
       );
       seenBody = String(init?.body ?? '');
 
-      return new Response(JSON.stringify({ error: { message: 'Token already revoked' } }), {
-        status: 401,
+      return new Response(JSON.stringify({ error: { message: 'Logout unavailable' } }), {
+        status: 503,
         headers: { 'Content-Type': 'application/json' },
       });
     };

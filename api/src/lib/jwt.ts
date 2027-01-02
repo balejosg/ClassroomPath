@@ -1,7 +1,8 @@
 import jwt, { type SignOptions } from 'jsonwebtoken';
 import { config } from '../config.js';
 import type { RoleInfo } from './openpath-roles.js';
-import type { User } from '../db/openpath-repos/users.repo.js';
+import type { SessionUser } from '../db/openpath-repos/users.repo.js';
+import { computeSessionCredential } from './session-credential.js';
 
 export interface TokensResult {
   accessToken: string;
@@ -14,7 +15,8 @@ const JWT_EXPIRES_IN = process.env.JWT_ACCESS_EXPIRY ?? process.env.JWT_EXPIRES_
 const JWT_REFRESH_EXPIRES_IN =
   process.env.JWT_REFRESH_EXPIRY ?? process.env.JWT_REFRESH_EXPIRES_IN ?? '30d';
 
-export function generateTokens(user: User, roles: RoleInfo[]): TokensResult {
+export function generateTokens(user: SessionUser, roles: RoleInfo[]): TokensResult {
+  const cred = computeSessionCredential(user);
   const accessPayload = {
     sub: user.id,
     email: user.email,
@@ -24,11 +26,13 @@ export function generateTokens(user: User, roles: RoleInfo[]): TokensResult {
       groupIds: r.groupIds,
     })),
     type: 'access',
+    cred,
   };
 
   const refreshPayload = {
     sub: user.id,
     type: 'refresh',
+    cred,
   };
 
   const accessToken = jwt.sign(accessPayload, config.jwtSecret, {

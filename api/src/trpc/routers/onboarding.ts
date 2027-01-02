@@ -34,6 +34,7 @@ export const onboardingRouter = router({
       createOrganizationSession({
         name: input.name,
         userId: ctx.user.sub,
+        token: ctx.token,
         res: ctx.res,
         clientMode:
           parseSessionClientMode(

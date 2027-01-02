@@ -35,6 +35,27 @@ export async function getUserById(id: string): Promise<User | null> {
   return result[0] ?? null;
 }
 
+export interface SessionUser extends User {
+  passwordHash: string | null;
+  googleId: string | null;
+}
+
+export async function getSessionUserById(id: string): Promise<SessionUser | null> {
+  const [row] = await openpathDb
+    .select({
+      id: openpathSchema.users.id,
+      email: openpathSchema.users.email,
+      name: openpathSchema.users.name,
+      passwordHash: openpathSchema.users.passwordHash,
+      googleId: openpathSchema.users.googleId,
+    })
+    .from(openpathSchema.users)
+    .where(eq(openpathSchema.users.id, id))
+    .limit(1);
+
+  return row ?? null;
+}
+
 export async function getUserByEmail(email: string): Promise<User | undefined> {
   const result = await openpathDb
     .select({

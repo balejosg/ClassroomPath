@@ -2,7 +2,7 @@
 
 > Status: maintained
 > Applies to: ClassroomPath gateway auth/session behavior
-> Last verified: 2026-04-13
+> Last verified: 2027-01-01
 > Source of truth: `docs/SESSION_SECURITY_MODEL.md`
 
 Source files:
@@ -58,11 +58,14 @@ Gateway hardening also applies:
 
 ## Login, Refresh, And Logout
 
-- `/cp/trpc/auth.login`, `/cp/trpc/auth.refresh`, and Google auth session mutations forward to upstream OpenPath and store session cookies through the gateway
+- `/cp/trpc/auth.login`, `/cp/trpc/auth.refresh`, `/cp/trpc/auth.changePassword`, and Google auth session mutations forward to upstream OpenPath and store session cookies through the gateway
+- changing the password stores the new session cookies returned by OpenPath and strips both tokens from the browser response; if the upstream response carries no session, the request still succeeds as before
 - the SPA uses `/cp/trpc/auth.refresh` to recover from an expired access token while the refresh cookie remains valid
+- concurrent rejected OpenPath requests share a single refresh request; a rejected session returns to the sign-in screen instead of starting repeated refreshes, including in the installed app service worker
 - installed app sessions pass `clientMode=app` so refresh persistence remains 30 days
-- `/cp/trpc/auth.logout` always clears local cookies
+- `/cp/trpc/auth.logout` always clears local cookies, including when the session is already invalid; an upstream unauthorized response means there is nothing left to revoke
 - if upstream logout revocation fails, the gateway returns `SERVICE_UNAVAILABLE` instead of silently claiming success
+- OpenPath invalidates sessions when the account password or linked Google identity changes, so changing or resetting a password or completing a first Google link cuts previous sessions
 
 ## Verification And Recovery Links
 
@@ -70,11 +73,12 @@ Email verification links are generated server-side and delivered through the ema
 
 Current behavior:
 
-- the backend always returns a `verificationUrl` in the delivery payload
-- the frontend only exposes the manual verification link when email delivery could not be confirmed or when running on localhost-style development hosts
+- the delivery payload includes `verificationUrl` only for reserved test recipients on the exact `@test.local` or `@classroompath.test` domains
+- for every other recipient the field is omitted from the response, whether delivery succeeds or fails and in every delivery mode
+- the login and registration screens never display a verification URL or manual link; if delivery fails they show the localized message with the contact address and keep a resend action available
+- errors, logs, and telemetry do not include verification links or tokens
 
-That means the current implementation reduces casual exposure of secret-bearing links in the normal path,
-but it does not claim that verification URLs are never exposed under any condition.
+The verification link therefore travels only through the email delivery channel for real recipients.
 
 ## Frontend Telemetry
 
@@ -91,4 +95,4 @@ The payload includes:
 
 - cookie sessions still depend on correct `CORS_ORIGINS` and `PUBLIC_URL` configuration
 - application-level rollback does not imply rollback of email or auth side effects already triggered
-- the current UI still conditionally exposes manual verification links in delivery-failure or localhost scenarios
+- reserved test domains still receive the link in the delivery payload so automated canaries can verify accounts without email access

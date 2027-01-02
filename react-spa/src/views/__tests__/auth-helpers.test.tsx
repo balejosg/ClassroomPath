@@ -8,7 +8,6 @@ import {
   normalizeEmailAddress,
   normalizeVerificationDeliveryState,
   persistAuthSession,
-  shouldShowManualVerificationLink,
 } from '../auth-helpers';
 
 const mockPersistSession = vi.fn();
@@ -44,15 +43,13 @@ describe('auth-helpers', () => {
     ).toEqual({
       email: 'teacher@example.com',
       emailSent: true,
-      verificationUrl: 'https://classroompath.local/login?token=abc123',
     });
   });
 
-  it('decides when to show the manual verification link and message', () => {
+  it('builds the verification delivery messages including the contact address', () => {
     const delivery = {
       email: 'teacher@example.com',
       emailSent: true,
-      verificationUrl: 'https://classroompath.local/login?token=abc123',
     };
     const tEs = translateClassroomPathText.bind(null, 'es');
     const tEn = translateClassroomPathText.bind(null, 'en');
@@ -61,25 +58,14 @@ describe('auth-helpers', () => {
       'Enviamos un enlace de verificación a teacher@example.com.'
     );
     expect(getVerificationDeliveryMessage({ ...delivery, emailSent: false }, tEs)).toBe(
-      'No pudimos confirmar la entrega del correo a teacher@example.com. Usa el enlace manual de abajo.'
+      'No hemos podido enviar el correo a teacher@example.com. Inténtalo otra vez dentro de unos minutos o escríbenos a hola@classroompath.eu.'
     );
     expect(getVerificationDeliveryMessage(delivery, tEn)).toBe(
       'We sent a verification link to teacher@example.com.'
     );
     expect(getVerificationDeliveryMessage({ ...delivery, emailSent: false }, tEn)).toBe(
-      'We could not confirm that the email reached teacher@example.com. Use the manual link below.'
+      'We could not send the email to teacher@example.com. Try again in a few minutes or write to us at hola@classroompath.eu.'
     );
-    expect(shouldShowManualVerificationLink(delivery, 'production.classroompath.test')).toBe(false);
-    expect(shouldShowManualVerificationLink(delivery, 'localhost')).toBe(true);
-    expect(
-      shouldShowManualVerificationLink(
-        {
-          ...delivery,
-          emailSent: false,
-        },
-        'production.classroompath.test'
-      )
-    ).toBe(true);
   });
 
   it('returns the first password setup error and null when the form is valid', () => {

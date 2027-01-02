@@ -87,6 +87,34 @@ describe('auth-email-delivery', () => {
       })) as typeof fetch;
 
     const result = await deliverEmailVerification({
+      email: 'teacher@test.local',
+      name: 'Teacher Example',
+      verificationToken: 'verify-token',
+      verificationExpiresAt: '2026-03-10T12:00:00.000Z',
+    });
+
+    assert.deepStrictEqual(result, {
+      email: 'teacher@test.local',
+      verificationRequired: true,
+      emailSent: true,
+      verificationUrl:
+        'https://classroompath.test/login?email=teacher%40test.local&token=verify-token',
+      verificationExpiresAt: '2026-03-10T12:00:00.000Z',
+    });
+  });
+
+  it('omits the verification URL for normal addresses even when delivery succeeds', async () => {
+    process.env.PUBLIC_URL = 'https://classroompath.test';
+    process.env.RESEND_API_KEY = 're_test_123';
+    process.env.RESEND_FROM_EMAIL = 'noreply@classroompath.test';
+
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ id: 'email_123' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })) as typeof fetch;
+
+    const result = await deliverEmailVerification({
       email: 'teacher@example.com',
       name: 'Teacher Example',
       verificationToken: 'verify-token',
@@ -97,13 +125,59 @@ describe('auth-email-delivery', () => {
       email: 'teacher@example.com',
       verificationRequired: true,
       emailSent: true,
-      verificationUrl:
-        'https://classroompath.test/login?email=teacher%40example.com&token=verify-token',
       verificationExpiresAt: '2026-03-10T12:00:00.000Z',
     });
+    assert.equal(Object.hasOwn(result, 'verificationUrl'), false);
   });
 
-  it('returns the manual verification URL when provider delivery fails', async () => {
+  it('returns the verification URL only for reserved test recipients when delivery does not happen', async () => {
+    process.env.PUBLIC_URL = 'https://classroompath.test';
+    delete process.env.RESEND_API_KEY;
+    delete process.env.RESEND_FROM_EMAIL;
+    delete process.env.CP_FAKE_EMAIL_DELIVERY;
+
+    const result = await deliverEmailVerification({
+      email: 'teacher@test.local',
+      name: 'Teacher Example',
+      verificationToken: 'verify-token',
+      verificationExpiresAt: '2026-03-10T12:00:00.000Z',
+    });
+
+    assert.equal(result.emailSent, false);
+    assert.match(String(result.verificationUrl), /verify-token/);
+  });
+
+  it('omits the verification URL for normal addresses in disabled and mock delivery modes', async () => {
+    process.env.PUBLIC_URL = 'https://classroompath.test';
+    delete process.env.RESEND_API_KEY;
+    delete process.env.RESEND_FROM_EMAIL;
+    delete process.env.CP_FAKE_EMAIL_DELIVERY;
+
+    const disabled = await deliverEmailVerification({
+      email: 'teacher@example.com',
+      name: 'Teacher Example',
+      verificationToken: 'verify-token',
+      verificationExpiresAt: '2026-03-10T12:00:00.000Z',
+    });
+    assert.equal(disabled.emailSent, false);
+    assert.equal(Object.hasOwn(disabled, 'verificationUrl'), false);
+
+    process.env.CP_FAKE_EMAIL_DELIVERY = '1';
+    try {
+      const mocked = await deliverEmailVerification({
+        email: 'teacher@example.com',
+        name: 'Teacher Example',
+        verificationToken: 'verify-token',
+        verificationExpiresAt: '2026-03-10T12:00:00.000Z',
+      });
+      assert.equal(mocked.emailSent, true);
+      assert.equal(Object.hasOwn(mocked, 'verificationUrl'), false);
+    } finally {
+      delete process.env.CP_FAKE_EMAIL_DELIVERY;
+    }
+  });
+
+  it('omits the verification URL for normal addresses when provider delivery fails', async () => {
     process.env.PUBLIC_URL = 'https://classroompath.test';
     process.env.RESEND_API_KEY = 're_test_123';
     process.env.RESEND_FROM_EMAIL = 'noreply@classroompath.test';
@@ -121,7 +195,7 @@ describe('auth-email-delivery', () => {
     });
 
     assert.equal(result.emailSent, false);
-    assert.match(result.verificationUrl, /verify-token/);
+    assert.equal(Object.hasOwn(result, 'verificationUrl'), false);
   });
 
   it('issues a new verification token and replaces any previous token for the user', async () => {
@@ -176,13 +250,13 @@ describe('auth-email-delivery', () => {
     const { result, storedTokenHash, storedExpiresAt } = await withTestDbLock(async () => {
       await seedOpenPathUser({
         userId,
-        email: `${userId}@example.com`,
+        email: `${userId}@test.local`,
         name: 'Internal Delivery User',
       });
 
       const result = await issueEmailVerificationDelivery({
         userId,
-        email: `${userId}@example.com`,
+        email: `${userId}@test.local`,
         name: 'Internal Delivery User',
       });
 
@@ -200,14 +274,14 @@ describe('auth-email-delivery', () => {
       };
     });
 
-    const verificationUrl = new URL(result.verificationUrl);
+    const verificationUrl = new URL(String(result.verificationUrl));
     const issuedToken = verificationUrl.searchParams.get('token');
 
     assert.equal(result.emailSent, false);
     assert.equal(result.verificationRequired, true);
     assert.equal(verificationUrl.origin, 'https://classroompath.test');
     assert.equal(verificationUrl.pathname, '/login');
-    assert.equal(verificationUrl.searchParams.get('email'), `${userId}@example.com`);
+    assert.equal(verificationUrl.searchParams.get('email'), `${userId}@test.local`);
     assert.ok(issuedToken);
     assert.equal(await bcrypt.compare(issuedToken!, storedTokenHash), true);
     assert.equal(result.verificationExpiresAt, storedExpiresAt);

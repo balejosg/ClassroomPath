@@ -21,6 +21,7 @@ import {
   resetMockOpenPathUpstreamState,
   revokeMockOpenPathToken,
   setMockOpenPathApiTokensListMode,
+  setMockOpenPathGoogleLoginMode,
   setMockOpenPathLogoutMode,
   setMockOpenPathReadyMode,
   setMockOpenPathSystemInfoMode,
@@ -366,6 +367,7 @@ describe('ClassroomPath Gateway Integration', async () => {
           email: 'new-google-signup@test.local',
           sub: 'google-signup-sub',
           name: 'New Google Signup',
+          email_verified: true,
         }),
       } as unknown as LoginTicket)) as typeof OAuth2Client.prototype.verifyIdToken;
 
@@ -448,6 +450,7 @@ describe('ClassroomPath Gateway Integration', async () => {
           email: 'existing-email-google-signup@test.local',
           sub: 'existing-email-google-signup-sub',
           name: '',
+          email_verified: true,
         }),
       } as unknown as LoginTicket)) as typeof OAuth2Client.prototype.verifyIdToken;
 
@@ -483,6 +486,104 @@ describe('ClassroomPath Gateway Integration', async () => {
       assert.ok(setCookies.some((cookie) => cookie.includes(`${ACCESS_COOKIE_NAME}=`)));
       assert.ok(setCookies.some((cookie) => cookie.includes(`${REFRESH_COOKIE_NAME}=`)));
     } finally {
+      if (originalGoogleClientId === undefined) {
+        delete process.env.GOOGLE_CLIENT_ID;
+      } else {
+        process.env.GOOGLE_CLIENT_ID = originalGoogleClientId;
+      }
+      OAuth2Client.prototype.verifyIdToken = originalVerifyIdToken;
+    }
+  });
+
+  test('/cp/trpc/auth.googleSignup rejects Google identities whose email is not verified', async () => {
+    const originalGoogleClientId = process.env.GOOGLE_CLIENT_ID;
+    const originalVerifyIdToken = Reflect.get(OAuth2Client.prototype, 'verifyIdToken');
+
+    process.env.GOOGLE_CLIENT_ID = 'test-google-client-id';
+
+    try {
+      for (const emailVerified of [false, undefined] as const) {
+        OAuth2Client.prototype.verifyIdToken = ((): Promise<LoginTicket> =>
+          Promise.resolve({
+            getPayload: () => ({
+              email: uniqueEmail('unverified-google-signup'),
+              sub: `google-unverified-${String(emailVerified)}`,
+              name: 'Unverified Google Signup',
+              ...(emailVerified === undefined ? {} : { email_verified: emailVerified }),
+            }),
+          } as unknown as LoginTicket)) as typeof OAuth2Client.prototype.verifyIdToken;
+
+        const response = await trpcMutate(integration.baseUrl, 'auth.googleSignup', {
+          idToken: `unverified-google-${String(emailVerified)}`,
+          termsAccepted: true,
+          termsVersion: '2026-03-09',
+        });
+
+        assertStatus(response, 401);
+        const parsed = (await parseTRPC(response)) as { code?: string; error?: string };
+        assert.strictEqual(parsed.code, 'UNAUTHORIZED');
+        assert.match(parsed.error ?? '', /not verified/i);
+      }
+    } finally {
+      if (originalGoogleClientId === undefined) {
+        delete process.env.GOOGLE_CLIENT_ID;
+      } else {
+        process.env.GOOGLE_CLIENT_ID = originalGoogleClientId;
+      }
+      OAuth2Client.prototype.verifyIdToken = originalVerifyIdToken;
+    }
+  });
+
+  test('/cp/trpc/auth.googleSignup leaves an existing email account untouched for OpenPath to link', async () => {
+    const originalGoogleClientId = process.env.GOOGLE_CLIENT_ID;
+    const originalVerifyIdToken = Reflect.get(OAuth2Client.prototype, 'verifyIdToken');
+    const email = uniqueEmail('existing-email-no-cp-write');
+
+    process.env.GOOGLE_CLIENT_ID = 'test-google-client-id';
+
+    await openpathDb.insert(openpathSchema.users).values({
+      id: `existing-email-no-cp-write-${Date.now()}`,
+      email,
+      name: 'Existing Email No CP Write',
+      passwordHash: 'hashed-password',
+      isActive: true,
+      emailVerified: false,
+    });
+
+    OAuth2Client.prototype.verifyIdToken = ((): Promise<LoginTicket> =>
+      Promise.resolve({
+        getPayload: () => ({
+          email,
+          sub: 'existing-email-no-cp-write-sub',
+          name: 'Google Name',
+          email_verified: true,
+        }),
+      } as unknown as LoginTicket)) as typeof OAuth2Client.prototype.verifyIdToken;
+
+    try {
+      setMockOpenPathGoogleLoginMode('unavailable');
+
+      const response = await trpcMutate(integration.baseUrl, 'auth.googleSignup', {
+        idToken: 'existing-email-no-cp-write-token',
+        termsAccepted: true,
+        termsVersion: '2026-03-09',
+      });
+
+      assertStatus(response, 503);
+      const [user] = await openpathDb
+        .select({
+          googleId: openpathSchema.users.googleId,
+          emailVerified: openpathSchema.users.emailVerified,
+          passwordHash: openpathSchema.users.passwordHash,
+        })
+        .from(openpathSchema.users)
+        .where(eq(openpathSchema.users.email, email))
+        .limit(1);
+      assert.strictEqual(user?.googleId, null);
+      assert.strictEqual(user?.emailVerified, false);
+      assert.strictEqual(user?.passwordHash, 'hashed-password');
+    } finally {
+      setMockOpenPathGoogleLoginMode('ok');
       if (originalGoogleClientId === undefined) {
         delete process.env.GOOGLE_CLIENT_ID;
       } else {
@@ -544,7 +645,7 @@ describe('ClassroomPath Gateway Integration', async () => {
     assert.strictEqual(isMockOpenPathTokenRevoked(refreshToken), true);
   });
 
-  test('/cp/trpc/auth.changePassword forwards the authenticated password change to OpenPath', async () => {
+  test('/cp/trpc/auth.changePassword stores the new session in cookies without exposing tokens', async () => {
     const accessToken = signToken({
       jwtSecret: TEST_JWT_SECRET,
       userId: 'change-password-user',
@@ -564,8 +665,62 @@ describe('ClassroomPath Gateway Integration', async () => {
     );
 
     assertStatus(response, 200);
-    const parsed = (await parseTRPC(response)) as { data?: { success?: boolean } };
+    const parsed = (await parseTRPC(response)) as { data?: Record<string, unknown> };
     assert.strictEqual(parsed.data?.success, true);
+    assert.strictEqual('accessToken' in (parsed.data ?? {}), false);
+    assert.strictEqual('refreshToken' in (parsed.data ?? {}), false);
+
+    const setCookies = getSetCookieHeaders(response);
+    const accessCookie = setCookies.find((cookie) => cookie.includes(`${ACCESS_COOKIE_NAME}=`));
+    const refreshCookie = setCookies.find((cookie) => cookie.includes(`${REFRESH_COOKIE_NAME}=`));
+    assert.ok(accessCookie);
+    assert.ok(refreshCookie);
+    assert.ok(setCookies.every((cookie) => /HttpOnly/i.test(cookie)));
+  });
+
+  test('/cp/trpc/auth.changePassword keeps working when upstream does not return a new session', async () => {
+    const accessToken = signToken({
+      jwtSecret: TEST_JWT_SECRET,
+      userId: 'change-password-legacy-user',
+      email: uniqueEmail('change-password-legacy'),
+      name: 'Change Password Legacy User',
+      roles: [],
+    });
+
+    const response = await trpcMutate(
+      integration.baseUrl,
+      'auth.changePassword',
+      {
+        currentPassword: 'CurrentPassword123!',
+        newPassword: 'LegacyPassword123!',
+      },
+      bearerAuth(accessToken)
+    );
+
+    assertStatus(response, 200);
+    const parsed = (await parseTRPC(response)) as { data?: Record<string, unknown> };
+    assert.strictEqual(parsed.data?.success, true);
+    assert.strictEqual('accessToken' in (parsed.data ?? {}), false);
+    assert.strictEqual(getSetCookieHeaders(response).length, 0);
+  });
+
+  test('/cp/trpc/auth.logout succeeds with an invalid session token', async () => {
+    const response = await trpcMutate(
+      integration.baseUrl,
+      'auth.logout',
+      {},
+      {
+        Authorization: 'Bearer invalid-token',
+        Cookie: `${ACCESS_COOKIE_NAME}=invalid-token; ${REFRESH_COOKIE_NAME}=invalid-refresh`,
+        Origin: integration.baseUrl,
+      }
+    );
+
+    assertStatus(response, 200);
+    const setCookies = getSetCookieHeaders(response);
+    assert.ok(setCookies.some((cookie) => cookie.includes(`${ACCESS_COOKIE_NAME}=`)));
+    assert.ok(setCookies.some((cookie) => cookie.includes(`${REFRESH_COOKIE_NAME}=`)));
+    assert.ok(setCookies.every((cookie) => /Max-Age=0|Expires=Thu, 01 Jan 1970/i.test(cookie)));
   });
 
   test('/cp/trpc/auth.logout clears local cookies but returns an explicit degraded error when upstream revocation fails', async () => {
