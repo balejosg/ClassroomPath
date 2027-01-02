@@ -463,6 +463,8 @@ run_staging_smoke_gate() {
   local staging_host="$1"
   local smoke_target_url="$2"
   shift 2 || true
+  local -a ssh_cmd=("$@")
+  local canary_admin_token=""
   local smoke_target_host=""
   local smoke_test_resolved_address=""
   local smoke_exit_code=0
@@ -471,6 +473,10 @@ run_staging_smoke_gate() {
   SMOKE_SKIP_CORS="0"
   STAGING_SMOKE_RESULT="failed"
   STAGING_SMOKE_STATUS="FAIL"
+
+  if [ "${#ssh_cmd[@]}" -gt 0 ]; then
+    canary_admin_token="$("${ssh_cmd[@]}" "docker exec classroompath-api printenv CP_CLIENT_CANARY_ADMIN_TOKEN 2>/dev/null || true" | tr -d '\r\n')"
+  fi
 
   smoke_target_host=$(printf '%s\n' "$SMOKE_TARGET_URL" | sed -E 's#^[A-Za-z]+://([^/:]+).*#\1#')
   smoke_test_resolved_address="$(resolve_target_address "$smoke_target_host" 443)"
@@ -481,13 +487,19 @@ run_staging_smoke_gate() {
 
   echo "Smoke target URL: $SMOKE_TARGET_URL" >&2
 
-  if run_gate_command smoke \
-    "SMOKE_TEST_URL=$SMOKE_TARGET_URL" \
-    "SMOKE_TEST_TIMEOUT=15000" \
-    "SMOKE_SKIP_CORS=$SMOKE_SKIP_CORS" \
-    "SMOKE_ALLOW_MUTATIONS=1" \
-    "SMOKE_REQUIRE_PUSH=1" \
-    "SMOKE_TEST_RESOLVED_ADDRESS=$smoke_test_resolved_address"; then
+  local -a smoke_gate_env=(
+    "SMOKE_TEST_URL=$SMOKE_TARGET_URL"
+    "SMOKE_TEST_TIMEOUT=15000"
+    "SMOKE_SKIP_CORS=$SMOKE_SKIP_CORS"
+    "SMOKE_ALLOW_MUTATIONS=1"
+    "SMOKE_REQUIRE_PUSH=1"
+    "SMOKE_TEST_RESOLVED_ADDRESS=$smoke_test_resolved_address"
+  )
+  if [ -n "$canary_admin_token" ]; then
+    smoke_gate_env+=("CP_CLIENT_CANARY_ADMIN_TOKEN=$canary_admin_token")
+  fi
+
+  if run_gate_command smoke "${smoke_gate_env[@]}"; then
     smoke_exit_code=0
   else
     smoke_exit_code=$?
@@ -552,13 +564,24 @@ run_staging_release_gate() {
   echo "Release gate target URL: $canonical_staging_url" >&2
   echo "Release gate expected origin: $RELEASE_GATE_EXPECTED_ORIGIN" >&2
 
-  if run_gate_command release-gate \
-    "RELEASE_GATE_URL=$canonical_staging_url" \
-    "RELEASE_GATE_EXPECTED_ORIGIN=$RELEASE_GATE_EXPECTED_ORIGIN" \
-    "RELEASE_GATE_REQUEST_ORIGIN=$release_gate_request_origin" \
-    "RELEASE_GATE_TIMEOUT=30000" \
-    "RELEASE_GATE_ALLOW_MUTATIONS=1" \
-    "RELEASE_GATE_RESOLVED_ADDRESS=$release_gate_resolved_address"; then
+  local canary_admin_token=""
+  if [ "${#ssh_cmd[@]}" -gt 0 ]; then
+    canary_admin_token="$("${ssh_cmd[@]}" "docker exec classroompath-api printenv CP_CLIENT_CANARY_ADMIN_TOKEN 2>/dev/null || true" | tr -d '\r\n')"
+  fi
+
+  local -a release_gate_env=(
+    "RELEASE_GATE_URL=$canonical_staging_url"
+    "RELEASE_GATE_EXPECTED_ORIGIN=$RELEASE_GATE_EXPECTED_ORIGIN"
+    "RELEASE_GATE_REQUEST_ORIGIN=$release_gate_request_origin"
+    "RELEASE_GATE_TIMEOUT=30000"
+    "RELEASE_GATE_ALLOW_MUTATIONS=1"
+    "RELEASE_GATE_RESOLVED_ADDRESS=$release_gate_resolved_address"
+  )
+  if [ -n "$canary_admin_token" ]; then
+    release_gate_env+=("CP_CLIENT_CANARY_ADMIN_TOKEN=$canary_admin_token")
+  fi
+
+  if run_gate_command release-gate "${release_gate_env[@]}"; then
     release_gate_exit_code=0
   else
     release_gate_exit_code=$?
@@ -619,20 +642,31 @@ run_staging_windows_bootstrap_gate() {
 
   echo "Running Windows bootstrap gate against staging..." >&2
 
-  if run_gate_command windows-bootstrap-gate \
-    "WINDOWS_BOOTSTRAP_GATE_URL=$canonical_staging_url" \
-    "WINDOWS_BOOTSTRAP_GATE_REQUEST_ORIGIN=$RELEASE_GATE_EXPECTED_ORIGIN" \
-    "WINDOWS_BOOTSTRAP_GATE_PUBLIC_FIREFOX_XPI_PATH=/api/extensions/firefox/openpath.xpi" \
-    "WINDOWS_BOOTSTRAP_GATE_EXPECTED_EXTENSION_ID=$STAGING_FIREFOX_EXTENSION_ID" \
-    "WINDOWS_BOOTSTRAP_GATE_EXPECTED_VERSION=$STAGING_FIREFOX_RELEASE_VERSION" \
-    "WINDOWS_BOOTSTRAP_GATE_EXPECTED_METADATA_SHA256=$STAGING_FIREFOX_METADATA_SHA256" \
-    "WINDOWS_BOOTSTRAP_GATE_EXPECTED_XPI_SHA256=$STAGING_FIREFOX_XPI_SHA256" \
-    "WINDOWS_BOOTSTRAP_GATE_EXPECTED_LINUX_AGENT_VERSION=${OPENPATH_LINUX_AGENT_VERSION:-}" \
-    "WINDOWS_BOOTSTRAP_GATE_ENROLLMENT_DOWNLOAD_OUTPUT=$enrollment_download_output_file" \
-    "WINDOWS_BOOTSTRAP_GATE_ENROLLMENT_DOWNLOAD_EVIDENCE_OUTPUT=/tmp/staging-enrollment-download.json" \
-    "WINDOWS_BOOTSTRAP_GATE_STRIPE_WEBHOOK_SECRET=$windows_bootstrap_webhook_secret" \
-    "WINDOWS_BOOTSTRAP_GATE_TIMEOUT=30000" \
-    "WINDOWS_BOOTSTRAP_GATE_RESOLVED_ADDRESS=${RELEASE_GATE_RESOLVED_ADDRESS:-}"; then
+  local canary_admin_token=""
+  if [ "${#ssh_cmd[@]}" -gt 0 ]; then
+    canary_admin_token="$("${ssh_cmd[@]}" "docker exec classroompath-api printenv CP_CLIENT_CANARY_ADMIN_TOKEN 2>/dev/null || true" | tr -d '\r\n')"
+  fi
+
+  local -a windows_bootstrap_gate_env=(
+    "WINDOWS_BOOTSTRAP_GATE_URL=$canonical_staging_url"
+    "WINDOWS_BOOTSTRAP_GATE_REQUEST_ORIGIN=$RELEASE_GATE_EXPECTED_ORIGIN"
+    "WINDOWS_BOOTSTRAP_GATE_PUBLIC_FIREFOX_XPI_PATH=/api/extensions/firefox/openpath.xpi"
+    "WINDOWS_BOOTSTRAP_GATE_EXPECTED_EXTENSION_ID=$STAGING_FIREFOX_EXTENSION_ID"
+    "WINDOWS_BOOTSTRAP_GATE_EXPECTED_VERSION=$STAGING_FIREFOX_RELEASE_VERSION"
+    "WINDOWS_BOOTSTRAP_GATE_EXPECTED_METADATA_SHA256=$STAGING_FIREFOX_METADATA_SHA256"
+    "WINDOWS_BOOTSTRAP_GATE_EXPECTED_XPI_SHA256=$STAGING_FIREFOX_XPI_SHA256"
+    "WINDOWS_BOOTSTRAP_GATE_EXPECTED_LINUX_AGENT_VERSION=${OPENPATH_LINUX_AGENT_VERSION:-}"
+    "WINDOWS_BOOTSTRAP_GATE_ENROLLMENT_DOWNLOAD_OUTPUT=$enrollment_download_output_file"
+    "WINDOWS_BOOTSTRAP_GATE_ENROLLMENT_DOWNLOAD_EVIDENCE_OUTPUT=/tmp/staging-enrollment-download.json"
+    "WINDOWS_BOOTSTRAP_GATE_STRIPE_WEBHOOK_SECRET=$windows_bootstrap_webhook_secret"
+    "WINDOWS_BOOTSTRAP_GATE_TIMEOUT=30000"
+    "WINDOWS_BOOTSTRAP_GATE_RESOLVED_ADDRESS=${RELEASE_GATE_RESOLVED_ADDRESS:-}"
+  )
+  if [ -n "$canary_admin_token" ]; then
+    windows_bootstrap_gate_env+=("CP_CLIENT_CANARY_ADMIN_TOKEN=$canary_admin_token")
+  fi
+
+  if run_gate_command windows-bootstrap-gate "${windows_bootstrap_gate_env[@]}"; then
     windows_bootstrap_exit_code=0
   else
     windows_bootstrap_exit_code=$?

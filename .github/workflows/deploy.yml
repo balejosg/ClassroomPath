@@ -958,19 +958,26 @@ jobs:
           echo "billing_mode=$billing_mode" >> "$GITHUB_OUTPUT"
 
       - name: Read production client canary admin token
-        if: steps.read-billing-mode.outputs.billing_mode == 'manual_only'
+        if: steps.read-billing-mode.outputs.billing_mode == 'manual_only' || steps.read-billing-mode.outputs.billing_mode == 'stripe'
         shell: bash
         run: |
           set -euo pipefail
           source scripts/lib/github-actions-remote.sh
+          set +e
           client_canary_admin_token="$(github_actions_remote_read_env_key \
             ~/.ssh/classroompath-production-smoke \
             "${{ steps.resolve-production.outputs.port }}" \
             "${{ steps.resolve-production.outputs.user }}" \
             "${{ steps.resolve-production.outputs.ip }}" \
             CP_CLIENT_CANARY_ADMIN_TOKEN)"
+          read_status="$?"
+          set -e
 
-          if [ -z "$client_canary_admin_token" ]; then
+          if [ "$read_status" -ne 0 ] || [ -z "$client_canary_admin_token" ]; then
+            if [ "${{ steps.read-billing-mode.outputs.billing_mode }}" = "stripe" ]; then
+              echo "::warning::CP_CLIENT_CANARY_ADMIN_TOKEN could not be read on production; stripe canary cleanup will be skipped"
+              exit 0
+            fi
             echo "::error::CP_CLIENT_CANARY_ADMIN_TOKEN is missing on production"
             exit 1
           fi
@@ -1043,6 +1050,20 @@ jobs:
             smoke-results.txt
             production-enrollment-download-canary.json
           retention-days: 7
+
+      - name: Cleanup production smoke canary data
+        if: always()
+        continue-on-error: true
+        shell: bash
+        env:
+          CLIENT_CANARY_CLEANUP_URL: ${{ env.CLASSROOMPATH_PRODUCTION_PUBLIC_URL }}
+          CLIENT_CANARY_CLEANUP_REQUEST_ORIGIN: ${{ env.CLASSROOMPATH_PRODUCTION_PUBLIC_URL }}
+          CLIENT_CANARY_CLEANUP_ADMIN_TOKEN: ${{ env.PRODUCTION_WINDOWS_BOOTSTRAP_CANARY_ADMIN_TOKEN }}
+          CLIENT_CANARY_CLEANUP_ORGANIZATION_ID: ${{ steps.provision-enrollment.outputs.organization_id }}
+          CLIENT_CANARY_CLEANUP_EMAIL: ${{ steps.provision-enrollment.outputs.email }}
+          CLIENT_CANARY_CLEANUP_ALLOW_NOT_IMPLEMENTED: '1'
+          CLIENT_CANARY_CLEANUP_BEST_EFFORT: '1'
+        run: node scripts/cleanup-client-canary.mjs
 
       - name: Report smoke test failure
         if: failure()

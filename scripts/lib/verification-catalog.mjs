@@ -187,7 +187,7 @@ export const VERIFY_DOMAIN_POLICY_DEFINITIONS = [
     name: 'release-cli',
     patterns: [
       '^scripts/(?:production-readiness|release-promote|release-preflight|release-status|promotion-evidence-cli|verify-candidate-tooling|check-scripts-typecheck|classify-nightly-run|describe-promotion|prepare-promotion-state|promotion-result)\\.mjs$',
-      '^scripts/(?:check-npm-audit-critical|create-production-windows-bootstrap-canary|create-production-linux-bootstrap-canary|decide-windows-canary-reuse|detect-ci-relevant-changes|enrollment-download-canary|firefox-release-evidence|firefox-release-version|linux-ajax-auto-allow-canary|measure-ci-cache|measure-ci-routing|measure-release-candidate-timings|openpath-required-checks|prepromotion-runner-rehearsal|print-verify-report-summary|production-enrollment-download-canary|release-images|release-risk-cli|release-state-cli|release-verifier-package|resolve-deployed-release-state|resolve-firefox-release-assets-cache|resolve-latest-verifier-image|resolve-openpath-linux-agent-version|resolve-release-candidate-diff-base|run-ci-regression|summarize-linux-ajax-auto-allow-evidence|verify-full|verify-release-manifest-platforms|wait-for-release-candidate|windows-ajax-auto-allow-canary|write-release-evidence)\\.(?:mjs|ts)$',
+      '^scripts/(?:check-npm-audit-critical|cleanup-client-canary|create-production-windows-bootstrap-canary|create-production-linux-bootstrap-canary|decide-windows-canary-reuse|detect-ci-relevant-changes|enrollment-download-canary|firefox-release-evidence|firefox-release-version|linux-ajax-auto-allow-canary|measure-ci-cache|measure-ci-routing|measure-release-candidate-timings|openpath-required-checks|prepromotion-runner-rehearsal|print-verify-report-summary|production-enrollment-download-canary|release-images|release-risk-cli|release-state-cli|release-verifier-package|resolve-deployed-release-state|resolve-firefox-release-assets-cache|resolve-latest-verifier-image|resolve-openpath-linux-agent-version|resolve-release-candidate-diff-base|run-ci-regression|summarize-linux-ajax-auto-allow-evidence|verify-full|verify-release-manifest-platforms|wait-for-release-candidate|windows-ajax-auto-allow-canary|write-release-evidence)\\.(?:mjs|ts)$',
     ],
     capabilities: {
       ciRelevant: true,
@@ -224,7 +224,7 @@ export const VERIFY_DOMAIN_POLICY_DEFINITIONS = [
     name: 'release-contract-test',
     patterns: [
       '^tests/(?:production-readiness|promotion-announcement|promotion-result|promotion-state-security|production-promotion-workflow|tag-production-push|release-candidate-resolution|release-orchestration|release-promote-rc-first|release-promote-resume|release-preflight|release-status|candidate-tooling-provenance|check-scripts-typecheck|data-tasks-registry|nightly-failure-classification|regression-plan-layout)\\.test\\.ts$',
-      '^tests/(?:ajax-auto-allow-canary-harness|ci-cache-measurement|ci-routing-measurement|deploy-intent|deployed-release-state|deployment(?:-foundation|-staging-release|-runtime-contracts)?|firefox-release-assets-cache|firefox-release-version|firefox-remote-automation-locks|github-actions-artifacts|github-actions-remote|linux-auto-allow-canary|linux-ajax-auto-allow-canary|npm-audit-critical|openpath-required-checks|prepromotion-runner-rehearsal|production-enrollment-download-canary|production-executor-fault-injection|production-executor-hermetic|production-executor-state|production-executor-workflow|production-readonly-key|production-remote-regressions|promotion-eligibility|release-candidate-components|release-candidate-diff-base|release-candidate-timings|release-cli|release-evidence|release-images|release-manifest-platforms|release-risk|release-risk-policy|release-state-cli|resolve-latest-verifier-image|rollback-executor|smoke-release-state-workflow|staging-gates|verification-pipeline|verify-cache|verify-plan|verify-report|verify-runtime|wait-for-release-candidate|windows-ajax-auto-allow-runtime|workflow(?:-core|-deploy|-production-client-canary|-release-candidate|-config|-production-executor)?)\\.test\\.ts$',
+      '^tests/(?:ajax-auto-allow-canary-harness|ci-cache-measurement|ci-routing-measurement|cleanup-client-canary|deploy-intent|deployed-release-state|deployment(?:-foundation|-staging-release|-runtime-contracts)?|firefox-release-assets-cache|firefox-release-version|firefox-remote-automation-locks|github-actions-artifacts|github-actions-remote|linux-auto-allow-canary|linux-ajax-auto-allow-canary|npm-audit-critical|openpath-required-checks|prepromotion-runner-rehearsal|production-enrollment-download-canary|production-executor-fault-injection|production-executor-hermetic|production-executor-state|production-executor-workflow|production-readonly-key|production-remote-regressions|promotion-eligibility|release-candidate-components|release-candidate-diff-base|release-candidate-timings|release-cli|release-evidence|release-images|release-manifest-platforms|release-risk|release-risk-policy|release-state-cli|resolve-latest-verifier-image|rollback-executor|smoke-release-state-workflow|staging-gates|verification-pipeline|verify-cache|verify-plan|verify-report|verify-runtime|wait-for-release-candidate|windows-ajax-auto-allow-runtime|workflow(?:-core|-deploy|-production-client-canary|-release-candidate|-config|-production-executor)?)\\.test\\.ts$',
     ],
     capabilities: {
       ciRelevant: true,
@@ -235,7 +235,10 @@ export const VERIFY_DOMAIN_POLICY_DEFINITIONS = [
   },
   {
     name: 'release-test-helper',
-    patterns: ['^tests/helpers/release-fixtures\\.ts$'],
+    patterns: [
+      '^tests/helpers/release-fixtures\\.ts$',
+      '^tests/helpers/client-canary-cleanup\\.ts$',
+    ],
     capabilities: {
       ciRelevant: true,
       releaseAutomationSafe: true,
@@ -497,6 +500,7 @@ export const REGRESSION_PLAN_DEFINITIONS = {
       'tests/workflow-core.test.ts',
       'tests/workflow-deploy.test.ts',
       'tests/workflow-production-client-canary.test.ts',
+      'tests/cleanup-client-canary.test.ts',
       'tests/workflow-release-candidate.test.ts',
       'tests/production-promotion-workflow.test.ts',
       'tests/production-executor-workflow.test.ts',

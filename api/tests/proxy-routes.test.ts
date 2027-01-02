@@ -328,6 +328,7 @@ await describe('machine routes through the composed gateway', { concurrency: fal
         clientCanaryManualBillingApprovalHandler: unused,
         clientCanaryGroupDiagnosticsHandler: unused,
         clientCanaryFleetHealthHandler: unused,
+        clientCanaryCleanupHandler: unused,
         serveSpa: false,
         reactSpaPath: '/nonexistent-spa',
       })

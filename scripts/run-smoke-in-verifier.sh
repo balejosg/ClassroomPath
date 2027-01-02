@@ -57,6 +57,7 @@ docker run --rm \
   -e SMOKE_ALLOW_MUTATIONS \
   -e SMOKE_TEST_RESOLVED_ADDRESS \
   -e SMOKE_REQUIRE_PUSH \
+  -e CP_CLIENT_CANARY_ADMIN_TOKEN \
   "$CLASSROOMPATH_VERIFIER_IMAGE" \
   npm run test:smoke 2>&1 | tee smoke-results.txt
 

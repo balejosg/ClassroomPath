@@ -14,6 +14,8 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import process from 'node:process';
 
+import { cleanupClientCanary } from './cleanup-client-canary.mjs';
+
 const DEFAULT_API_URL = 'https://classroompath.example.invalid';
 const WINDOWS_AJAX_AUTO_ALLOW_ORIGIN_HOST = 'ajax-auto-allow-origin.127.0.0.1.sslip.io';
 const WINDOWS_EXPLICIT_AJAX_ALLOWLIST_HOSTS = Object.freeze([
@@ -408,11 +410,14 @@ async function resolveTeacherCookieAfterBilling({ cookieHeader, email, password 
     refreshedCookieHeader = extractCookies(fallbackLoginResult.response) || cookieHeader;
   }
 
-  await timedCanaryStep('poll onboarding status', () =>
+  const status = await timedCanaryStep('poll onboarding status', () =>
     waitForTeacherMembership(refreshedCookieHeader)
   );
 
-  return refreshedCookieHeader;
+  return {
+    cookieHeader: refreshedCookieHeader,
+    organizationId: status.organization?.id ?? null,
+  };
 }
 
 function sanitizeSummaryForArtifact(summary) {
@@ -439,240 +444,270 @@ async function main() {
   assert.equal(registration.email, email, 'auth.register should echo the email');
   assert.equal(typeof registration.verificationUrl, 'string');
 
-  await postTrpc('auth.verifyEmail', {
-    email,
-    token: extractTokenFromVerificationUrl(registration.verificationUrl),
-  });
+  let organizationId = null;
+  try {
+    await postTrpc('auth.verifyEmail', {
+      email,
+      token: extractTokenFromVerificationUrl(registration.verificationUrl),
+    });
 
-  const loginResult = await postTrpc('auth.login', { email, password });
-  const initialCookieHeader = extractCookies(loginResult.response);
-  assert.ok(initialCookieHeader, 'auth.login should issue a session cookie');
+    const loginResult = await postTrpc('auth.login', { email, password });
+    const initialCookieHeader = extractCookies(loginResult.response);
+    assert.ok(initialCookieHeader, 'auth.login should issue a session cookie');
 
-  const organizationName = `${CANARY_MARKER} Windows Production Bootstrap Canary Org ${Date.now()}`;
-  const activation =
-    billingMode === 'stripe'
-      ? await activateStripeBilling({ cookieHeader: initialCookieHeader, organizationName })
-      : billingMode === 'manual_only'
-        ? await activateManualBilling({ cookieHeader: initialCookieHeader, organizationName })
-        : null;
+    const organizationName = `${CANARY_MARKER} Windows Production Bootstrap Canary Org ${Date.now()}`;
+    const activation =
+      billingMode === 'stripe'
+        ? await activateStripeBilling({ cookieHeader: initialCookieHeader, organizationName })
+        : billingMode === 'manual_only'
+          ? await activateManualBilling({ cookieHeader: initialCookieHeader, organizationName })
+          : null;
 
-  assert.ok(
-    activation,
-    'PRODUCTION_WINDOWS_BOOTSTRAP_CANARY_BILLING_MODE must be stripe or manual_only'
-  );
+    assert.ok(
+      activation,
+      'PRODUCTION_WINDOWS_BOOTSTRAP_CANARY_BILLING_MODE must be stripe or manual_only'
+    );
 
-  const cookieHeader = await resolveTeacherCookieAfterBilling({
-    cookieHeader: initialCookieHeader,
-    email,
-    password,
-  });
-  assert.ok(cookieHeader, 'auth.refresh should preserve a session cookie after billing activation');
+    const resolved = await resolveTeacherCookieAfterBilling({
+      cookieHeader: initialCookieHeader,
+      email,
+      password,
+    });
+    const cookieHeader = resolved.cookieHeader;
+    organizationId = activation.organizationId ?? resolved.organizationId ?? null;
+    assert.ok(
+      cookieHeader,
+      'auth.refresh should preserve a session cookie after billing activation'
+    );
 
-  const canaryGroupName = uniqueValue('windows-production-bootstrap-canary-group');
-  const { data: group } = await postTrpc(
-    'groups.create',
-    {
-      name: canaryGroupName,
-      displayName: 'Windows Production Bootstrap Canary Group',
-    },
-    cookieHeader
-  );
-
-  assert.ok(group.id, 'groups.create should return a group id');
-
-  const explicitSeedHosts = [
-    WINDOWS_AJAX_AUTO_ALLOW_ORIGIN_HOST,
-    ...WINDOWS_EXPLICIT_AJAX_ALLOWLIST_HOSTS,
-    ...WINDOWS_EXTERNAL_NAVIGATION_ALLOWLIST_HOSTS,
-    ...WINDOWS_AJAX_REDDIT_EXPLICIT_ALLOWLIST_HOSTS,
-  ];
-  for (const host of explicitSeedHosts) {
-    const { data: canaryRule } = await postTrpc(
-      'groups.createRule',
+    const canaryGroupName = uniqueValue('windows-production-bootstrap-canary-group');
+    const { data: group } = await postTrpc(
+      'groups.create',
       {
-        groupId: group.id,
-        type: 'whitelist',
-        value: host,
-        comment: WINDOWS_AJAX_REDDIT_EXPLICIT_ALLOWLIST_HOSTS.includes(host)
-          ? 'Windows AJAX Reddit staging diagnostic explicit allowlist experiment'
-          : 'Production Windows bootstrap canary explicit AJAX seed rule',
+        name: canaryGroupName,
+        displayName: 'Windows Production Bootstrap Canary Group',
       },
       cookieHeader
     );
 
-    assert.ok(canaryRule.id, 'groups.createRule should return a rule id');
-  }
+    assert.ok(group.id, 'groups.create should return a group id');
 
-  const { data: classroom } = await postTrpc(
-    'classrooms.create',
-    {
-      name: uniqueValue('windows-production-bootstrap-canary'),
-      displayName: 'Windows Production Bootstrap Canary',
-      defaultGroupId: group.id,
-      captivePortalDomains: captivePortalDomains,
-    },
-    cookieHeader
-  );
+    const explicitSeedHosts = [
+      WINDOWS_AJAX_AUTO_ALLOW_ORIGIN_HOST,
+      ...WINDOWS_EXPLICIT_AJAX_ALLOWLIST_HOSTS,
+      ...WINDOWS_EXTERNAL_NAVIGATION_ALLOWLIST_HOSTS,
+      ...WINDOWS_AJAX_REDDIT_EXPLICIT_ALLOWLIST_HOSTS,
+    ];
+    for (const host of explicitSeedHosts) {
+      const { data: canaryRule } = await postTrpc(
+        'groups.createRule',
+        {
+          groupId: group.id,
+          type: 'whitelist',
+          value: host,
+          comment: WINDOWS_AJAX_REDDIT_EXPLICIT_ALLOWLIST_HOSTS.includes(host)
+            ? 'Windows AJAX Reddit staging diagnostic explicit allowlist experiment'
+            : 'Production Windows bootstrap canary explicit AJAX seed rule',
+        },
+        cookieHeader
+      );
 
-  assert.ok(classroom.id, 'classrooms.create should return a classroom id');
-  assert.equal(
-    classroom.defaultGroupId,
-    group.id,
-    'classrooms.create should bind the seeded group as defaultGroupId'
-  );
-  if (captivePortalDomains.length > 0) {
-    assert.deepEqual(
-      classroom.captivePortalDomains,
-      captivePortalDomains,
-      'classrooms.create should persist configured captive portal domains'
+      assert.ok(canaryRule.id, 'groups.createRule should return a rule id');
+    }
+
+    const { data: classroom } = await postTrpc(
+      'classrooms.create',
+      {
+        name: uniqueValue('windows-production-bootstrap-canary'),
+        displayName: 'Windows Production Bootstrap Canary',
+        defaultGroupId: group.id,
+        captivePortalDomains: captivePortalDomains,
+      },
+      cookieHeader
     );
-  }
 
-  const ticketResponse = await fetchWithRetry(`${apiUrl}/api/enroll/${classroom.id}/ticket`, {
-    method: 'POST',
-    headers: {
-      Cookie: cookieHeader,
+    assert.ok(classroom.id, 'classrooms.create should return a classroom id');
+    assert.equal(
+      classroom.defaultGroupId,
+      group.id,
+      'classrooms.create should bind the seeded group as defaultGroupId'
+    );
+    if (captivePortalDomains.length > 0) {
+      assert.deepEqual(
+        classroom.captivePortalDomains,
+        captivePortalDomains,
+        'classrooms.create should persist configured captive portal domains'
+      );
+    }
+
+    const ticketResponse = await fetchWithRetry(`${apiUrl}/api/enroll/${classroom.id}/ticket`, {
+      method: 'POST',
+      headers: {
+        Cookie: cookieHeader,
+        Origin: requestOrigin,
+      },
+    });
+
+    assert.equal(ticketResponse.status, 200, `/api/enroll/${classroom.id}/ticket should succeed`);
+    const ticketPayload = await ticketResponse.json();
+    assert.equal(ticketPayload.success, true, 'ticket endpoint should confirm success');
+    assert.equal(
+      typeof ticketPayload.enrollmentToken,
+      'string',
+      'ticket endpoint should return an enrollment token'
+    );
+    maskGithubSecret(ticketPayload.enrollmentToken);
+
+    const authHeaders = {
+      Authorization: `Bearer ${ticketPayload.enrollmentToken}`,
       Origin: requestOrigin,
-    },
-  });
+    };
+    const manifestResponse = await fetchWithRetry(
+      `${apiUrl}/api/agent/windows/bootstrap/latest.json`,
+      {
+        headers: authHeaders,
+      }
+    );
 
-  assert.equal(ticketResponse.status, 200, `/api/enroll/${classroom.id}/ticket should succeed`);
-  const ticketPayload = await ticketResponse.json();
-  assert.equal(ticketPayload.success, true, 'ticket endpoint should confirm success');
-  assert.equal(
-    typeof ticketPayload.enrollmentToken,
-    'string',
-    'ticket endpoint should return an enrollment token'
-  );
-  maskGithubSecret(ticketPayload.enrollmentToken);
+    assert.equal(manifestResponse.status, 200, 'bootstrap manifest should be available');
+    const manifest = await manifestResponse.json();
+    assert.equal(manifest.success, true, 'bootstrap manifest should report success');
 
-  const authHeaders = {
-    Authorization: `Bearer ${ticketPayload.enrollmentToken}`,
-    Origin: requestOrigin,
-  };
-  const manifestResponse = await fetchWithRetry(
-    `${apiUrl}/api/agent/windows/bootstrap/latest.json`,
-    {
-      headers: authHeaders,
-    }
-  );
+    const runtimeSpecEntry = manifest.files.find(
+      (file) => file.path === 'runtime/browser-policy-spec.json'
+    );
+    const metadataEntry = manifest.files.find(
+      (file) => file.path === 'browser-extension/firefox-release/metadata.json'
+    );
+    const xpiEntry = manifest.files.find(
+      (file) => file.path === 'browser-extension/firefox-release/openpath-firefox-extension.xpi'
+    );
 
-  assert.equal(manifestResponse.status, 200, 'bootstrap manifest should be available');
-  const manifest = await manifestResponse.json();
-  assert.equal(manifest.success, true, 'bootstrap manifest should report success');
-
-  const runtimeSpecEntry = manifest.files.find(
-    (file) => file.path === 'runtime/browser-policy-spec.json'
-  );
-  const metadataEntry = manifest.files.find(
-    (file) => file.path === 'browser-extension/firefox-release/metadata.json'
-  );
-  const xpiEntry = manifest.files.find(
-    (file) => file.path === 'browser-extension/firefox-release/openpath-firefox-extension.xpi'
-  );
-
-  assert.ok(runtimeSpecEntry, 'bootstrap manifest should include runtime/browser-policy-spec.json');
-  for (const requiredRuntimeFile of REQUIRED_WINDOWS_BOOTSTRAP_RUNTIME_FILES) {
     assert.ok(
-      manifest.files.some((file) => file.path === requiredRuntimeFile),
-      `bootstrap manifest should include ${requiredRuntimeFile}`
+      runtimeSpecEntry,
+      'bootstrap manifest should include runtime/browser-policy-spec.json'
     );
-  }
-  assert.ok(metadataEntry, 'bootstrap manifest should include Firefox release metadata');
-  assert.ok(xpiEntry, 'bootstrap manifest should include the signed Firefox XPI');
+    for (const requiredRuntimeFile of REQUIRED_WINDOWS_BOOTSTRAP_RUNTIME_FILES) {
+      assert.ok(
+        manifest.files.some((file) => file.path === requiredRuntimeFile),
+        `bootstrap manifest should include ${requiredRuntimeFile}`
+      );
+    }
+    assert.ok(metadataEntry, 'bootstrap manifest should include Firefox release metadata');
+    assert.ok(xpiEntry, 'bootstrap manifest should include the signed Firefox XPI');
 
-  const bootstrapBundlePath = manifest.bundle?.path || '/api/agent/windows/bootstrap/bundle.zip';
-  const bootstrapBundleUrl = bootstrapBundlePath.match(/^https?:\/\//)
-    ? bootstrapBundlePath
-    : `${apiUrl}${bootstrapBundlePath}`;
-  const bootstrapBundleResponse = await fetchWithRetry(bootstrapBundleUrl, {
-    headers: authHeaders,
-  });
-  assert.equal(
-    bootstrapBundleResponse.status,
-    200,
-    'Windows bootstrap bundle should be downloadable'
-  );
-  const bootstrapBundleText = Buffer.from(await bootstrapBundleResponse.arrayBuffer()).toString(
-    'latin1'
-  );
-  for (const requiredRuntimeFile of REQUIRED_WINDOWS_BOOTSTRAP_RUNTIME_FILES) {
-    assert.match(
-      bootstrapBundleText,
-      new RegExp(requiredRuntimeFile.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
-      `Windows bootstrap bundle should include ${requiredRuntimeFile}`
+    const bootstrapBundlePath = manifest.bundle?.path || '/api/agent/windows/bootstrap/bundle.zip';
+    const bootstrapBundleUrl = bootstrapBundlePath.match(/^https?:\/\//)
+      ? bootstrapBundlePath
+      : `${apiUrl}${bootstrapBundlePath}`;
+    const bootstrapBundleResponse = await fetchWithRetry(bootstrapBundleUrl, {
+      headers: authHeaders,
+    });
+    assert.equal(
+      bootstrapBundleResponse.status,
+      200,
+      'Windows bootstrap bundle should be downloadable'
     );
-  }
-
-  const metadataResponse = await fetchWithRetry(
-    `${apiUrl}/api/agent/windows/bootstrap/file?path=${encodeURIComponent('browser-extension/firefox-release/metadata.json')}`,
-    {
-      headers: authHeaders,
+    const bootstrapBundleText = Buffer.from(await bootstrapBundleResponse.arrayBuffer()).toString(
+      'latin1'
+    );
+    for (const requiredRuntimeFile of REQUIRED_WINDOWS_BOOTSTRAP_RUNTIME_FILES) {
+      assert.match(
+        bootstrapBundleText,
+        new RegExp(requiredRuntimeFile.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+        `Windows bootstrap bundle should include ${requiredRuntimeFile}`
+      );
     }
-  );
-  assert.equal(metadataResponse.status, 200, 'Firefox release metadata should be downloadable');
-  const metadata = await metadataResponse.json();
-  assert.equal(typeof metadata.extensionId, 'string');
-  assert.equal(typeof metadata.version, 'string');
-  assert.ok(metadata.extensionId, 'metadata should include extensionId');
-  assert.ok(metadata.version, 'metadata should include version');
 
-  const runtimeSpecResponse = await fetchWithRetry(
-    `${apiUrl}/api/agent/windows/bootstrap/file?path=${encodeURIComponent('runtime/browser-policy-spec.json')}`,
-    {
-      headers: authHeaders,
+    const metadataResponse = await fetchWithRetry(
+      `${apiUrl}/api/agent/windows/bootstrap/file?path=${encodeURIComponent('browser-extension/firefox-release/metadata.json')}`,
+      {
+        headers: authHeaders,
+      }
+    );
+    assert.equal(metadataResponse.status, 200, 'Firefox release metadata should be downloadable');
+    const metadata = await metadataResponse.json();
+    assert.equal(typeof metadata.extensionId, 'string');
+    assert.equal(typeof metadata.version, 'string');
+    assert.ok(metadata.extensionId, 'metadata should include extensionId');
+    assert.ok(metadata.version, 'metadata should include version');
+
+    const runtimeSpecResponse = await fetchWithRetry(
+      `${apiUrl}/api/agent/windows/bootstrap/file?path=${encodeURIComponent('runtime/browser-policy-spec.json')}`,
+      {
+        headers: authHeaders,
+      }
+    );
+    assert.equal(runtimeSpecResponse.status, 200, 'browser policy spec should be downloadable');
+    const runtimeSpec = await runtimeSpecResponse.json();
+    assert.ok(runtimeSpec.firefox, 'browser policy spec should include firefox settings');
+    assert.ok(runtimeSpec.chromium, 'browser policy spec should include chromium settings');
+
+    const summary = {
+      apiUrl,
+      requestOrigin,
+      billingMode,
+      activationMode: activation.activationMode,
+      manualRequestId: activation.manualRequestId ?? null,
+      organizationId,
+      email,
+      groupId: group.id,
+      classroomId: classroom.id,
+      enrollmentToken: ticketPayload.enrollmentToken,
+      windowsScriptUrl: `${apiUrl}/api/enroll/${classroom.id}/windows.ps1`,
+      publicFirefoxXpiUrl: `${apiUrl}/api/extensions/firefox/openpath.xpi`,
+      extensionId: metadata.extensionId,
+      extensionVersion: metadata.version,
+      bootstrapManifestVersion: manifest.version ?? '',
+      captivePortalDomains,
+    };
+    const artifactSummary = sanitizeSummaryForArtifact(summary);
+    const artifactPath =
+      process.env.PRODUCTION_WINDOWS_BOOTSTRAP_CANARY_ARTIFACT_PATH ||
+      resolve('production-windows-bootstrap-canary.json');
+
+    writeFileSync(artifactPath, `${JSON.stringify(artifactSummary, null, 2)}\n`, 'utf8');
+
+    for (const [key, value] of Object.entries({
+      api_url: summary.apiUrl,
+      request_origin: summary.requestOrigin,
+      billing_mode: summary.billingMode,
+      activation_mode: summary.activationMode,
+      manual_request_id: summary.manualRequestId ?? '',
+      organization_id: summary.organizationId ?? '',
+      email: summary.email,
+      classroom_id: summary.classroomId,
+      group_id: summary.groupId,
+      enrollment_token: summary.enrollmentToken,
+      windows_script_url: summary.windowsScriptUrl,
+      public_firefox_xpi_url: summary.publicFirefoxXpiUrl,
+      extension_id: summary.extensionId,
+      extension_version: summary.extensionVersion,
+      bootstrap_manifest_version: summary.bootstrapManifestVersion,
+      captive_portal_domains: summary.captivePortalDomains.join(','),
+    })) {
+      setGithubOutput(key, value);
     }
-  );
-  assert.equal(runtimeSpecResponse.status, 200, 'browser policy spec should be downloadable');
-  const runtimeSpec = await runtimeSpecResponse.json();
-  assert.ok(runtimeSpec.firefox, 'browser policy spec should include firefox settings');
-  assert.ok(runtimeSpec.chromium, 'browser policy spec should include chromium settings');
 
-  const summary = {
-    apiUrl,
-    requestOrigin,
-    billingMode,
-    activationMode: activation.activationMode,
-    manualRequestId: activation.manualRequestId ?? null,
-    email,
-    groupId: group.id,
-    classroomId: classroom.id,
-    enrollmentToken: ticketPayload.enrollmentToken,
-    windowsScriptUrl: `${apiUrl}/api/enroll/${classroom.id}/windows.ps1`,
-    publicFirefoxXpiUrl: `${apiUrl}/api/extensions/firefox/openpath.xpi`,
-    extensionId: metadata.extensionId,
-    extensionVersion: metadata.version,
-    bootstrapManifestVersion: manifest.version ?? '',
-    captivePortalDomains,
-  };
-  const artifactSummary = sanitizeSummaryForArtifact(summary);
-  const artifactPath =
-    process.env.PRODUCTION_WINDOWS_BOOTSTRAP_CANARY_ARTIFACT_PATH ||
-    resolve('production-windows-bootstrap-canary.json');
-
-  writeFileSync(artifactPath, `${JSON.stringify(artifactSummary, null, 2)}\n`, 'utf8');
-
-  for (const [key, value] of Object.entries({
-    api_url: summary.apiUrl,
-    request_origin: summary.requestOrigin,
-    billing_mode: summary.billingMode,
-    activation_mode: summary.activationMode,
-    manual_request_id: summary.manualRequestId ?? '',
-    email: summary.email,
-    classroom_id: summary.classroomId,
-    group_id: summary.groupId,
-    enrollment_token: summary.enrollmentToken,
-    windows_script_url: summary.windowsScriptUrl,
-    public_firefox_xpi_url: summary.publicFirefoxXpiUrl,
-    extension_id: summary.extensionId,
-    extension_version: summary.extensionVersion,
-    bootstrap_manifest_version: summary.bootstrapManifestVersion,
-    captive_portal_domains: summary.captivePortalDomains.join(','),
-  })) {
-    setGithubOutput(key, value);
+    process.stdout.write(`${JSON.stringify(artifactSummary, null, 2)}\n`);
+  } catch (error) {
+    try {
+      await cleanupClientCanary({
+        apiUrl,
+        requestOrigin,
+        adminToken: adminCanaryToken,
+        organizationId,
+        email,
+        timeoutMs,
+        allowNotImplemented: true,
+      });
+    } catch (cleanupError) {
+      process.stderr.write(
+        `Failed to clean up client canary data after provisioning error: ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}\n`
+      );
+    }
+    throw error;
   }
-
-  process.stdout.write(`${JSON.stringify(artifactSummary, null, 2)}\n`);
 }
 
 await main();

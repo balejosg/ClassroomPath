@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 
 import JSZip from 'jszip';
 
+import { cleanupClientCanary } from './cleanup-client-canary.mjs';
 import { getDeployTarget } from './deploy-targets.mjs';
 import { assertRealOperatorHost } from './lib/env-local.mjs';
 import {
@@ -1372,6 +1373,7 @@ async function main() {
   const billingContext = resolveBillingContext(options, env);
   const localFirefoxExtension = await buildLocalFirefoxExtension(options, artifactDir);
   const seleniumNodeModulesBundle = buildSeleniumNodeModulesBundle(options, artifactDir);
+  let cleanupTarget = null;
 
   try {
     verifyWindowsPreflight(options);
@@ -1380,6 +1382,13 @@ async function main() {
 
     const summary = provisionCanary({ options, baseUrl, artifactDir, billingContext, env });
     summary.apiUrl = summary.apiUrl || baseUrl;
+    cleanupTarget = {
+      apiUrl: summary.apiUrl,
+      requestOrigin: summary.requestOrigin || new URL(baseUrl).origin,
+      adminToken: billingContext.adminToken,
+      organizationId: summary.organizationId,
+      email: summary.email,
+    };
 
     if (!options.skipReset) {
       uploadWindowsRunnerDnsRepairScript(options);
@@ -1488,6 +1497,17 @@ async function main() {
 
     console.log(`direct Windows AJAX diagnostic complete: ${artifactDir}`);
   } finally {
+    if (!DRY_RUN && cleanupTarget) {
+      try {
+        await cleanupClientCanary({
+          ...cleanupTarget,
+          allowNotImplemented: true,
+        });
+      } catch (cleanupError) {
+        const message = cleanupError instanceof Error ? cleanupError.message : String(cleanupError);
+        console.error(`Windows AJAX canary data cleanup failed: ${message}`);
+      }
+    }
     if (runnerAcquired && !options.keepRunnerPaused) {
       try {
         resumeWindowsRunnerServices(options);

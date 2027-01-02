@@ -12,6 +12,7 @@ import { installGracefulShutdown } from './lib/gateway/graceful-shutdown.js';
 import { getGatewayReadiness } from './lib/gateway-readiness.js';
 import { clientCanaryFleetHealthHandler } from './lib/client-canary-fleet-health-route.js';
 import {
+  clientCanaryCleanupHandler,
   clientCanaryGroupDiagnosticsHandler,
   clientCanaryManualBillingApprovalHandler,
 } from './lib/client-canary-manual-approval-route.js';
@@ -57,6 +58,7 @@ export function createGatewayApp(options: GatewayAppOptions = {}) {
     clientCanaryManualBillingApprovalHandler,
     clientCanaryGroupDiagnosticsHandler,
     clientCanaryFleetHealthHandler,
+    clientCanaryCleanupHandler,
     serveSpa: gatewayConfig.serveSpa,
     reactSpaPath,
   });

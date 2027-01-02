@@ -36,6 +36,9 @@ await describe('application-routes', { concurrency: false }, async () => {
     const clientCanaryFleetHealthHandler: RequestHandler = (_req, res) => {
       res.json({ reports: {} });
     };
+    const clientCanaryCleanupHandler: RequestHandler = (_req, res) => {
+      res.json({ status: 'cleaned', found: true });
+    };
 
     registerGatewayApplicationRoutes(app, {
       jsonBodyLimit: '1kb',
@@ -45,6 +48,7 @@ await describe('application-routes', { concurrency: false }, async () => {
       clientCanaryManualBillingApprovalHandler,
       clientCanaryGroupDiagnosticsHandler,
       clientCanaryFleetHealthHandler,
+      clientCanaryCleanupHandler,
     });
 
     server = app.listen(port);
@@ -145,6 +149,19 @@ await describe('application-routes', { concurrency: false }, async () => {
 
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { status: 'canary-diagnostics' });
+  });
+
+  test('mounts internal client canary cleanup before the tRPC handler', async () => {
+    const response = await fetch(`${baseUrl}/cp/internal/client-canary/cleanup`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ email: 'canary@test.local' }),
+    });
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { status: 'cleaned', found: true });
   });
 
   test('serves deterministic staging QA fixture pages before the tRPC handler', async () => {

@@ -451,19 +451,26 @@ jobs:
           echo "billing_mode=$billing_mode" >> "$GITHUB_OUTPUT"
 
       - name: Read target client canary admin token
-        if: steps.read-billing-mode.outputs.billing_mode == 'manual_only'
+        if: steps.read-billing-mode.outputs.billing_mode == 'manual_only' || steps.read-billing-mode.outputs.billing_mode == 'stripe'
         shell: bash
         run: |
           set -euo pipefail
           source scripts/lib/github-actions-remote.sh
+          set +e
           client_canary_admin_token="$(github_actions_remote_read_env_key \
             "$TARGET_SSH_KEY_PATH" \
             "${{ steps.resolve-production.outputs.port }}" \
             "${{ steps.resolve-production.outputs.user }}" \
             "${{ steps.resolve-production.outputs.ip }}" \
             CP_CLIENT_CANARY_ADMIN_TOKEN)"
+          read_status="$?"
+          set -e
 
-          if [ -z "$client_canary_admin_token" ]; then
+          if [ "$read_status" -ne 0 ] || [ -z "$client_canary_admin_token" ]; then
+            if [ "${{ steps.read-billing-mode.outputs.billing_mode }}" = "stripe" ]; then
+              echo "::warning::CP_CLIENT_CANARY_ADMIN_TOKEN could not be read; stripe canary cleanup will be skipped"
+              exit 0
+            fi
             echo "::error::CP_CLIENT_CANARY_ADMIN_TOKEN is missing for $TARGET_ENVIRONMENT"
             exit 1
           fi
@@ -795,6 +802,20 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 14
+
+      - name: Cleanup Windows bootstrap canary data
+        if: always()
+        continue-on-error: true
+        shell: bash
+        env:
+          CLIENT_CANARY_CLEANUP_URL: ${{ env.PRODUCTION_BASE_URL }}
+          CLIENT_CANARY_CLEANUP_REQUEST_ORIGIN: ${{ env.PRODUCTION_BASE_URL }}
+          CLIENT_CANARY_CLEANUP_ADMIN_TOKEN: ${{ env.PRODUCTION_WINDOWS_BOOTSTRAP_CANARY_ADMIN_TOKEN }}
+          CLIENT_CANARY_CLEANUP_ORGANIZATION_ID: ${{ steps.provision.outputs.organization_id }}
+          CLIENT_CANARY_CLEANUP_EMAIL: ${{ steps.provision.outputs.email }}
+          CLIENT_CANARY_CLEANUP_ALLOW_NOT_IMPLEMENTED: '1'
+          CLIENT_CANARY_CLEANUP_BEST_EFFORT: '1'
+        run: node scripts/cleanup-client-canary.mjs
 
       - name: Record canary result
         id: result

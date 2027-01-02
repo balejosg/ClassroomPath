@@ -28,6 +28,7 @@ export interface ComposeGatewayAppOptions {
   clientCanaryManualBillingApprovalHandler: GatewayApplicationRoutesOptions['clientCanaryManualBillingApprovalHandler'];
   clientCanaryGroupDiagnosticsHandler: GatewayApplicationRoutesOptions['clientCanaryGroupDiagnosticsHandler'];
   clientCanaryFleetHealthHandler: GatewayApplicationRoutesOptions['clientCanaryFleetHealthHandler'];
+  clientCanaryCleanupHandler: GatewayApplicationRoutesOptions['clientCanaryCleanupHandler'];
   serveSpa: boolean;
   reactSpaPath: GatewaySpaRoutesOptions['reactSpaPath'];
 }
@@ -52,6 +53,7 @@ export function composeGatewayApp(options: ComposeGatewayAppOptions): Express {
     clientCanaryManualBillingApprovalHandler: options.clientCanaryManualBillingApprovalHandler,
     clientCanaryGroupDiagnosticsHandler: options.clientCanaryGroupDiagnosticsHandler,
     clientCanaryFleetHealthHandler: options.clientCanaryFleetHealthHandler,
+    clientCanaryCleanupHandler: options.clientCanaryCleanupHandler,
   });
 
   if (options.serveSpa) {

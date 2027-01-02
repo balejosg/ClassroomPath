@@ -12,6 +12,7 @@ import { test, describe, before } from 'node:test';
 import assert from 'node:assert';
 
 import { CURRENT_TERMS_VERSION } from '../api/src/lib/terms-version.js';
+import { cleanupLiveCanaryTarget } from './helpers/client-canary-cleanup.js';
 import { resolvedFetch } from './helpers/resolved-fetch.js';
 import { parseTrpcEnvelope } from './helpers/trpc-envelope.js';
 
@@ -24,6 +25,7 @@ const SMOKE_REQUIRE_PUSH = process.env.SMOKE_REQUIRE_PUSH === '1';
 const SMOKE_TEST_RETRIES = parseInt(process.env.SMOKE_TEST_RETRIES || '2', 10);
 const SMOKE_TEST_RETRY_DELAY_MS = parseInt(process.env.SMOKE_TEST_RETRY_DELAY_MS || '1000', 10);
 const SMOKE_TEST_RESOLVED_ADDRESS = process.env.SMOKE_TEST_RESOLVED_ADDRESS;
+const CP_CLIENT_CANARY_ADMIN_TOKEN = process.env.CP_CLIENT_CANARY_ADMIN_TOKEN;
 const SMOKE_BROWSER_TIMEOUT = parseInt(process.env.SMOKE_BROWSER_TIMEOUT || '15000', 10);
 const GOOGLE_SDK_SRC = 'https://accounts.google.com/gsi/client';
 
@@ -752,34 +754,44 @@ void describe('Smoke Tests - Live Deployment Verification', () => {
     () => {
       void test('POST /cp/trpc/auth.register succeeds for a fresh user', async () => {
         const email = uniqueSmokeEmail('smoke-register');
-        const response = await fetchWithRetry(
-          `${SMOKE_TEST_URL}/cp/trpc/auth.register`,
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
+        try {
+          const response = await fetchWithRetry(
+            `${SMOKE_TEST_URL}/cp/trpc/auth.register`,
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                email,
+                name: 'Smoke Registration',
+                password: 'SecurePassword123!',
+                termsAccepted: true,
+                termsVersion: CURRENT_TERMS_VERSION,
+              }),
             },
-            body: JSON.stringify({
-              email,
-              name: 'Smoke Registration',
-              password: 'SecurePassword123!',
-              termsAccepted: true,
-              termsVersion: CURRENT_TERMS_VERSION,
-            }),
-          },
-          20000
-        );
+            20000
+          );
 
-        assert.strictEqual(response.status, 200, `auth.register returned ${response.status}`);
+          assert.strictEqual(response.status, 200, `auth.register returned ${response.status}`);
 
-        const raw = (await response.json()) as unknown;
-        const parsed = parseTrpcEnvelope<RegistrationSmokeResponse>(raw);
+          const raw = (await response.json()) as unknown;
+          const parsed = parseTrpcEnvelope<RegistrationSmokeResponse>(raw);
 
-        assert.ok(!parsed.error, `Expected auth.register success, got ${JSON.stringify(raw)}`);
-        assert.strictEqual(parsed.data?.email, email);
-        assert.strictEqual(parsed.data?.verificationRequired, true);
-        assert.strictEqual(parsed.data?.termsVersion, CURRENT_TERMS_VERSION);
-        assert.equal(typeof parsed.data?.verificationUrl, 'string');
+          assert.ok(!parsed.error, `Expected auth.register success, got ${JSON.stringify(raw)}`);
+          assert.strictEqual(parsed.data?.email, email);
+          assert.strictEqual(parsed.data?.verificationRequired, true);
+          assert.strictEqual(parsed.data?.termsVersion, CURRENT_TERMS_VERSION);
+          assert.equal(typeof parsed.data?.verificationUrl, 'string');
+        } finally {
+          await cleanupLiveCanaryTarget({
+            baseUrl: SMOKE_TEST_URL ?? '',
+            adminToken: CP_CLIENT_CANARY_ADMIN_TOKEN,
+            email,
+            resolvedAddress: SMOKE_TEST_RESOLVED_ADDRESS,
+            timeoutMs: SMOKE_TEST_TIMEOUT,
+          });
+        }
       });
     }
   );

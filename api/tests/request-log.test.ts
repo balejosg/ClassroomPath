@@ -84,6 +84,7 @@ async function startGateway(
       clientCanaryManualBillingApprovalHandler: noContent,
       clientCanaryGroupDiagnosticsHandler: noContent,
       clientCanaryFleetHealthHandler: noContent,
+      clientCanaryCleanupHandler: noContent,
       serveSpa: options.serveSpa ?? false,
       reactSpaPath: spaPath,
     })

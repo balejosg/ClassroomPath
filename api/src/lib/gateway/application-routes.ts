@@ -23,6 +23,7 @@ export interface GatewayApplicationRoutesOptions {
   clientCanaryManualBillingApprovalHandler: RequestHandler;
   clientCanaryGroupDiagnosticsHandler: RequestHandler;
   clientCanaryFleetHealthHandler: RequestHandler;
+  clientCanaryCleanupHandler: RequestHandler;
 }
 
 export function registerGatewayApplicationRoutes(
@@ -48,6 +49,7 @@ export function registerGatewayApplicationRoutes(
     options.clientCanaryGroupDiagnosticsHandler
   );
   app.get('/cp/internal/client-canary/fleet-health', options.clientCanaryFleetHealthHandler);
+  app.post('/cp/internal/client-canary/cleanup', options.clientCanaryCleanupHandler);
   app.get('/cp/qa-fixtures/basic', (_req, res) => {
     res.type('html').send(`<!doctype html>
 <html lang="en">

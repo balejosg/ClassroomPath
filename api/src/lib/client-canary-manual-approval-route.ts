@@ -1,12 +1,14 @@
 /**
  * Express route handlers for the internal client-canary automation endpoints.
  *
- * Exposes two handlers: clientCanaryManualBillingApprovalHandler (approves a
+ * Exposes three handlers: clientCanaryManualBillingApprovalHandler (approves a
  * pending manual billing request identified by the [client-canary] marker in
- * its organizationName or note) and clientCanaryGroupDiagnosticsHandler
+ * its organizationName or note), clientCanaryGroupDiagnosticsHandler
  * (returns group state, whitelist rules, and per-host expected-host analysis
- * for a given OpenPath group).  Both handlers are mounted under
- * /cp/internal/client-canary/ in api/src/lib/gateway/application-routes.ts.
+ * for a given OpenPath group), and clientCanaryCleanupHandler (deletes the
+ * data of a canary-scoped organization and/or synthetic user). All handlers
+ * are mounted under /cp/internal/client-canary/ in
+ * api/src/lib/gateway/application-routes.ts.
  *
  * Non-obvious constraint: authentication reads the configured token exclusively
  * via config.clientCanaryAdminToken -- reading the admin-token environment
@@ -23,6 +25,10 @@ import { getGroupById } from '../db/openpath-repos/groups.repo.js';
 import { getRecentRequestsForGroup } from '../db/openpath-repos/requests.repo.js';
 import { getRecentRulesForGroup } from '../db/openpath-repos/whitelist-rules.repo.js';
 import { approveManualBillingRequest } from '../services/billing.service.js';
+import {
+  cleanupClientCanaryData,
+  ClientCanaryCleanupScopeError,
+} from '../services/client-canary-cleanup.service.js';
 import { config } from '../config.js';
 
 const GROUP_DIAGNOSTICS_LIMIT = 200;
@@ -244,6 +250,47 @@ export const clientCanaryGroupDiagnosticsHandler: RequestHandler = async (req, r
         requests: requestRows,
       }),
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const clientCanaryCleanupHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const configuredToken = config.clientCanaryAdminToken;
+    const presentedToken = extractPresentedToken(
+      req.get('authorization'),
+      req.get('x-classroompath-canary-token')
+    );
+
+    if (!configuredToken || !tokenMatches(configuredToken, presentedToken)) {
+      res.status(403).json({ error: 'forbidden' });
+      return;
+    }
+
+    const body =
+      req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+        ? (req.body as Record<string, unknown>)
+        : {};
+    const organizationId =
+      typeof body.organizationId === 'string' ? trimToNull(body.organizationId) : null;
+    const email = typeof body.email === 'string' ? trimToNull(body.email) : null;
+
+    if (!organizationId && !email) {
+      res.status(400).json({ error: 'cleanup_target_required' });
+      return;
+    }
+
+    try {
+      const result = await cleanupClientCanaryData({ organizationId, email });
+      res.json(result);
+    } catch (error) {
+      if (error instanceof ClientCanaryCleanupScopeError) {
+        res.status(403).json({ error: 'cleanup_target_not_canary_scoped' });
+        return;
+      }
+      throw error;
+    }
   } catch (error) {
     next(error);
   }

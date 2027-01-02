@@ -16,6 +16,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import process from 'node:process';
 
+import { cleanupClientCanary } from './cleanup-client-canary.mjs';
+
 const DEFAULT_API_URL = 'https://classroompath.example.invalid';
 const LINUX_AJAX_AUTO_ALLOW_ORIGIN_HOST = 'ajax-auto-allow-origin.127.0.0.1.sslip.io';
 const LINUX_EXPLICIT_AJAX_ALLOWLIST_HOSTS = Object.freeze([
@@ -420,11 +422,14 @@ async function resolveTeacherCookieAfterBilling({ cookieHeader, email, password 
     refreshedCookieHeader = extractCookies(fallbackLoginResult.response) || cookieHeader;
   }
 
-  await timedCanaryStep('poll onboarding status', () =>
+  const status = await timedCanaryStep('poll onboarding status', () =>
     waitForTeacherMembership(refreshedCookieHeader)
   );
 
-  return refreshedCookieHeader;
+  return {
+    cookieHeader: refreshedCookieHeader,
+    organizationId: status.organization?.id ?? null,
+  };
 }
 
 function sanitizeSummaryForArtifact(summary) {
@@ -451,166 +456,193 @@ async function main() {
   assert.equal(registration.email, email, 'auth.register should echo the email');
   assert.equal(typeof registration.verificationUrl, 'string');
 
-  await postTrpc('auth.verifyEmail', {
-    email,
-    token: extractTokenFromVerificationUrl(registration.verificationUrl),
-  });
+  let organizationId = null;
+  try {
+    await postTrpc('auth.verifyEmail', {
+      email,
+      token: extractTokenFromVerificationUrl(registration.verificationUrl),
+    });
 
-  const loginResult = await postTrpc('auth.login', { email, password });
-  const initialCookieHeader = extractCookies(loginResult.response);
-  assert.ok(initialCookieHeader, 'auth.login should issue a session cookie');
+    const loginResult = await postTrpc('auth.login', { email, password });
+    const initialCookieHeader = extractCookies(loginResult.response);
+    assert.ok(initialCookieHeader, 'auth.login should issue a session cookie');
 
-  const organizationName = `${CANARY_MARKER} Linux Production Bootstrap Canary Org ${Date.now()}`;
-  const activation =
-    billingMode === 'stripe'
-      ? await activateStripeBilling({ cookieHeader: initialCookieHeader, organizationName })
-      : billingMode === 'manual_only'
-        ? await activateManualBilling({ cookieHeader: initialCookieHeader, organizationName })
-        : null;
+    const organizationName = `${CANARY_MARKER} Linux Production Bootstrap Canary Org ${Date.now()}`;
+    const activation =
+      billingMode === 'stripe'
+        ? await activateStripeBilling({ cookieHeader: initialCookieHeader, organizationName })
+        : billingMode === 'manual_only'
+          ? await activateManualBilling({ cookieHeader: initialCookieHeader, organizationName })
+          : null;
 
-  assert.ok(
-    activation,
-    'PRODUCTION_LINUX_BOOTSTRAP_CANARY_BILLING_MODE must be stripe or manual_only'
-  );
+    assert.ok(
+      activation,
+      'PRODUCTION_LINUX_BOOTSTRAP_CANARY_BILLING_MODE must be stripe or manual_only'
+    );
 
-  const cookieHeader = await resolveTeacherCookieAfterBilling({
-    cookieHeader: initialCookieHeader,
-    email,
-    password,
-  });
-  assert.ok(cookieHeader, 'auth.refresh should preserve a session cookie after billing activation');
+    const resolved = await resolveTeacherCookieAfterBilling({
+      cookieHeader: initialCookieHeader,
+      email,
+      password,
+    });
+    const cookieHeader = resolved.cookieHeader;
+    organizationId = activation.organizationId ?? resolved.organizationId ?? null;
+    assert.ok(
+      cookieHeader,
+      'auth.refresh should preserve a session cookie after billing activation'
+    );
 
-  const canaryGroupName = uniqueValue('linux-production-bootstrap-canary-group');
-  const { data: group } = await postTrpc(
-    'groups.create',
-    {
-      name: canaryGroupName,
-      displayName: 'Linux Production Bootstrap Canary Group',
-    },
-    cookieHeader
-  );
-
-  assert.ok(group.id, 'groups.create should return a group id');
-
-  const explicitSeedHosts = [
-    LINUX_AJAX_AUTO_ALLOW_ORIGIN_HOST,
-    ...LINUX_EXPLICIT_AJAX_ALLOWLIST_HOSTS,
-  ];
-  for (const host of explicitSeedHosts) {
-    const { data: canaryRule } = await postTrpc(
-      'groups.createRule',
+    const canaryGroupName = uniqueValue('linux-production-bootstrap-canary-group');
+    const { data: group } = await postTrpc(
+      'groups.create',
       {
-        groupId: group.id,
-        type: 'whitelist',
-        value: host,
-        comment: 'Production Linux bootstrap canary explicit AJAX seed rule',
+        name: canaryGroupName,
+        displayName: 'Linux Production Bootstrap Canary Group',
       },
       cookieHeader
     );
 
-    assert.ok(canaryRule.id, 'groups.createRule should return a rule id');
-  }
+    assert.ok(group.id, 'groups.create should return a group id');
 
-  const { data: requestApiRule } = await postTrpc(
-    'groups.createRule',
-    {
+    const explicitSeedHosts = [
+      LINUX_AJAX_AUTO_ALLOW_ORIGIN_HOST,
+      ...LINUX_EXPLICIT_AJAX_ALLOWLIST_HOSTS,
+    ];
+    for (const host of explicitSeedHosts) {
+      const { data: canaryRule } = await postTrpc(
+        'groups.createRule',
+        {
+          groupId: group.id,
+          type: 'whitelist',
+          value: host,
+          comment: 'Production Linux bootstrap canary explicit AJAX seed rule',
+        },
+        cookieHeader
+      );
+
+      assert.ok(canaryRule.id, 'groups.createRule should return a rule id');
+    }
+
+    const { data: requestApiRule } = await postTrpc(
+      'groups.createRule',
+      {
+        groupId: group.id,
+        type: 'whitelist',
+        value: requestApiHost,
+        comment: 'Production Linux bootstrap canary request API seed rule',
+      },
+      cookieHeader
+    );
+
+    assert.ok(requestApiRule.id, 'groups.createRule should return a request API rule id');
+
+    const { data: classroom } = await postTrpc(
+      'classrooms.create',
+      {
+        name: uniqueValue('linux-production-bootstrap-canary'),
+        displayName: 'Linux Production Bootstrap Canary',
+        defaultGroupId: group.id,
+      },
+      cookieHeader
+    );
+
+    assert.ok(classroom.id, 'classrooms.create should return a classroom id');
+    assert.equal(
+      classroom.defaultGroupId,
+      group.id,
+      'classrooms.create should bind the seeded group as defaultGroupId'
+    );
+
+    const ticketResponse = await fetchWithRetry(`${apiUrl}/api/enroll/${classroom.id}/ticket`, {
+      method: 'POST',
+      headers: {
+        Cookie: cookieHeader,
+        Origin: requestOrigin,
+      },
+    });
+
+    assert.equal(ticketResponse.status, 200, `/api/enroll/${classroom.id}/ticket should succeed`);
+    const ticketPayload = await ticketResponse.json();
+    assert.equal(ticketPayload.success, true, 'ticket endpoint should confirm success');
+    assert.equal(
+      typeof ticketPayload.enrollmentToken,
+      'string',
+      'ticket endpoint should return an enrollment token'
+    );
+    maskGithubSecret(ticketPayload.enrollmentToken);
+
+    const publicFirefoxXpiUrl = `${apiUrl}/api/extensions/firefox/openpath.xpi`;
+    const servedFirefoxExtensionId = await resolveServedFirefoxExtensionId(publicFirefoxXpiUrl);
+
+    const summary = {
+      apiUrl,
+      requestOrigin,
+      billingMode,
+      activationMode: activation.activationMode,
+      manualRequestId: activation.manualRequestId ?? null,
+      organizationId,
+      email,
       groupId: group.id,
-      type: 'whitelist',
-      value: requestApiHost,
-      comment: 'Production Linux bootstrap canary request API seed rule',
-    },
-    cookieHeader
-  );
+      explicitAjaxAllowlistHosts: LINUX_EXPLICIT_AJAX_ALLOWLIST_HOSTS,
+      fontHost: 'ajax-auto-allow-font.127.0.0.1.sslip.io',
+      classroomId: classroom.id,
+      enrollmentToken: ticketPayload.enrollmentToken,
+      linuxScriptUrl: `${apiUrl}/api/enroll/${classroom.id}`,
+      publicFirefoxXpiUrl,
+      extensionId: servedFirefoxExtensionId,
+      extensionVersion: '',
+      bootstrapManifestVersion: '',
+    };
+    const artifactSummary = sanitizeSummaryForArtifact(summary);
 
-  assert.ok(requestApiRule.id, 'groups.createRule should return a request API rule id');
+    writeFileSync(
+      resolve(
+        process.env.PRODUCTION_LINUX_BOOTSTRAP_CANARY_ARTIFACT_PATH ??
+          'production-linux-bootstrap-canary.json'
+      ),
+      `${JSON.stringify(artifactSummary, null, 2)}\n`,
+      'utf8'
+    );
 
-  const { data: classroom } = await postTrpc(
-    'classrooms.create',
-    {
-      name: uniqueValue('linux-production-bootstrap-canary'),
-      displayName: 'Linux Production Bootstrap Canary',
-      defaultGroupId: group.id,
-    },
-    cookieHeader
-  );
+    for (const [key, value] of Object.entries({
+      api_url: summary.apiUrl,
+      request_origin: summary.requestOrigin,
+      billing_mode: summary.billingMode,
+      activation_mode: summary.activationMode,
+      manual_request_id: summary.manualRequestId ?? '',
+      organization_id: summary.organizationId ?? '',
+      email: summary.email,
+      classroom_id: summary.classroomId,
+      group_id: summary.groupId,
+      enrollment_token: summary.enrollmentToken,
+      linux_script_url: summary.linuxScriptUrl,
+      public_firefox_xpi_url: summary.publicFirefoxXpiUrl,
+      extension_id: summary.extensionId,
+      extension_version: summary.extensionVersion,
+      bootstrap_manifest_version: summary.bootstrapManifestVersion,
+    })) {
+      setGithubOutput(key, value);
+    }
 
-  assert.ok(classroom.id, 'classrooms.create should return a classroom id');
-  assert.equal(
-    classroom.defaultGroupId,
-    group.id,
-    'classrooms.create should bind the seeded group as defaultGroupId'
-  );
-
-  const ticketResponse = await fetchWithRetry(`${apiUrl}/api/enroll/${classroom.id}/ticket`, {
-    method: 'POST',
-    headers: {
-      Cookie: cookieHeader,
-      Origin: requestOrigin,
-    },
-  });
-
-  assert.equal(ticketResponse.status, 200, `/api/enroll/${classroom.id}/ticket should succeed`);
-  const ticketPayload = await ticketResponse.json();
-  assert.equal(ticketPayload.success, true, 'ticket endpoint should confirm success');
-  assert.equal(
-    typeof ticketPayload.enrollmentToken,
-    'string',
-    'ticket endpoint should return an enrollment token'
-  );
-  maskGithubSecret(ticketPayload.enrollmentToken);
-
-  const publicFirefoxXpiUrl = `${apiUrl}/api/extensions/firefox/openpath.xpi`;
-  const servedFirefoxExtensionId = await resolveServedFirefoxExtensionId(publicFirefoxXpiUrl);
-
-  const summary = {
-    apiUrl,
-    requestOrigin,
-    billingMode,
-    activationMode: activation.activationMode,
-    manualRequestId: activation.manualRequestId ?? null,
-    email,
-    groupId: group.id,
-    explicitAjaxAllowlistHosts: LINUX_EXPLICIT_AJAX_ALLOWLIST_HOSTS,
-    fontHost: 'ajax-auto-allow-font.127.0.0.1.sslip.io',
-    classroomId: classroom.id,
-    enrollmentToken: ticketPayload.enrollmentToken,
-    linuxScriptUrl: `${apiUrl}/api/enroll/${classroom.id}`,
-    publicFirefoxXpiUrl,
-    extensionId: servedFirefoxExtensionId,
-    extensionVersion: '',
-    bootstrapManifestVersion: '',
-  };
-  const artifactSummary = sanitizeSummaryForArtifact(summary);
-
-  writeFileSync(
-    resolve(
-      process.env.PRODUCTION_LINUX_BOOTSTRAP_CANARY_ARTIFACT_PATH ??
-        'production-linux-bootstrap-canary.json'
-    ),
-    `${JSON.stringify(artifactSummary, null, 2)}\n`,
-    'utf8'
-  );
-
-  for (const [key, value] of Object.entries({
-    api_url: summary.apiUrl,
-    request_origin: summary.requestOrigin,
-    billing_mode: summary.billingMode,
-    activation_mode: summary.activationMode,
-    manual_request_id: summary.manualRequestId ?? '',
-    email: summary.email,
-    classroom_id: summary.classroomId,
-    group_id: summary.groupId,
-    enrollment_token: summary.enrollmentToken,
-    linux_script_url: summary.linuxScriptUrl,
-    public_firefox_xpi_url: summary.publicFirefoxXpiUrl,
-    extension_id: summary.extensionId,
-    extension_version: summary.extensionVersion,
-    bootstrap_manifest_version: summary.bootstrapManifestVersion,
-  })) {
-    setGithubOutput(key, value);
+    process.stdout.write(`${JSON.stringify(artifactSummary, null, 2)}\n`);
+  } catch (error) {
+    try {
+      await cleanupClientCanary({
+        apiUrl,
+        requestOrigin,
+        adminToken: adminCanaryToken,
+        organizationId,
+        email,
+        timeoutMs,
+        allowNotImplemented: true,
+      });
+    } catch (cleanupError) {
+      process.stderr.write(
+        `Failed to clean up client canary data after provisioning error: ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}\n`
+      );
+    }
+    throw error;
   }
-
-  process.stdout.write(`${JSON.stringify(artifactSummary, null, 2)}\n`);
 }
 
 await main();

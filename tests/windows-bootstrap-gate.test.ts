@@ -5,6 +5,7 @@ import { describe, test } from 'node:test';
 
 import { CURRENT_TERMS_VERSION } from '../api/src/lib/terms-version.js';
 import { runEnrollmentDownloadCanary } from '../scripts/enrollment-download-canary.mjs';
+import { cleanupLiveCanaryTarget } from './helpers/client-canary-cleanup.js';
 import { resolvedFetch } from './helpers/resolved-fetch.js';
 
 type TrpcEnvelope<T> = {
@@ -37,6 +38,9 @@ type ClassroomPayload = {
 
 type OnboardingStatusPayload = {
   hasMembership?: boolean;
+  organization?: {
+    id?: string;
+  } | null;
   billing?: {
     status?: string;
   } | null;
@@ -155,6 +159,7 @@ const EXPECTED_LINUX_AGENT_VERSION =
 const WINDOWS_BOOTSTRAP_GATE_STRIPE_WEBHOOK_SECRET =
   process.env.WINDOWS_BOOTSTRAP_GATE_STRIPE_WEBHOOK_SECRET ?? '';
 const WINDOWS_BOOTSTRAP_GATE_RESOLVED_ADDRESS = process.env.WINDOWS_BOOTSTRAP_GATE_RESOLVED_ADDRESS;
+const CP_CLIENT_CANARY_ADMIN_TOKEN = process.env.CP_CLIENT_CANARY_ADMIN_TOKEN;
 const WINDOWS_BOOTSTRAP_GATE_PUBLIC_FIREFOX_XPI_PATH =
   process.env.WINDOWS_BOOTSTRAP_GATE_PUBLIC_FIREFOX_XPI_PATH ??
   '/api/extensions/firefox/openpath.xpi';
@@ -393,7 +398,7 @@ async function getTrpc<T>(
   throw new Error(`${procedure} exhausted retry attempts`);
 }
 
-async function waitForTeacherMembership(cookieHeader: string): Promise<void> {
+async function waitForTeacherMembership(cookieHeader: string): Promise<OnboardingStatusPayload> {
   for (let attempt = 1; attempt <= 12; attempt += 1) {
     const { data: status } = await getTrpc<OnboardingStatusPayload>(
       'onboarding.status',
@@ -401,7 +406,7 @@ async function waitForTeacherMembership(cookieHeader: string): Promise<void> {
       cookieHeader
     );
     if (status.hasMembership === true) {
-      return;
+      return status;
     }
 
     await sleep(1000);
@@ -414,7 +419,7 @@ async function resolveTeacherCookieAfterBilling(input: {
   cookieHeader: string;
   email: string;
   password: string;
-}): Promise<string> {
+}): Promise<{ cookieHeader: string; organizationId: string | null }> {
   let refreshedCookieHeader = input.cookieHeader;
 
   try {
@@ -429,11 +434,11 @@ async function resolveTeacherCookieAfterBilling(input: {
     refreshedCookieHeader = extractCookies(fallbackLoginResult.response) || input.cookieHeader;
   }
 
-  await timedBootstrapGateStep('poll onboarding status', () =>
+  const status = await timedBootstrapGateStep('poll onboarding status', () =>
     waitForTeacherMembership(refreshedCookieHeader)
   );
 
-  return refreshedCookieHeader;
+  return { cookieHeader: refreshedCookieHeader, organizationId: status.organization?.id ?? null };
 }
 
 describe(
@@ -446,308 +451,331 @@ describe(
       bootstrapGateTimings.length = 0;
       const email = uniqueEmail('windows-bootstrap-gate');
       const password = 'SecurePassword123!';
+      let organizationId: string | null = null;
 
-      const { data: registration } = await timedBootstrapGateStep('register teacher', () =>
-        postTrpc<RegistrationPayload>('auth.register', {
+      try {
+        const { data: registration } = await timedBootstrapGateStep('register teacher', () =>
+          postTrpc<RegistrationPayload>('auth.register', {
+            email,
+            name: 'Windows Bootstrap Gate',
+            password,
+            termsAccepted: true,
+            termsVersion: CURRENT_TERMS_VERSION,
+          })
+        );
+
+        assert.equal(registration.email, email);
+        assert.equal(typeof registration.verificationUrl, 'string');
+
+        await timedBootstrapGateStep('verify email', () =>
+          postTrpc('auth.verifyEmail', {
+            email,
+            token: extractTokenFromVerificationUrl(registration.verificationUrl!),
+          })
+        );
+
+        const loginResult = await timedBootstrapGateStep('login teacher', () =>
+          postTrpc('auth.login', { email, password })
+        );
+        const cookieHeader = extractCookies(loginResult.response);
+        assert.ok(cookieHeader.length > 0, 'auth.login should issue a session cookie');
+
+        const { data: checkout } = await timedBootstrapGateStep('create checkout', () =>
+          postTrpc<CheckoutPayload>(
+            'billing.createCheckout',
+            {
+              kind: 'annual',
+              organizationName: `[client-canary] Bootstrap Gate Org ${Date.now()}`,
+              classrooms: 12,
+            },
+            cookieHeader
+          )
+        );
+
+        assert.equal(typeof checkout.checkoutSessionId, 'string');
+        assert.equal(typeof checkout.checkoutUrl, 'string');
+
+        const webhookPayload = JSON.stringify({
+          id: `evt_${Date.now()}`,
+          type: 'checkout.session.completed',
+          data: {
+            object: {
+              id: checkout.checkoutSessionId,
+              customer: `cus_${Date.now()}`,
+              subscription: `sub_${Date.now()}`,
+              payment_status: 'paid',
+            },
+          },
+        });
+
+        const webhookResponse = await timedBootstrapGateStep('stripe webhook', () =>
+          fetchWithRetry(`${WINDOWS_BOOTSTRAP_GATE_URL}/cp/stripe/webhook`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Stripe-Signature': stripeSignature(webhookPayload),
+            },
+            body: webhookPayload,
+          })
+        );
+        assert.strictEqual(
+          webhookResponse.status,
+          200,
+          `webhook returned ${webhookResponse.status}`
+        );
+
+        const resolvedTeacher = await resolveTeacherCookieAfterBilling({
+          cookieHeader,
           email,
-          name: 'Windows Bootstrap Gate',
           password,
-          termsAccepted: true,
-          termsVersion: CURRENT_TERMS_VERSION,
-        })
-      );
+        });
+        const refreshedCookieHeader = resolvedTeacher.cookieHeader;
+        organizationId = resolvedTeacher.organizationId;
 
-      assert.equal(registration.email, email);
-      assert.equal(typeof registration.verificationUrl, 'string');
+        const { data: classroom } = await timedBootstrapGateStep('create classroom', () =>
+          postTrpc<ClassroomPayload>(
+            'classrooms.create',
+            {
+              name: `bootstrap-gate-${Date.now()}`,
+              displayName: 'Bootstrap Gate Classroom',
+            },
+            refreshedCookieHeader
+          )
+        );
 
-      await timedBootstrapGateStep('verify email', () =>
-        postTrpc('auth.verifyEmail', {
-          email,
-          token: extractTokenFromVerificationUrl(registration.verificationUrl!),
-        })
-      );
+        assert.ok(classroom.id, 'classrooms.create should return a classroom id');
 
-      const loginResult = await timedBootstrapGateStep('login teacher', () =>
-        postTrpc('auth.login', { email, password })
-      );
-      const cookieHeader = extractCookies(loginResult.response);
-      assert.ok(cookieHeader.length > 0, 'auth.login should issue a session cookie');
-
-      const { data: checkout } = await timedBootstrapGateStep('create checkout', () =>
-        postTrpc<CheckoutPayload>(
-          'billing.createCheckout',
-          {
-            kind: 'annual',
-            organizationName: `Bootstrap Gate Org ${Date.now()}`,
-            classrooms: 12,
-          },
-          cookieHeader
-        )
-      );
-
-      assert.equal(typeof checkout.checkoutSessionId, 'string');
-      assert.equal(typeof checkout.checkoutUrl, 'string');
-
-      const webhookPayload = JSON.stringify({
-        id: `evt_${Date.now()}`,
-        type: 'checkout.session.completed',
-        data: {
-          object: {
-            id: checkout.checkoutSessionId,
-            customer: `cus_${Date.now()}`,
-            subscription: `sub_${Date.now()}`,
-            payment_status: 'paid',
-          },
-        },
-      });
-
-      const webhookResponse = await timedBootstrapGateStep('stripe webhook', () =>
-        fetchWithRetry(`${WINDOWS_BOOTSTRAP_GATE_URL}/cp/stripe/webhook`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Stripe-Signature': stripeSignature(webhookPayload),
-          },
-          body: webhookPayload,
-        })
-      );
-      assert.strictEqual(webhookResponse.status, 200, `webhook returned ${webhookResponse.status}`);
-
-      const refreshedCookieHeader = await resolveTeacherCookieAfterBilling({
-        cookieHeader,
-        email,
-        password,
-      });
-
-      const { data: classroom } = await timedBootstrapGateStep('create classroom', () =>
-        postTrpc<ClassroomPayload>(
-          'classrooms.create',
-          {
-            name: `bootstrap-gate-${Date.now()}`,
-            displayName: 'Bootstrap Gate Classroom',
-          },
-          refreshedCookieHeader
-        )
-      );
-
-      assert.ok(classroom.id, 'classrooms.create should return a classroom id');
-
-      const ticketResponse = await timedBootstrapGateStep('create enrollment ticket', () =>
-        fetchWithRetry(`${WINDOWS_BOOTSTRAP_GATE_URL}/api/enroll/${classroom.id}/ticket`, {
-          method: 'POST',
-          headers: {
-            Cookie: refreshedCookieHeader,
-            ...(WINDOWS_BOOTSTRAP_GATE_REQUEST_ORIGIN
-              ? { Origin: WINDOWS_BOOTSTRAP_GATE_REQUEST_ORIGIN }
-              : {}),
-          },
-        })
-      );
-
-      assert.strictEqual(ticketResponse.status, 200, `ticket returned ${ticketResponse.status}`);
-      const ticketPayload = (await ticketResponse.json()) as EnrollmentTicketPayload;
-      assert.equal(ticketPayload.success, true);
-      assert.equal(typeof ticketPayload.enrollmentToken, 'string');
-
-      const authHeaders = {
-        Authorization: `Bearer ${ticketPayload.enrollmentToken!}`,
-        ...(WINDOWS_BOOTSTRAP_GATE_REQUEST_ORIGIN
-          ? { Origin: WINDOWS_BOOTSTRAP_GATE_REQUEST_ORIGIN }
-          : {}),
-      };
-
-      const enrollmentDownloadEvidence = await timedBootstrapGateStep(
-        'download enrollment scripts',
-        () =>
-          runEnrollmentDownloadCanary({
-            baseUrl: WINDOWS_BOOTSTRAP_GATE_URL,
-            classroomId: classroom.id,
-            enrollmentToken: ticketPayload.enrollmentToken!,
-            expectedLinuxAgentVersion: EXPECTED_LINUX_AGENT_VERSION,
-            environment: 'staging',
-            outputPath: WINDOWS_BOOTSTRAP_GATE_ENROLLMENT_DOWNLOAD_EVIDENCE_OUTPUT,
-            fetchImpl: (url, init) => fetchWithRetry(String(url), init),
+        const ticketResponse = await timedBootstrapGateStep('create enrollment ticket', () =>
+          fetchWithRetry(`${WINDOWS_BOOTSTRAP_GATE_URL}/api/enroll/${classroom.id}/ticket`, {
+            method: 'POST',
+            headers: {
+              Cookie: refreshedCookieHeader,
+              ...(WINDOWS_BOOTSTRAP_GATE_REQUEST_ORIGIN
+                ? { Origin: WINDOWS_BOOTSTRAP_GATE_REQUEST_ORIGIN }
+                : {}),
+            },
           })
-      );
-      writeEnrollmentDownloadOutput(enrollmentDownloadEvidence);
-      assert.equal(enrollmentDownloadEvidence.result, 'success');
+        );
 
-      const manifestResponse = await timedBootstrapGateStep('read bootstrap manifest', () =>
-        fetchWithRetry(`${WINDOWS_BOOTSTRAP_GATE_URL}/api/agent/windows/bootstrap/latest.json`, {
-          headers: authHeaders,
-        })
-      );
-      assert.strictEqual(
-        manifestResponse.status,
-        200,
-        `bootstrap manifest returned ${manifestResponse.status}`
-      );
+        assert.strictEqual(ticketResponse.status, 200, `ticket returned ${ticketResponse.status}`);
+        const ticketPayload = (await ticketResponse.json()) as EnrollmentTicketPayload;
+        assert.equal(ticketPayload.success, true);
+        assert.equal(typeof ticketPayload.enrollmentToken, 'string');
 
-      const manifest = (await manifestResponse.json()) as BootstrapManifest;
-      assert.equal(manifest.success, true);
+        const authHeaders = {
+          Authorization: `Bearer ${ticketPayload.enrollmentToken!}`,
+          ...(WINDOWS_BOOTSTRAP_GATE_REQUEST_ORIGIN
+            ? { Origin: WINDOWS_BOOTSTRAP_GATE_REQUEST_ORIGIN }
+            : {}),
+        };
 
-      const runtimeSpecEntry = manifest.files.find(
-        (file) => file.path === 'runtime/browser-policy-spec.json'
-      );
-      const metadataEntry = manifest.files.find(
-        (file) => file.path === 'browser-extension/firefox-release/metadata.json'
-      );
-      const xpiEntry = manifest.files.find(
-        (file) => file.path === 'browser-extension/firefox-release/openpath-firefox-extension.xpi'
-      );
+        const enrollmentDownloadEvidence = await timedBootstrapGateStep(
+          'download enrollment scripts',
+          () =>
+            runEnrollmentDownloadCanary({
+              baseUrl: WINDOWS_BOOTSTRAP_GATE_URL,
+              classroomId: classroom.id,
+              enrollmentToken: ticketPayload.enrollmentToken!,
+              expectedLinuxAgentVersion: EXPECTED_LINUX_AGENT_VERSION,
+              environment: 'staging',
+              outputPath: WINDOWS_BOOTSTRAP_GATE_ENROLLMENT_DOWNLOAD_EVIDENCE_OUTPUT,
+              fetchImpl: (url, init) => fetchWithRetry(String(url), init),
+            })
+        );
+        writeEnrollmentDownloadOutput(enrollmentDownloadEvidence);
+        assert.equal(enrollmentDownloadEvidence.result, 'success');
 
-      assert.ok(
-        runtimeSpecEntry,
-        'bootstrap manifest should include the shared browser policy spec'
-      );
-      for (const requiredRuntimeFile of REQUIRED_WINDOWS_BOOTSTRAP_RUNTIME_FILES) {
+        const manifestResponse = await timedBootstrapGateStep('read bootstrap manifest', () =>
+          fetchWithRetry(`${WINDOWS_BOOTSTRAP_GATE_URL}/api/agent/windows/bootstrap/latest.json`, {
+            headers: authHeaders,
+          })
+        );
+        assert.strictEqual(
+          manifestResponse.status,
+          200,
+          `bootstrap manifest returned ${manifestResponse.status}`
+        );
+
+        const manifest = (await manifestResponse.json()) as BootstrapManifest;
+        assert.equal(manifest.success, true);
+
+        const runtimeSpecEntry = manifest.files.find(
+          (file) => file.path === 'runtime/browser-policy-spec.json'
+        );
+        const metadataEntry = manifest.files.find(
+          (file) => file.path === 'browser-extension/firefox-release/metadata.json'
+        );
+        const xpiEntry = manifest.files.find(
+          (file) => file.path === 'browser-extension/firefox-release/openpath-firefox-extension.xpi'
+        );
+
         assert.ok(
-          manifest.files.some((file) => file.path === requiredRuntimeFile),
-          `bootstrap manifest should include ${requiredRuntimeFile}`
+          runtimeSpecEntry,
+          'bootstrap manifest should include the shared browser policy spec'
         );
-      }
-      assert.ok(metadataEntry, 'bootstrap manifest should include Firefox release metadata');
-      assert.ok(xpiEntry, 'bootstrap manifest should include the signed Firefox XPI');
-      assert.ok((xpiEntry?.size ?? 0) > 0, 'signed Firefox XPI should be non-empty');
+        for (const requiredRuntimeFile of REQUIRED_WINDOWS_BOOTSTRAP_RUNTIME_FILES) {
+          assert.ok(
+            manifest.files.some((file) => file.path === requiredRuntimeFile),
+            `bootstrap manifest should include ${requiredRuntimeFile}`
+          );
+        }
+        assert.ok(metadataEntry, 'bootstrap manifest should include Firefox release metadata');
+        assert.ok(xpiEntry, 'bootstrap manifest should include the signed Firefox XPI');
+        assert.ok((xpiEntry?.size ?? 0) > 0, 'signed Firefox XPI should be non-empty');
 
-      const bootstrapBundlePath =
-        manifest.bundle?.path || '/api/agent/windows/bootstrap/bundle.zip';
-      const bootstrapBundleUrl = bootstrapBundlePath.match(/^https?:\/\//)
-        ? bootstrapBundlePath
-        : `${WINDOWS_BOOTSTRAP_GATE_URL}${bootstrapBundlePath}`;
-      const bootstrapBundleResponse = await timedBootstrapGateStep(
-        'download bootstrap bundle',
-        () =>
-          fetchWithRetry(bootstrapBundleUrl, {
-            headers: authHeaders,
-          })
-      );
-      assert.strictEqual(bootstrapBundleResponse.status, 200);
-      const bootstrapBundleText = Buffer.from(await bootstrapBundleResponse.arrayBuffer()).toString(
-        'latin1'
-      );
-      for (const requiredRuntimeFile of REQUIRED_WINDOWS_BOOTSTRAP_RUNTIME_FILES) {
-        assert.match(
-          bootstrapBundleText,
-          new RegExp(requiredRuntimeFile.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
-          `bootstrap bundle should include ${requiredRuntimeFile}`
+        const bootstrapBundlePath =
+          manifest.bundle?.path || '/api/agent/windows/bootstrap/bundle.zip';
+        const bootstrapBundleUrl = bootstrapBundlePath.match(/^https?:\/\//)
+          ? bootstrapBundlePath
+          : `${WINDOWS_BOOTSTRAP_GATE_URL}${bootstrapBundlePath}`;
+        const bootstrapBundleResponse = await timedBootstrapGateStep(
+          'download bootstrap bundle',
+          () =>
+            fetchWithRetry(bootstrapBundleUrl, {
+              headers: authHeaders,
+            })
         );
-      }
+        assert.strictEqual(bootstrapBundleResponse.status, 200);
+        const bootstrapBundleText = Buffer.from(
+          await bootstrapBundleResponse.arrayBuffer()
+        ).toString('latin1');
+        for (const requiredRuntimeFile of REQUIRED_WINDOWS_BOOTSTRAP_RUNTIME_FILES) {
+          assert.match(
+            bootstrapBundleText,
+            new RegExp(requiredRuntimeFile.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+            `bootstrap bundle should include ${requiredRuntimeFile}`
+          );
+        }
 
-      const runtimeSpecResponse = await timedBootstrapGateStep('download runtime policy spec', () =>
-        fetchWithRetry(
-          `${WINDOWS_BOOTSTRAP_GATE_URL}/api/agent/windows/bootstrap/file?path=${encodeURIComponent('runtime/browser-policy-spec.json')}`,
-          {
-            headers: authHeaders,
-          }
-        )
-      );
-      assert.strictEqual(runtimeSpecResponse.status, 200);
-      const runtimeSpecText = await runtimeSpecResponse.text();
-      const runtimeSpec = JSON.parse(runtimeSpecText) as {
-        firefox?: { googleSearchBlocks?: string[] };
-        chromium?: { googleSearchBlock?: string };
-      };
+        const runtimeSpecResponse = await timedBootstrapGateStep(
+          'download runtime policy spec',
+          () =>
+            fetchWithRetry(
+              `${WINDOWS_BOOTSTRAP_GATE_URL}/api/agent/windows/bootstrap/file?path=${encodeURIComponent('runtime/browser-policy-spec.json')}`,
+              {
+                headers: authHeaders,
+              }
+            )
+        );
+        assert.strictEqual(runtimeSpecResponse.status, 200);
+        const runtimeSpecText = await runtimeSpecResponse.text();
+        const runtimeSpec = JSON.parse(runtimeSpecText) as {
+          firefox?: { googleSearchBlocks?: string[] };
+          chromium?: { googleSearchBlock?: string };
+        };
 
-      assert.ok(runtimeSpec.firefox, 'browser policy spec should include firefox settings');
-      assert.ok(runtimeSpec.chromium, 'browser policy spec should include chromium settings');
-      assert.ok(
-        Array.isArray(runtimeSpec.firefox?.googleSearchBlocks) &&
-          runtimeSpec.firefox.googleSearchBlocks.length > 0,
-        'browser policy spec should include Firefox search block patterns'
-      );
-      assert.equal(
-        typeof runtimeSpec.chromium?.googleSearchBlock,
-        'string',
-        'browser policy spec should include the Chromium search block pattern'
-      );
+        assert.ok(runtimeSpec.firefox, 'browser policy spec should include firefox settings');
+        assert.ok(runtimeSpec.chromium, 'browser policy spec should include chromium settings');
+        assert.ok(
+          Array.isArray(runtimeSpec.firefox?.googleSearchBlocks) &&
+            runtimeSpec.firefox.googleSearchBlocks.length > 0,
+          'browser policy spec should include Firefox search block patterns'
+        );
+        assert.equal(
+          typeof runtimeSpec.chromium?.googleSearchBlock,
+          'string',
+          'browser policy spec should include the Chromium search block pattern'
+        );
 
-      const metadataResponse = await timedBootstrapGateStep(
-        'download private Firefox metadata',
-        () =>
+        const metadataResponse = await timedBootstrapGateStep(
+          'download private Firefox metadata',
+          () =>
+            fetchWithRetry(
+              `${WINDOWS_BOOTSTRAP_GATE_URL}/api/agent/windows/bootstrap/file?path=${encodeURIComponent('browser-extension/firefox-release/metadata.json')}`,
+              {
+                headers: authHeaders,
+              }
+            )
+        );
+        assert.strictEqual(metadataResponse.status, 200);
+        const metadataText = await metadataResponse.text();
+        const metadata = JSON.parse(metadataText) as FirefoxReleaseMetadata;
+
+        assert.equal(typeof metadata.extensionId, 'string');
+        assert.equal(typeof metadata.version, 'string');
+        assert.ok(metadata.extensionId, 'metadata should include an extensionId');
+        assert.ok(metadata.version, 'metadata should include a version');
+
+        if (EXPECTED_EXTENSION_ID) {
+          assert.equal(
+            metadata.extensionId,
+            EXPECTED_EXTENSION_ID,
+            'metadata extensionId should match staging evidence'
+          );
+        }
+
+        if (EXPECTED_VERSION) {
+          assert.equal(
+            metadata.version,
+            EXPECTED_VERSION,
+            'metadata version should match staging evidence'
+          );
+        }
+
+        if (EXPECTED_METADATA_SHA256) {
+          assert.equal(
+            sha256Hex(metadataText),
+            EXPECTED_METADATA_SHA256,
+            'metadata hash should match staging evidence'
+          );
+        }
+
+        const xpiResponse = await timedBootstrapGateStep('download private Firefox XPI', () =>
           fetchWithRetry(
-            `${WINDOWS_BOOTSTRAP_GATE_URL}/api/agent/windows/bootstrap/file?path=${encodeURIComponent('browser-extension/firefox-release/metadata.json')}`,
+            `${WINDOWS_BOOTSTRAP_GATE_URL}/api/agent/windows/bootstrap/file?path=${encodeURIComponent('browser-extension/firefox-release/openpath-firefox-extension.xpi')}`,
             {
               headers: authHeaders,
             }
           )
-      );
-      assert.strictEqual(metadataResponse.status, 200);
-      const metadataText = await metadataResponse.text();
-      const metadata = JSON.parse(metadataText) as FirefoxReleaseMetadata;
-
-      assert.equal(typeof metadata.extensionId, 'string');
-      assert.equal(typeof metadata.version, 'string');
-      assert.ok(metadata.extensionId, 'metadata should include an extensionId');
-      assert.ok(metadata.version, 'metadata should include a version');
-
-      if (EXPECTED_EXTENSION_ID) {
-        assert.equal(
-          metadata.extensionId,
-          EXPECTED_EXTENSION_ID,
-          'metadata extensionId should match staging evidence'
         );
-      }
+        assert.strictEqual(xpiResponse.status, 200);
+        const xpiBuffer = new Uint8Array(await xpiResponse.arrayBuffer());
+        assert.ok(xpiBuffer.byteLength > 0, 'downloaded Firefox XPI should not be empty');
 
-      if (EXPECTED_VERSION) {
-        assert.equal(
-          metadata.version,
-          EXPECTED_VERSION,
-          'metadata version should match staging evidence'
+        if (EXPECTED_XPI_SHA256) {
+          assert.equal(
+            sha256Hex(xpiBuffer),
+            EXPECTED_XPI_SHA256,
+            'XPI hash should match staging evidence'
+          );
+        }
+
+        const publicXpiResponse = await timedBootstrapGateStep('download public Firefox XPI', () =>
+          fetchWithRetry(
+            `${WINDOWS_BOOTSTRAP_GATE_URL}${WINDOWS_BOOTSTRAP_GATE_PUBLIC_FIREFOX_XPI_PATH}`
+          )
         );
-      }
-
-      if (EXPECTED_METADATA_SHA256) {
-        assert.equal(
-          sha256Hex(metadataText),
-          EXPECTED_METADATA_SHA256,
-          'metadata hash should match staging evidence'
+        assert.strictEqual(publicXpiResponse.status, 200);
+        assert.match(
+          publicXpiResponse.headers.get('content-type') ?? '',
+          /application\/x-xpinstall|application\/x-xpinstall;|application\/octet-stream/
         );
-      }
 
-      const xpiResponse = await timedBootstrapGateStep('download private Firefox XPI', () =>
-        fetchWithRetry(
-          `${WINDOWS_BOOTSTRAP_GATE_URL}/api/agent/windows/bootstrap/file?path=${encodeURIComponent('browser-extension/firefox-release/openpath-firefox-extension.xpi')}`,
-          {
-            headers: authHeaders,
-          }
-        )
-      );
-      assert.strictEqual(xpiResponse.status, 200);
-      const xpiBuffer = new Uint8Array(await xpiResponse.arrayBuffer());
-      assert.ok(xpiBuffer.byteLength > 0, 'downloaded Firefox XPI should not be empty');
+        const publicXpiBuffer = new Uint8Array(await publicXpiResponse.arrayBuffer());
+        assert.ok(publicXpiBuffer.byteLength > 0, 'public Firefox XPI should not be empty');
 
-      if (EXPECTED_XPI_SHA256) {
-        assert.equal(
-          sha256Hex(xpiBuffer),
-          EXPECTED_XPI_SHA256,
-          'XPI hash should match staging evidence'
+        if (EXPECTED_XPI_SHA256) {
+          assert.equal(
+            sha256Hex(publicXpiBuffer),
+            EXPECTED_XPI_SHA256,
+            'public Firefox XPI hash should match staging evidence'
+          );
+        }
+
+        console.log(
+          `Windows bootstrap gate timing summary: ${JSON.stringify(bootstrapGateTimings)}`
         );
+      } finally {
+        await cleanupLiveCanaryTarget({
+          baseUrl: WINDOWS_BOOTSTRAP_GATE_URL ?? '',
+          requestOrigin: WINDOWS_BOOTSTRAP_GATE_REQUEST_ORIGIN,
+          adminToken: CP_CLIENT_CANARY_ADMIN_TOKEN,
+          organizationId,
+          email,
+          resolvedAddress: WINDOWS_BOOTSTRAP_GATE_RESOLVED_ADDRESS,
+          timeoutMs: WINDOWS_BOOTSTRAP_GATE_TIMEOUT,
+        });
       }
-
-      const publicXpiResponse = await timedBootstrapGateStep('download public Firefox XPI', () =>
-        fetchWithRetry(
-          `${WINDOWS_BOOTSTRAP_GATE_URL}${WINDOWS_BOOTSTRAP_GATE_PUBLIC_FIREFOX_XPI_PATH}`
-        )
-      );
-      assert.strictEqual(publicXpiResponse.status, 200);
-      assert.match(
-        publicXpiResponse.headers.get('content-type') ?? '',
-        /application\/x-xpinstall|application\/x-xpinstall;|application\/octet-stream/
-      );
-
-      const publicXpiBuffer = new Uint8Array(await publicXpiResponse.arrayBuffer());
-      assert.ok(publicXpiBuffer.byteLength > 0, 'public Firefox XPI should not be empty');
-
-      if (EXPECTED_XPI_SHA256) {
-        assert.equal(
-          sha256Hex(publicXpiBuffer),
-          EXPECTED_XPI_SHA256,
-          'public Firefox XPI hash should match staging evidence'
-        );
-      }
-
-      console.log(`Windows bootstrap gate timing summary: ${JSON.stringify(bootstrapGateTimings)}`);
     });
   }
 );

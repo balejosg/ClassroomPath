@@ -14,6 +14,7 @@ import { dirname, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
+import { cleanupClientCanary } from './cleanup-client-canary.mjs';
 import { getDeployTarget } from './deploy-targets.mjs';
 import {
   buildLinuxAjaxCanaryEnvironment,
@@ -146,7 +147,7 @@ function redactAuthorizationHeader(value) {
   return value ? '[redacted]' : '';
 }
 
-function main() {
+async function main() {
   let options;
   try {
     options = parseArgs(process.argv.slice(2));
@@ -239,89 +240,116 @@ function main() {
     adminToken,
     extensionId,
   });
-
-  runCommand(
-    'curl',
-    [
-      '-fsSL',
-      '-H',
-      `Authorization: Bearer ${enrollmentToken}`,
-      `${baseUrl}/api/enroll/${classroomId}`,
-      '-o',
-      installerPath,
-    ],
-    {
-      logDir: artifactDir,
-      logName: 'download-install-openpath',
-      displayArgs: [
+  let exitCode = 0;
+  try {
+    runCommand(
+      'curl',
+      [
         '-fsSL',
         '-H',
-        `Authorization: Bearer ${redactAuthorizationHeader(enrollmentToken)}`,
+        `Authorization: Bearer ${enrollmentToken}`,
         `${baseUrl}/api/enroll/${classroomId}`,
         '-o',
         installerPath,
       ],
-    }
-  );
-
-  runCommand(
-    'sudo',
-    [
-      'systemctl',
-      'stop',
-      'openpath-sse-listener.service',
-      'openpath-dnsmasq.timer',
-      'openpath-dnsmasq.service',
-      'dnsmasq',
-    ],
-    { allowFailure: true, logDir: artifactDir, logName: 'reset-stop-services' }
-  );
-  runCommand('sudo', ['rm', '-rf', '/etc/openpath', '/var/lib/openpath', '/var/log/openpath.log'], {
-    logDir: artifactDir,
-    logName: 'reset-remove-state',
-  });
-
-  runCommand('chmod', ['+x', installerPath], {
-    logDir: artifactDir,
-    logName: 'chmod-install-openpath',
-  });
-  runCommand('sudo', ['bash', installerPath], {
-    logDir: artifactDir,
-    logName: 'run-install-openpath',
-  });
-
-  const canaryStatus = runCommand(process.execPath, [plan.canary.command], {
-    env: {
-      ...process.env,
-      ...canaryEnvironment,
-    },
-    allowFailure: true,
-    logDir: artifactDir,
-    logName: 'linux-ajax-auto-allow-canary',
-  });
-
-  summarizeRunnerDiagnosticArtifact(plan, {
-    runCommand: ({ command, args, env, allowFailure, logDir, logName }) =>
-      runCommand(command, args, { env, allowFailure, logDir, logName }),
-    allowFailure: true,
-    logDir: artifactDir,
-    logName: 'summarize-linux-ajax-auto-allow-evidence',
-  });
-
-  if (!DRY_RUN) {
-    writeFileSync(
-      resolve(artifactDir, 'direct-linux-ajax-summary.json'),
-      `${JSON.stringify({ artifactDir, canaryStatus }, null, 2)}\n`,
-      'utf8'
+      {
+        logDir: artifactDir,
+        logName: 'download-install-openpath',
+        displayArgs: [
+          '-fsSL',
+          '-H',
+          `Authorization: Bearer ${redactAuthorizationHeader(enrollmentToken)}`,
+          `${baseUrl}/api/enroll/${classroomId}`,
+          '-o',
+          installerPath,
+        ],
+      }
     );
-  }
 
-  console.log(`direct Linux AJAX diagnostic evidence: ${artifactDir}`);
-  if (canaryStatus !== 0) process.exit(canaryStatus);
+    runCommand(
+      'sudo',
+      [
+        'systemctl',
+        'stop',
+        'openpath-sse-listener.service',
+        'openpath-dnsmasq.timer',
+        'openpath-dnsmasq.service',
+        'dnsmasq',
+      ],
+      { allowFailure: true, logDir: artifactDir, logName: 'reset-stop-services' }
+    );
+    runCommand(
+      'sudo',
+      ['rm', '-rf', '/etc/openpath', '/var/lib/openpath', '/var/log/openpath.log'],
+      {
+        logDir: artifactDir,
+        logName: 'reset-remove-state',
+      }
+    );
+
+    runCommand('chmod', ['+x', installerPath], {
+      logDir: artifactDir,
+      logName: 'chmod-install-openpath',
+    });
+    runCommand('sudo', ['bash', installerPath], {
+      logDir: artifactDir,
+      logName: 'run-install-openpath',
+    });
+
+    const canaryStatus = runCommand(process.execPath, [plan.canary.command], {
+      env: {
+        ...process.env,
+        ...canaryEnvironment,
+      },
+      allowFailure: true,
+      logDir: artifactDir,
+      logName: 'linux-ajax-auto-allow-canary',
+    });
+
+    summarizeRunnerDiagnosticArtifact(plan, {
+      runCommand: ({ command, args, env, allowFailure, logDir, logName }) =>
+        runCommand(command, args, { env, allowFailure, logDir, logName }),
+      allowFailure: true,
+      logDir: artifactDir,
+      logName: 'summarize-linux-ajax-auto-allow-evidence',
+    });
+
+    if (!DRY_RUN) {
+      writeFileSync(
+        resolve(artifactDir, 'direct-linux-ajax-summary.json'),
+        `${JSON.stringify({ artifactDir, canaryStatus }, null, 2)}\n`,
+        'utf8'
+      );
+    }
+
+    console.log(`direct Linux AJAX diagnostic evidence: ${artifactDir}`);
+    exitCode = canaryStatus;
+  } finally {
+    if (!DRY_RUN) {
+      try {
+        await cleanupClientCanary({
+          apiUrl: baseUrl,
+          requestOrigin:
+            process.env.PRODUCTION_LINUX_BOOTSTRAP_CANARY_REQUEST_ORIGIN || new URL(baseUrl).origin,
+          adminToken,
+          organizationId: bootstrap.organization_id || undefined,
+          email: bootstrap.email || undefined,
+          allowNotImplemented: true,
+        });
+      } catch (cleanupError) {
+        console.error(
+          `Linux AJAX canary data cleanup failed: ${
+            cleanupError instanceof Error ? cleanupError.message : String(cleanupError)
+          }`
+        );
+      }
+    }
+  }
+  if (exitCode !== 0) process.exit(exitCode);
 }
 
 try {
-  main();
+  await main();
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
   process.exit(1);

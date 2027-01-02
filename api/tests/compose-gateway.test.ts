@@ -33,6 +33,9 @@ await describe('compose-gateway', { concurrency: false }, async () => {
     const clientCanaryFleetHealthHandler: RequestHandler = (_req, res) => {
       res.json({ reports: {} });
     };
+    const clientCanaryCleanupHandler: RequestHandler = (_req, res) => {
+      res.json({ status: 'cleaned', found: true });
+    };
 
     const composed = composeGatewayApp({
       app,
@@ -56,6 +59,7 @@ await describe('compose-gateway', { concurrency: false }, async () => {
       clientCanaryManualBillingApprovalHandler,
       clientCanaryGroupDiagnosticsHandler,
       clientCanaryFleetHealthHandler,
+      clientCanaryCleanupHandler,
       serveSpa: false,
       reactSpaPath: '/tmp/classroompath-missing-spa',
     });

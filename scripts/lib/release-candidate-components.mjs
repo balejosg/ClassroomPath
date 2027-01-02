@@ -98,6 +98,7 @@ function isReleaseMeasurementOnlyFile(filePath) {
 function isProductionCanaryHarnessFile(filePath) {
   return (
     filePath === 'scripts/create-production-windows-bootstrap-canary.mjs' ||
+    filePath === 'scripts/cleanup-client-canary.mjs' ||
     filePath === 'scripts/linux-firefox-block-page-canary.mjs' ||
     filePath === 'scripts/production-enrollment-download-canary.mjs' ||
     filePath === 'scripts/write-production-client-canary-evidence.mjs'
@@ -120,6 +121,7 @@ function isVerifierRuntimeTestFile(filePath) {
     filePath === 'tests/release-gate-policy.ts' ||
     filePath === 'tests/helpers/resolved-fetch.ts' ||
     filePath === 'tests/helpers/release-gate-client.ts' ||
+    filePath === 'tests/helpers/client-canary-cleanup.ts' ||
     filePath === 'tests/helpers/trpc-envelope.ts'
   );
 }

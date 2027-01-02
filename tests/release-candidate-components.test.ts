@@ -426,6 +426,7 @@ describe('release candidate component classification', () => {
       classifyReleaseCandidateComponents({
         changedFiles: [
           'scripts/create-production-windows-bootstrap-canary.mjs',
+          'scripts/cleanup-client-canary.mjs',
           'scripts/production-enrollment-download-canary.mjs',
           'scripts/write-production-client-canary-evidence.mjs',
           'tests/workflow-production-client-canary.test.ts',
@@ -470,6 +471,7 @@ describe('release candidate component classification', () => {
           'tests/release-gate-policy.ts',
           'tests/helpers/resolved-fetch.ts',
           'tests/helpers/release-gate-client.ts',
+          'tests/helpers/client-canary-cleanup.ts',
           'tests/helpers/trpc-envelope.ts',
         ],
         openpathChangedFiles: [],
