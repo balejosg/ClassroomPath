@@ -558,7 +558,6 @@ describe('client canary cleanup database integration', { concurrency: 1 }, () =>
          (organization_id, source, status, product_kind, classroom_limit, last_stripe_event_id)
        VALUES ('org_manual', 'manual', 'active', 'school', 20, NULL)`
     );
-    await pool.query(`INSERT INTO removed_machine_tokens (token_hash) VALUES ('hash-org_manual')`);
     await pool.query(
       `INSERT INTO cp_user_status (user_id, status, target_organization_id)
        VALUES ('real_owner', 'waiting', 'org_manual')`
@@ -601,7 +600,7 @@ describe('client canary cleanup database integration', { concurrency: 1 }, () =>
     );
     assert.equal(await count('machines', 'classroom_id = $1', [graph.classroomId]), 0);
     assert.equal(await count('health_reports', 'hostname = $1', [graph.machineHostname]), 0);
-    assert.equal(await count('removed_machine_tokens', 'token_hash = $1', ['hash-org_manual']), 0);
+    assert.equal(await count('removed_machine_tokens', 'token_hash = $1', ['hash-org_manual']), 1);
     assert.equal(await count('requests', 'group_id = $1', [graph.groupId]), 0);
     assert.equal(await count('schedules', 'classroom_id = $1', [graph.classroomId]), 0);
     assert.equal(await count('tokens', 'user_id = $1', ['user_manual']), 0);

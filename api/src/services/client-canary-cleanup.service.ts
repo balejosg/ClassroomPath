@@ -8,6 +8,10 @@
  */
 import type { PoolClient } from 'pg';
 
+import {
+  deleteClassroomById,
+  forgetClassroomMachines,
+} from '../db/openpath-repos/classrooms.repo.js';
 import { pool } from '../db/pool.js';
 
 export const CANARY_ORGANIZATION_MARKER = '[client-canary]';
@@ -83,6 +87,18 @@ function emptyDeletedCounts(): ClientCanaryCleanupDeletedCounts {
   };
 }
 
+interface ResolvedCleanupScope {
+  orgIdArray: string[];
+  userIdArray: string[];
+  classroomIds: string[];
+  groupIds: string[];
+  machineIds: string[];
+  machineHostnames: string[];
+  manualRequestIds: string[];
+  checkoutIntentIds: string[];
+  stripeEventIdArray: string[];
+}
+
 function normalizeOptional(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
   return trimmed && trimmed.length > 0 ? trimmed : null;
@@ -132,9 +148,10 @@ export async function cleanupClientCanaryData(
   }
 
   const client = await pool.connect();
+  let scope: ResolvedCleanupScope | undefined;
 
   try {
-    await client.query('BEGIN');
+    await client.query('BEGIN READ ONLY');
 
     const orgIds = new Set<string>();
     const userIds = new Set<string>();
@@ -362,16 +379,9 @@ export async function cleanupClientCanaryData(
     const machineRows = await client.query<{
       id: string;
       hostname: string;
-      download_token_hash: string | null;
-    }>(
-      `SELECT id, hostname, download_token_hash FROM machines WHERE classroom_id = ANY($1::text[])`,
-      [classroomIds]
-    );
+    }>(`SELECT id, hostname FROM machines WHERE classroom_id = ANY($1::text[])`, [classroomIds]);
     const machineIds = machineRows.rows.map((row) => row.id).filter(Boolean);
     const machineHostnames = machineRows.rows.map((row) => row.hostname).filter(Boolean);
-    const machineTokenHashes = machineRows.rows
-      .map((row) => row.download_token_hash)
-      .filter((value): value is string => typeof value === 'string' && value.length > 0);
 
     const manualRequestIds = await collectStrings(
       client,
@@ -413,247 +423,250 @@ export async function cleanupClientCanaryData(
     }
     const stripeEventIdArray = [...stripeEventIds];
 
-    const deleted = emptyDeletedCounts();
-
-    deleted.healthReports = await deleteRows(
-      client,
-      `DELETE FROM health_reports WHERE hostname = ANY($1::text[])`,
-      [machineHostnames],
-      machineHostnames.length > 0
-    );
-
-    if (machineTokenHashes.length > 0) {
-      const removedTokensTable = await client.query<{ reg: string | null }>(
-        `SELECT to_regclass('public.removed_machine_tokens')::text AS reg`
-      );
-      if (removedTokensTable.rows[0]?.reg) {
-        await client.query(
-          `DELETE FROM removed_machine_tokens WHERE token_hash = ANY($1::text[])`,
-          [machineTokenHashes]
-        );
-      }
-    }
-
-    await deleteRows(
-      client,
-      `DELETE FROM machine_exemptions
-       WHERE classroom_id = ANY($1::text[]) OR machine_id = ANY($2::text[]) OR created_by = ANY($3::text[])`,
-      [classroomIds, machineIds, userIdArray],
-      classroomIds.length > 0 || machineIds.length > 0 || userIdArray.length > 0
-    );
-    await deleteRows(
-      client,
-      `DELETE FROM classroom_approved_apps WHERE classroom_id = ANY($1::text[])`,
-      [classroomIds],
-      classroomIds.length > 0
-    );
-    await deleteRows(
-      client,
-      `DELETE FROM classroom_app_requests WHERE classroom_id = ANY($1::text[])`,
-      [classroomIds],
-      classroomIds.length > 0
-    );
-    await deleteRows(
-      client,
-      `DELETE FROM classroom_enrollment_pins WHERE classroom_id = ANY($1::text[]) OR created_by = ANY($2::text[])`,
-      [classroomIds, userIdArray],
-      classroomIds.length > 0 || userIdArray.length > 0
-    );
-    await deleteRows(
-      client,
-      `DELETE FROM windows_offline_download_refs WHERE classroom_id = ANY($1::text[]) OR created_by = ANY($2::text[])`,
-      [classroomIds, userIdArray],
-      classroomIds.length > 0 || userIdArray.length > 0
-    );
-    await deleteRows(
-      client,
-      `DELETE FROM schedules WHERE classroom_id = ANY($1::text[]) OR group_id = ANY($2::text[]) OR teacher_id = ANY($3::text[])`,
-      [classroomIds, groupIds, userIdArray],
-      classroomIds.length > 0 || groupIds.length > 0 || userIdArray.length > 0
-    );
-    await deleteRows(
-      client,
-      `DELETE FROM user_favorite_classrooms WHERE classroom_id = ANY($1::text[]) OR user_id = ANY($2::text[])`,
-      [classroomIds, userIdArray],
-      classroomIds.length > 0 || userIdArray.length > 0
-    );
-    deleted.machines = await deleteRows(
-      client,
-      `DELETE FROM machines WHERE id = ANY($1::text[])`,
-      [machineIds],
-      machineIds.length > 0
-    );
-    deleted.requests = await deleteRows(
-      client,
-      `DELETE FROM requests WHERE group_id = ANY($1::text[])`,
-      [groupIds],
-      groupIds.length > 0
-    );
-    deleted.rules = await deleteRows(
-      client,
-      `DELETE FROM whitelist_rules WHERE group_id = ANY($1::text[])`,
-      [groupIds],
-      groupIds.length > 0
-    );
-    await deleteRows(
-      client,
-      `DELETE FROM role_groups
-       WHERE group_id = ANY($1::text[]) OR role_id IN (SELECT id FROM roles WHERE user_id = ANY($2::text[]))`,
-      [groupIds, userIdArray],
-      groupIds.length > 0 || userIdArray.length > 0
-    );
-    await deleteRows(
-      client,
-      `DELETE FROM cp_organization_classrooms WHERE organization_id = ANY($1::text[])`,
-      [orgIdArray],
-      orgIdArray.length > 0
-    );
-    await deleteRows(
-      client,
-      `DELETE FROM cp_organization_groups WHERE organization_id = ANY($1::text[])`,
-      [orgIdArray],
-      orgIdArray.length > 0
-    );
-    deleted.classrooms = await deleteRows(
-      client,
-      `DELETE FROM classrooms WHERE id = ANY($1::text[])`,
-      [classroomIds],
-      classroomIds.length > 0
-    );
-    deleted.groups = await deleteRows(
-      client,
-      `DELETE FROM whitelist_groups WHERE id = ANY($1::text[])`,
-      [groupIds],
-      groupIds.length > 0
-    );
-    deleted.billingAuditEvents = await deleteRows(
-      client,
-      `DELETE FROM cp_billing_audit_events
-       WHERE organization_id = ANY($1::text[])
-          OR (target_type = 'billing_manual_request' AND target_id = ANY($2::text[]))
-          OR (target_type = 'billing_checkout_intent' AND target_id = ANY($3::text[]))`,
-      [orgIdArray, manualRequestIds, checkoutIntentIds],
-      orgIdArray.length > 0 || manualRequestIds.length > 0 || checkoutIntentIds.length > 0
-    );
-    deleted.stripeWebhookEvents = await deleteRows(
-      client,
-      `DELETE FROM cp_stripe_webhook_events WHERE id = ANY($1::text[])`,
-      [stripeEventIdArray],
-      stripeEventIdArray.length > 0
-    );
-    deleted.billingManualRequests = await deleteRows(
-      client,
-      `DELETE FROM cp_billing_manual_requests WHERE id = ANY($1::text[])`,
-      [manualRequestIds],
-      manualRequestIds.length > 0
-    );
-    deleted.billingCheckoutIntents = await deleteRows(
-      client,
-      `DELETE FROM cp_billing_checkout_intents WHERE id = ANY($1::text[])`,
-      [checkoutIntentIds],
-      checkoutIntentIds.length > 0
-    );
-    await deleteRows(
-      client,
-      `DELETE FROM cp_organization_entitlements WHERE organization_id = ANY($1::text[])`,
-      [orgIdArray],
-      orgIdArray.length > 0
-    );
-    deleted.mutationOperations = await deleteRows(
-      client,
-      `DELETE FROM cp_mutation_operations
-       WHERE organization_id = ANY($1::text[]) OR user_id = ANY($2::text[])`,
-      [orgIdArray, userIdArray],
-      orgIdArray.length > 0 || userIdArray.length > 0
-    );
-    await deleteRows(
-      client,
-      `DELETE FROM cp_audit_events
-       WHERE organization_id = ANY($1::text[]) OR actor_user_id = ANY($2::text[])`,
-      [orgIdArray, userIdArray],
-      orgIdArray.length > 0 || userIdArray.length > 0
-    );
-    await deleteRows(
-      client,
-      `DELETE FROM cp_invitations
-       WHERE organization_id = ANY($1::text[]) OR invited_by = ANY($2::text[])`,
-      [orgIdArray, userIdArray],
-      orgIdArray.length > 0 || userIdArray.length > 0
-    );
-    await deleteRows(
-      client,
-      `DELETE FROM cp_memberships
-       WHERE organization_id = ANY($1::text[]) OR user_id = ANY($2::text[])`,
-      [orgIdArray, userIdArray],
-      orgIdArray.length > 0 || userIdArray.length > 0
-    );
-    await deleteRows(
-      client,
-      `DELETE FROM cp_user_status WHERE user_id = ANY($1::text[])`,
-      [userIdArray],
-      userIdArray.length > 0
-    );
-    await deleteRows(
-      client,
-      `DELETE FROM cp_terms_acceptance WHERE user_id = ANY($1::text[])`,
-      [userIdArray],
-      userIdArray.length > 0
-    );
-    deleted.organizations = await deleteRows(
-      client,
-      `DELETE FROM cp_organizations WHERE id = ANY($1::text[])`,
-      [orgIdArray],
-      orgIdArray.length > 0
-    );
-    await deleteRows(
-      client,
-      `DELETE FROM push_subscriptions WHERE user_id = ANY($1::text[])`,
-      [userIdArray],
-      userIdArray.length > 0
-    );
-    await deleteRows(
-      client,
-      `DELETE FROM tokens WHERE user_id = ANY($1::text[])`,
-      [userIdArray],
-      userIdArray.length > 0
-    );
-    await deleteRows(
-      client,
-      `DELETE FROM api_tokens WHERE user_id = ANY($1::text[])`,
-      [userIdArray],
-      userIdArray.length > 0
-    );
-    await deleteRows(
-      client,
-      `DELETE FROM email_verification_tokens WHERE user_id = ANY($1::text[])`,
-      [userIdArray],
-      userIdArray.length > 0
-    );
-    await deleteRows(
-      client,
-      `DELETE FROM password_reset_tokens WHERE user_id = ANY($1::text[])`,
-      [userIdArray],
-      userIdArray.length > 0
-    );
-    await deleteRows(
-      client,
-      `DELETE FROM roles WHERE user_id = ANY($1::text[])`,
-      [userIdArray],
-      userIdArray.length > 0
-    );
-    deleted.users = await deleteRows(
-      client,
-      `DELETE FROM users WHERE id = ANY($1::text[])`,
-      [userIdArray],
-      userIdArray.length > 0
-    );
+    scope = {
+      orgIdArray,
+      userIdArray,
+      classroomIds,
+      groupIds,
+      machineIds,
+      machineHostnames,
+      manualRequestIds,
+      checkoutIntentIds,
+      stripeEventIdArray,
+    };
 
     await client.query('COMMIT');
-    return { status: 'cleaned', found: true, deleted };
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);
     throw error;
   } finally {
     client.release();
+  }
+
+  if (!scope) {
+    throw new Error('Cleanup scope was not resolved');
+  }
+
+  const deleted = emptyDeletedCounts();
+
+  for (const classroomId of scope.classroomIds) {
+    const { removed } = await forgetClassroomMachines(classroomId);
+    deleted.machines += removed;
+    const classroomDeleteResult = await deleteClassroomById(classroomId);
+    if (classroomDeleteResult.status === 'deleted') {
+      deleted.classrooms += 1;
+    }
+  }
+
+  const writeClient = await pool.connect();
+  try {
+    await writeClient.query('BEGIN');
+
+    deleted.healthReports = await deleteRows(
+      writeClient,
+      `DELETE FROM health_reports WHERE hostname = ANY($1::text[])`,
+      [scope.machineHostnames],
+      scope.machineHostnames.length > 0
+    );
+
+    await deleteRows(
+      writeClient,
+      `DELETE FROM machine_exemptions WHERE created_by = ANY($1::text[])`,
+      [scope.userIdArray],
+      scope.userIdArray.length > 0
+    );
+    await deleteRows(
+      writeClient,
+      `DELETE FROM classroom_enrollment_pins WHERE created_by = ANY($1::text[])`,
+      [scope.userIdArray],
+      scope.userIdArray.length > 0
+    );
+    await deleteRows(
+      writeClient,
+      `DELETE FROM windows_offline_download_refs WHERE created_by = ANY($1::text[])`,
+      [scope.userIdArray],
+      scope.userIdArray.length > 0
+    );
+    await deleteRows(
+      writeClient,
+      `DELETE FROM schedules
+       WHERE group_id = ANY($1::text[]) OR teacher_id = ANY($2::text[])`,
+      [scope.groupIds, scope.userIdArray],
+      scope.groupIds.length > 0 || scope.userIdArray.length > 0
+    );
+    await deleteRows(
+      writeClient,
+      `DELETE FROM user_favorite_classrooms WHERE user_id = ANY($1::text[])`,
+      [scope.userIdArray],
+      scope.userIdArray.length > 0
+    );
+    deleted.requests = await deleteRows(
+      writeClient,
+      `DELETE FROM requests WHERE group_id = ANY($1::text[])`,
+      [scope.groupIds],
+      scope.groupIds.length > 0
+    );
+    deleted.rules = await deleteRows(
+      writeClient,
+      `DELETE FROM whitelist_rules WHERE group_id = ANY($1::text[])`,
+      [scope.groupIds],
+      scope.groupIds.length > 0
+    );
+    await deleteRows(
+      writeClient,
+      `DELETE FROM role_groups
+       WHERE group_id = ANY($1::text[]) OR role_id IN (SELECT id FROM roles WHERE user_id = ANY($2::text[]))`,
+      [scope.groupIds, scope.userIdArray],
+      scope.groupIds.length > 0 || scope.userIdArray.length > 0
+    );
+    await deleteRows(
+      writeClient,
+      `DELETE FROM cp_organization_classrooms WHERE organization_id = ANY($1::text[])`,
+      [scope.orgIdArray],
+      scope.orgIdArray.length > 0
+    );
+    await deleteRows(
+      writeClient,
+      `DELETE FROM cp_organization_groups WHERE organization_id = ANY($1::text[])`,
+      [scope.orgIdArray],
+      scope.orgIdArray.length > 0
+    );
+    deleted.groups = await deleteRows(
+      writeClient,
+      `DELETE FROM whitelist_groups WHERE id = ANY($1::text[])`,
+      [scope.groupIds],
+      scope.groupIds.length > 0
+    );
+    deleted.billingAuditEvents = await deleteRows(
+      writeClient,
+      `DELETE FROM cp_billing_audit_events
+       WHERE organization_id = ANY($1::text[])
+          OR (target_type = 'billing_manual_request' AND target_id = ANY($2::text[]))
+          OR (target_type = 'billing_checkout_intent' AND target_id = ANY($3::text[]))`,
+      [scope.orgIdArray, scope.manualRequestIds, scope.checkoutIntentIds],
+      scope.orgIdArray.length > 0 ||
+        scope.manualRequestIds.length > 0 ||
+        scope.checkoutIntentIds.length > 0
+    );
+    deleted.stripeWebhookEvents = await deleteRows(
+      writeClient,
+      `DELETE FROM cp_stripe_webhook_events WHERE id = ANY($1::text[])`,
+      [scope.stripeEventIdArray],
+      scope.stripeEventIdArray.length > 0
+    );
+    deleted.billingManualRequests = await deleteRows(
+      writeClient,
+      `DELETE FROM cp_billing_manual_requests WHERE id = ANY($1::text[])`,
+      [scope.manualRequestIds],
+      scope.manualRequestIds.length > 0
+    );
+    deleted.billingCheckoutIntents = await deleteRows(
+      writeClient,
+      `DELETE FROM cp_billing_checkout_intents WHERE id = ANY($1::text[])`,
+      [scope.checkoutIntentIds],
+      scope.checkoutIntentIds.length > 0
+    );
+    await deleteRows(
+      writeClient,
+      `DELETE FROM cp_organization_entitlements WHERE organization_id = ANY($1::text[])`,
+      [scope.orgIdArray],
+      scope.orgIdArray.length > 0
+    );
+    deleted.mutationOperations = await deleteRows(
+      writeClient,
+      `DELETE FROM cp_mutation_operations
+       WHERE organization_id = ANY($1::text[]) OR user_id = ANY($2::text[])`,
+      [scope.orgIdArray, scope.userIdArray],
+      scope.orgIdArray.length > 0 || scope.userIdArray.length > 0
+    );
+    await deleteRows(
+      writeClient,
+      `DELETE FROM cp_audit_events
+       WHERE organization_id = ANY($1::text[]) OR actor_user_id = ANY($2::text[])`,
+      [scope.orgIdArray, scope.userIdArray],
+      scope.orgIdArray.length > 0 || scope.userIdArray.length > 0
+    );
+    await deleteRows(
+      writeClient,
+      `DELETE FROM cp_invitations
+       WHERE organization_id = ANY($1::text[]) OR invited_by = ANY($2::text[])`,
+      [scope.orgIdArray, scope.userIdArray],
+      scope.orgIdArray.length > 0 || scope.userIdArray.length > 0
+    );
+    await deleteRows(
+      writeClient,
+      `DELETE FROM cp_memberships
+       WHERE organization_id = ANY($1::text[]) OR user_id = ANY($2::text[])`,
+      [scope.orgIdArray, scope.userIdArray],
+      scope.orgIdArray.length > 0 || scope.userIdArray.length > 0
+    );
+    await deleteRows(
+      writeClient,
+      `DELETE FROM cp_user_status WHERE user_id = ANY($1::text[])`,
+      [scope.userIdArray],
+      scope.userIdArray.length > 0
+    );
+    await deleteRows(
+      writeClient,
+      `DELETE FROM cp_terms_acceptance WHERE user_id = ANY($1::text[])`,
+      [scope.userIdArray],
+      scope.userIdArray.length > 0
+    );
+    deleted.organizations = await deleteRows(
+      writeClient,
+      `DELETE FROM cp_organizations WHERE id = ANY($1::text[])`,
+      [scope.orgIdArray],
+      scope.orgIdArray.length > 0
+    );
+    await deleteRows(
+      writeClient,
+      `DELETE FROM push_subscriptions WHERE user_id = ANY($1::text[])`,
+      [scope.userIdArray],
+      scope.userIdArray.length > 0
+    );
+    await deleteRows(
+      writeClient,
+      `DELETE FROM tokens WHERE user_id = ANY($1::text[])`,
+      [scope.userIdArray],
+      scope.userIdArray.length > 0
+    );
+    await deleteRows(
+      writeClient,
+      `DELETE FROM api_tokens WHERE user_id = ANY($1::text[])`,
+      [scope.userIdArray],
+      scope.userIdArray.length > 0
+    );
+    await deleteRows(
+      writeClient,
+      `DELETE FROM email_verification_tokens WHERE user_id = ANY($1::text[])`,
+      [scope.userIdArray],
+      scope.userIdArray.length > 0
+    );
+    await deleteRows(
+      writeClient,
+      `DELETE FROM password_reset_tokens WHERE user_id = ANY($1::text[])`,
+      [scope.userIdArray],
+      scope.userIdArray.length > 0
+    );
+    await deleteRows(
+      writeClient,
+      `DELETE FROM roles WHERE user_id = ANY($1::text[])`,
+      [scope.userIdArray],
+      scope.userIdArray.length > 0
+    );
+    deleted.users = await deleteRows(
+      writeClient,
+      `DELETE FROM users WHERE id = ANY($1::text[])`,
+      [scope.userIdArray],
+      scope.userIdArray.length > 0
+    );
+
+    await writeClient.query('COMMIT');
+    return { status: 'cleaned', found: true, deleted };
+  } catch (error) {
+    await writeClient.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    writeClient.release();
   }
 }
