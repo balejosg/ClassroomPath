@@ -17,6 +17,7 @@ export function getClassroomPathBootScreen(args: {
   isAuth: boolean;
   pathname: string;
 }): ClassroomPathBootScreen {
+  if (getAuthViewFromPathname(args.pathname) === 'guides') return 'auth';
   if (!args.openPathReady) return 'preparing';
   if (!args.isAuth) return 'auth';
   if (getAuthViewFromPathname(args.pathname) === 'accept-invitation') return 'auth';

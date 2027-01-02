@@ -9,6 +9,9 @@ describe('SharedFooter', () => {
     render(<SharedFooter />);
 
     expect(screen.getByText('ClassroomPath')).toBeInTheDocument();
+    expect(document.querySelector('a[href="/pricing"]')).not.toBeNull();
+    expect(document.querySelector('a[href="/guias"]')).not.toBeNull();
+    expect(document.querySelector('a[href="/guia-instalacion.html"]')).not.toBeNull();
     expect(document.querySelector('a[href="/legal"]')).toBeNull();
     expect(document.querySelector('a[href="/privacidad"]')).toBeNull();
     expect(screen.queryByText('Legal notice')).not.toBeInTheDocument();

@@ -9,7 +9,9 @@ import {
   resolveProductLocaleFromAcceptLanguage,
 } from '../src/lib/public-spa-ssr.ts';
 
-async function createFixture(options: { headHtml?: string; indexHtml?: string } = {}) {
+async function createFixture(
+  options: { headHtml?: string; indexHtml?: string; ssrSource?: string } = {}
+) {
   const rootDir = await mkdtemp(path.join(tmpdir(), 'cp-public-ssr-'));
   const reactSpaPath = path.join(rootDir, 'dist');
   const reactSpaSsrPath = path.join(rootDir, 'dist-ssr');
@@ -38,17 +40,18 @@ async function createFixture(options: { headHtml?: string; indexHtml?: string } 
 
   await writeFile(
     path.join(reactSpaSsrPath, 'ssr-entry.js'),
-    [
-      'export function renderPublicPage({ pathname, locale }) {',
-      '  if (pathname !== "/" && pathname !== "/pricing") return null;',
-      '  return {',
-      '    appHtml: `<main data-locale="${locale}"><h1>${pathname === "/" ? "Landing" : "Pricing"} ${locale}</h1></main>`,',
-      '    canonicalPath: pathname === "/" ? "/" : "/pricing",',
-      '    description: `Description for ${pathname} in ${locale}`,',
-      '    title: `${pathname === "/" ? "Landing" : "Pricing"} SSR ${locale}`,',
-      '  };',
-      '}',
-    ].join('\n')
+    options.ssrSource ??
+      [
+        'export function renderPublicPage({ pathname, locale }) {',
+        '  if (pathname !== "/" && pathname !== "/pricing") return null;',
+        '  return {',
+        '    appHtml: `<main data-locale="${locale}"><h1>${pathname === "/" ? "Landing" : "Pricing"} ${locale}</h1></main>`,',
+        '    canonicalPath: pathname === "/" ? "/" : "/pricing",',
+        '    description: `Description for ${pathname} in ${locale}`,',
+        '    title: `${pathname === "/" ? "Landing" : "Pricing"} SSR ${locale}`,',
+        '  };',
+        '}',
+      ].join('\n')
   );
 
   return reactSpaPath;
@@ -224,6 +227,58 @@ test('returns null when the SSR module does not support a route', async () => {
     }),
     null
   );
+});
+
+test('honors page lang and hydrationLocale, article metadata and escaped JSON-LD', async () => {
+  const reactSpaPath = await createFixture({
+    ssrSource: [
+      'export function renderPublicPage({ pathname, locale, origin }) {',
+      '  if (pathname !== "/guias/test") return null;',
+      '  return {',
+      '    appHtml: `<main data-locale="es" data-origin="${origin}"><h1>Guide</h1></main>`,',
+      '    canonicalPath: "/guias/test",',
+      '    description: "Guide description",',
+      '    hydrationLocale: "es",',
+      '    lang: "es",',
+      '    modifiedTime: "2027-01-02",',
+      '    ogType: "article",',
+      '    publishedTime: "2027-01-02",',
+      '    title: "Guide title",',
+      '    jsonLd: [{ "@context": "https://schema.org", "@type": "Article", "headline": "</script><script>alert(1)</script> & <tag>" }],',
+      '  };',
+      '}',
+    ].join('\n'),
+  });
+  const renderer = createPublicSpaRenderer(reactSpaPath);
+
+  const html = await renderer.render({
+    locale: 'en',
+    origin: 'https://classroompath.test',
+    pathname: '/guias/test',
+  });
+
+  assert.ok(html);
+  assert.match(html, /<html lang="es">/);
+  assert.match(
+    html,
+    /<div id="root" data-classroompath-public-ssr="true" data-classroompath-locale="es" data-product-locale="es"><main data-locale="es" data-origin="https:\/\/classroompath\.test"><h1>Guide<\/h1><\/main><\/div>/
+  );
+  assert.match(html, /window\.__CLASSROOMPATH_PRODUCT_LOCALE__="es"/);
+  assert.equal(findMetaTags(html, 'property', 'og:type').length, 1);
+  assert.match(findMetaTags(html, 'property', 'og:type')[0]!, /content="article"/);
+  assert.equal(findMetaTags(html, 'property', 'article:published_time').length, 1);
+  assert.match(
+    findMetaTags(html, 'property', 'article:published_time')[0]!,
+    /content="2027-01-02"/
+  );
+  assert.equal(findMetaTags(html, 'property', 'article:modified_time').length, 1);
+  assert.match(findMetaTags(html, 'property', 'article:modified_time')[0]!, /content="2027-01-02"/);
+  assert.match(html, /<script type="application\/ld\+json">/);
+  assert.doesNotMatch(html, /<\/script><script>alert\(1\)<\/script>/);
+  assert.ok(
+    html.includes('\\u003c/script\\u003e\\u003cscript\\u003ealert(1)\\u003c/script\\u003e')
+  );
+  assert.ok(html.includes('\\u0026 \\u003ctag\\u003e'));
 });
 
 test('resolves product locale from Accept-Language with Spanish default', () => {

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, test } from 'node:test';
 
+import { PUBLIC_GUIDE_SLUGS, PUBLIC_SITEMAP_PATHS } from '@classroompath/contracts';
 import express from 'express';
 
 import { registerGatewaySpaRoutes } from '../src/lib/gateway/spa-routes.ts';
@@ -28,11 +29,11 @@ afterEach(async () => {
   );
 });
 
-async function startApp(reactSpaPath: string) {
+async function startApp(reactSpaPath: string, publicOrigin = 'https://classroompath.test') {
   const app = express();
   registerGatewaySpaRoutes(app, {
     reactSpaPath,
-    publicOrigin: 'https://classroompath.test',
+    publicOrigin,
   });
 
   const server = app.listen(0);
@@ -76,7 +77,18 @@ async function createReactSpaFixture() {
   await writeFile(
     path.join(reactSpaSsrPath, 'ssr-entry.js'),
     [
-      'export function renderPublicPage({ pathname, locale }) {',
+      'export function renderPublicPage({ pathname, locale, origin }) {',
+      '  if (pathname === "/guias" || pathname.startsWith("/guias/")) {',
+      '    return {',
+      '      appHtml: `<main data-path="${pathname}" data-locale="${locale}" data-origin="${origin}">SSR ${pathname} ${locale}</main>`,',
+      '      canonicalPath: pathname,',
+      '      description: `Description for ${pathname} in ${locale}`,',
+      '      hydrationLocale: "es",',
+      '      lang: "es",',
+      '      ogType: pathname === "/guias" ? "website" : "article",',
+      '      title: `${pathname} SSR ${locale}`,',
+      '    };',
+      '  }',
       '  if (pathname === "/" || pathname === "/pricing") {',
       '    return {',
       '      appHtml: `<main data-path="${pathname}" data-locale="${locale}">SSR ${pathname} ${locale}</main>`,',
@@ -122,4 +134,79 @@ test('serves SSR public routes and static assets from the built SPA', async () =
   const assetResponse = await fetch(`${baseUrl}/assets/app.js`);
   assert.equal(assetResponse.status, 200);
   assert.match(await assetResponse.text(), /hydrated/);
+});
+
+test('renders Spanish guide routes, redirects trailing slashes and returns 404 noindex for invalid slugs', async () => {
+  const reactSpaPath = await createReactSpaFixture();
+  const baseUrl = await startApp(reactSpaPath);
+  const slug = PUBLIC_GUIDE_SLUGS[0];
+
+  const hubResponse = await fetch(`${baseUrl}/guias`, {
+    headers: { 'Accept-Language': 'en' },
+  });
+  const hubHtml = await hubResponse.text();
+  assert.equal(hubResponse.status, 200);
+  assert.equal(hubResponse.headers.get('vary'), null);
+  assert.match(hubHtml, /<html lang="es">/);
+  assert.match(hubHtml, /<main data-path="\/guias" data-locale="es"/);
+
+  const detailResponse = await fetch(`${baseUrl}/guias/${slug}`);
+  const detailHtml = await detailResponse.text();
+  assert.equal(detailResponse.status, 200);
+  assert.match(detailHtml, new RegExp(`<main data-path="/guias/${slug}" data-locale="es"`));
+
+  const hubSlash = await fetch(`${baseUrl}/guias/`, { redirect: 'manual' });
+  assert.equal(hubSlash.status, 301);
+  assert.equal(hubSlash.headers.get('location'), '/guias');
+
+  const detailSlash = await fetch(`${baseUrl}/guias/${slug}/`, { redirect: 'manual' });
+  assert.equal(detailSlash.status, 301);
+  assert.equal(detailSlash.headers.get('location'), `/guias/${slug}`);
+
+  for (const pathname of ['/guias/slug-inexistente', '/guias/slug-inexistente/', '/guias/a/b']) {
+    const response = await fetch(`${baseUrl}${pathname}`, { redirect: 'manual' });
+    const html = await response.text();
+    assert.equal(response.status, 404, pathname);
+    assert.equal(response.headers.get('x-robots-tag'), 'noindex, nofollow', pathname);
+    assert.match(html, /<meta name="robots" content="noindex" \/>/, pathname);
+  }
+});
+
+test('serves sitemap.xml and robots.txt with production indexing rules', async () => {
+  const reactSpaPath = await createReactSpaFixture();
+  const baseUrl = await startApp(reactSpaPath, 'https://classroompath.test');
+
+  const sitemapResponse = await fetch(`${baseUrl}/sitemap.xml`);
+  const sitemap = await sitemapResponse.text();
+  assert.equal(sitemapResponse.status, 200);
+  assert.match(sitemapResponse.headers.get('content-type') ?? '', /application\/xml/);
+  assert.equal(sitemapResponse.headers.get('x-robots-tag'), null);
+  for (const routePath of PUBLIC_SITEMAP_PATHS) {
+    assert.ok(sitemap.includes(`<loc>https://classroompath.test${routePath}</loc>`));
+  }
+
+  const robotsResponse = await fetch(`${baseUrl}/robots.txt`);
+  const robots = await robotsResponse.text();
+  assert.equal(robotsResponse.status, 200);
+  assert.match(robotsResponse.headers.get('content-type') ?? '', /text\/plain/);
+  assert.match(robots, /^Allow: \/$/m);
+  assert.match(robots, /^Disallow: \/cp\/$/m);
+  assert.match(robots, /^Disallow: \/billing\/$/m);
+  assert.match(robots, /^Sitemap: https:\/\/classroompath\.test\/sitemap\.xml$/m);
+});
+
+test('staging origin serves Disallow: / and noindex headers', async () => {
+  const reactSpaPath = await createReactSpaFixture();
+  const baseUrl = await startApp(reactSpaPath, 'https://staging.example.test');
+  const slug = PUBLIC_GUIDE_SLUGS[0];
+
+  const robots = await (await fetch(`${baseUrl}/robots.txt`)).text();
+  assert.match(robots, /^Disallow: \/$/m);
+  assert.doesNotMatch(robots, /^Allow: \/$/m);
+
+  for (const pathname of ['/', '/pricing', '/guias', `/guias/${slug}`, '/sitemap.xml']) {
+    const response = await fetch(`${baseUrl}${pathname}`);
+    assert.equal(response.status, 200, pathname);
+    assert.equal(response.headers.get('x-robots-tag'), 'noindex, nofollow', pathname);
+  }
 });

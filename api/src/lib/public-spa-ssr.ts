@@ -4,19 +4,26 @@ import { pathToFileURL } from 'url';
 
 import { escapeHtml } from './html.js';
 
+export type ProductLocale = 'en' | 'es';
+
 type RenderedPublicPage = {
   appHtml: string;
-  canonicalPath: '/' | '/pricing';
+  canonicalPath: string;
   description: string;
+  hydrationLocale?: ProductLocale;
+  jsonLd?: readonly Record<string, unknown>[];
+  lang?: ProductLocale;
+  modifiedTime?: string;
+  ogType?: 'website' | 'article';
+  publishedTime?: string;
   title: string;
 };
-
-export type ProductLocale = 'en' | 'es';
 
 type PublicRendererModule = {
   renderPublicPage: (options: {
     pathname: string;
     locale: ProductLocale;
+    origin?: string;
   }) => RenderedPublicPage | null;
 };
 
@@ -47,7 +54,7 @@ type ManagedMetaTag = {
 
 const MANAGED_META_TAGS: readonly ManagedMetaTag[] = [
   { attribute: 'name', key: 'description', value: ({ page }) => page.description },
-  { attribute: 'property', key: 'og:type', value: () => 'website' },
+  { attribute: 'property', key: 'og:type', value: ({ page }) => page.ogType ?? 'website' },
   { attribute: 'property', key: 'og:title', value: ({ page }) => page.title },
   { attribute: 'property', key: 'og:description', value: ({ page }) => page.description },
   { attribute: 'property', key: 'og:url', value: ({ canonicalUrl }) => canonicalUrl },
@@ -57,13 +64,27 @@ const MANAGED_META_TAGS: readonly ManagedMetaTag[] = [
   { attribute: 'name', key: 'twitter:image', value: ({ origin }) => `${origin}${OG_IMAGE_PATH}` },
 ];
 
-const MANAGED_META_KEYS_PATTERN = MANAGED_META_TAGS.map(({ key }) =>
+const MANAGED_META_TAG_KEYS = [
+  ...MANAGED_META_TAGS.map(({ key }) => key),
+  'article:published_time',
+  'article:modified_time',
+];
+const MANAGED_META_KEYS_PATTERN = MANAGED_META_TAG_KEYS.map((key) =>
   key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 ).join('|');
 const MANAGED_META_TAG_PATTERN = new RegExp(
   `<meta\\b[^>]*?(?:^|\\s)(?:name|property)\\s*=\\s*(?:"(?:${MANAGED_META_KEYS_PATTERN})"|'(?:${MANAGED_META_KEYS_PATTERN})')[^>]*?>`,
   'gi'
 );
+
+function serializeJsonLd(schema: Record<string, unknown>): string {
+  return JSON.stringify(schema)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
 
 function injectHeadMetadata(indexHtml: string, page: RenderedPublicPage, origin: string): string {
   const titleTag = `<title>${escapeHtml(page.title)}</title>`;
@@ -74,6 +95,15 @@ function injectHeadMetadata(indexHtml: string, page: RenderedPublicPage, origin:
     ...MANAGED_META_TAGS.map(
       ({ attribute, key, value }) =>
         `<meta ${attribute}="${escapeHtml(key)}" content="${escapeHtml(value(context))}" />`
+    ),
+    ...(page.publishedTime
+      ? [`<meta property="article:published_time" content="${escapeHtml(page.publishedTime)}" />`]
+      : []),
+    ...(page.modifiedTime
+      ? [`<meta property="article:modified_time" content="${escapeHtml(page.modifiedTime)}" />`]
+      : []),
+    ...(page.jsonLd ?? []).map(
+      (schema) => `<script type="application/ld+json">${serializeJsonLd(schema)}</script>`
     ),
   ].join('');
 
@@ -156,12 +186,15 @@ export function createPublicSpaRenderer(reactSpaPath: string): PublicSpaRenderer
       const page = renderer.renderPublicPage({
         pathname: options.pathname,
         locale: options.locale,
+        origin: options.origin,
       });
       if (!page) return null;
 
-      const htmlWithLocale = injectLocale(indexHtml, options.locale);
+      const resolvedLocale = page.lang ?? options.locale;
+      const hydrationLocale = page.hydrationLocale ?? resolvedLocale;
+      const htmlWithLocale = injectLocale(indexHtml, resolvedLocale);
       const htmlWithHead = injectHeadMetadata(htmlWithLocale, page, options.origin);
-      return injectAppHtml(htmlWithHead, page.appHtml, options.locale);
+      return injectAppHtml(htmlWithHead, page.appHtml, hydrationLocale);
     },
   };
 }

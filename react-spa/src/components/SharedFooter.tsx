@@ -25,6 +25,24 @@ export function SharedFooter() {
           </div>
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-slate-500">
             <a
+              href="/pricing"
+              className="transition hover:text-slate-900 touch:inline-flex touch:min-h-8 touch:items-center"
+            >
+              {t('public.nav.pricing')}
+            </a>
+            <a
+              href="/guias"
+              className="transition hover:text-slate-900 touch:inline-flex touch:min-h-8 touch:items-center"
+            >
+              {t('public.nav.guides')}
+            </a>
+            <a
+              href="/guia-instalacion.html"
+              className="transition hover:text-slate-900 touch:inline-flex touch:min-h-8 touch:items-center"
+            >
+              {t('public.nav.installGuide')}
+            </a>
+            <a
               href={`mailto:${PUBLIC_CONTACT_EMAIL}`}
               className="transition hover:text-slate-900 touch:inline-flex touch:min-h-8 touch:items-center"
             >

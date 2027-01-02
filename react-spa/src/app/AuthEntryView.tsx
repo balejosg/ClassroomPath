@@ -6,10 +6,13 @@ import { ResetPassword } from '../views/ResetPassword';
 import { AcceptInvitation } from '../views/AcceptInvitation';
 import { ClassroomPathLandingPage } from '../views/Landing';
 import { ClassroomPathPricingPage } from '../views/Pricing';
-import type { AuthView } from './classroom-path-auth-routing';
+import { ClassroomPathGuideDetailPage } from '../views/GuideDetail';
+import { ClassroomPathGuidesIndexPage } from '../views/GuidesIndex';
+import { normalizePathname, type AuthView } from './classroom-path-auth-routing';
 
 type AuthEntryViewProps = {
   authView: AuthView;
+  pathname?: string;
   isAuthenticated?: boolean;
   onAuthenticated: () => void;
   onSetAuthView: (view: AuthView) => void;
@@ -44,6 +47,21 @@ export function AuthEntryView(props: AuthEntryViewProps) {
       );
     case 'pricing':
       return <ClassroomPathPricingPage onNavigateToLogin={() => props.onSetAuthView('login')} />;
+    case 'guides': {
+      const normalizedPath = normalizePathname(props.pathname ?? '/guias');
+      if (normalizedPath.startsWith('/guias/')) {
+        const slug = normalizedPath.slice('/guias/'.length);
+        return (
+          <ClassroomPathGuideDetailPage
+            slug={slug}
+            onNavigateToLogin={() => props.onSetAuthView('login')}
+          />
+        );
+      }
+      return (
+        <ClassroomPathGuidesIndexPage onNavigateToLogin={() => props.onSetAuthView('login')} />
+      );
+    }
     case 'landing':
     default:
       return <ClassroomPathLandingPage onNavigateToLogin={() => props.onSetAuthView('login')} />;

@@ -76,6 +76,7 @@ type OnboardingStatusQuery = {
 
 export type ClassroomPathBoot = {
   screen: ClassroomPathBootScreen;
+  pathname: string;
   authView: AuthView;
   effectiveAuthView: AuthView;
   isAuth: boolean;
@@ -384,6 +385,7 @@ export function useClassroomPathBoot(): ClassroomPathBoot {
 
   return {
     screen: getClassroomPathBootScreen({ openPathReady, isAuth, pathname }),
+    pathname,
     authView,
     effectiveAuthView,
     isAuth,

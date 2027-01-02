@@ -58,6 +58,12 @@ export function PricingPageHeader({ onNavigateToLogin }: { onNavigateToLogin: ()
               {t('public.nav.home')}
             </a>
             <a
+              href="/guias"
+              className="hidden text-sm font-medium text-slate-300 transition hover:text-white sm:inline touch:min-h-8 touch:sm:inline-flex touch:sm:items-center"
+            >
+              {t('public.nav.guides')}
+            </a>
+            <a
               href="/login"
               onClick={(event) => {
                 event.preventDefault();

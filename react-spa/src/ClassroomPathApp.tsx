@@ -62,6 +62,7 @@ function AppContent() {
     return (
       <AuthEntryView
         authView={boot.effectiveAuthView}
+        pathname={boot.pathname}
         isAuthenticated={boot.isAuth}
         onAuthenticated={boot.onAuthenticated}
         onSetAuthView={boot.onSetAuthView}

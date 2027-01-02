@@ -1,6 +1,7 @@
 export type AuthView =
   | 'landing'
   | 'pricing'
+  | 'guides'
   | 'login'
   | 'register'
   | 'reset-password'
@@ -11,6 +12,11 @@ export function normalizePathname(pathname: string): string {
   return trimmed.length === 0 ? '/' : trimmed;
 }
 
+export function isGuidesPath(pathname: string): boolean {
+  const normalized = normalizePathname(pathname);
+  return normalized === '/guias' || normalized.startsWith('/guias/');
+}
+
 export function getAuthViewFromPathname(pathname: string): AuthView {
   const normalized = normalizePathname(pathname);
 
@@ -19,6 +25,7 @@ export function getAuthViewFromPathname(pathname: string): AuthView {
   if (normalized.startsWith('/accept-invitation')) return 'accept-invitation';
   if (normalized.startsWith('/login')) return 'login';
   if (normalized.startsWith('/pricing')) return 'pricing';
+  if (isGuidesPath(normalized)) return 'guides';
   return 'landing';
 }
 
@@ -27,6 +34,7 @@ export function isAuthPath(pathname: string): boolean {
   return (
     normalized === '/' ||
     normalized.startsWith('/pricing') ||
+    isGuidesPath(normalized) ||
     normalized.startsWith('/login') ||
     normalized.startsWith('/register') ||
     normalized.startsWith('/reset-password') ||
@@ -56,6 +64,7 @@ export function shouldRouteUnauthenticatedToLogin(params: {
   if (normalized.startsWith('/accept-invitation')) return false;
   if (normalized === '/') return params.isStandalone;
   if (normalized.startsWith('/pricing')) return false;
+  if (isGuidesPath(normalized)) return false;
 
   return true;
 }
@@ -101,6 +110,8 @@ export function getPathForAuthView(view: AuthView): string {
       return '/login';
     case 'pricing':
       return '/pricing';
+    case 'guides':
+      return '/guias';
     case 'landing':
     default:
       return '/';

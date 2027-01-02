@@ -17,6 +17,25 @@ describe('classroom-path-boot-state', () => {
     ).toBe('preparing');
   });
 
+  it('shows guides in the auth screen before OpenPath ready and for authenticated users', () => {
+    for (const pathname of ['/guias', '/guias/lista-blanca-vs-lista-negra-aula']) {
+      expect(
+        getClassroomPathBootScreen({
+          openPathReady: false,
+          isAuth: false,
+          pathname,
+        })
+      ).toBe('auth');
+      expect(
+        getClassroomPathBootScreen({
+          openPathReady: true,
+          isAuth: true,
+          pathname,
+        })
+      ).toBe('auth');
+    }
+  });
+
   it('keeps logged-out users in the auth screen before billing or shell routing', () => {
     expect(
       getClassroomPathBootScreen({

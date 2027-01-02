@@ -1,5 +1,7 @@
+import { PUBLIC_GUIDE_SLUGS } from '@classroompath/contracts';
 import { describe, expect, it } from 'vitest';
 
+import { GUIDES_BY_SLUG } from '../data/guides';
 import { renderPublicPage } from '../ssr-entry';
 
 describe('renderPublicPage', () => {
@@ -79,5 +81,130 @@ describe('renderPublicPage', () => {
 
   it('returns null for non-public SSR routes', () => {
     expect(renderPublicPage({ pathname: '/login', locale: 'en' })).toBeNull();
+  });
+
+  it('renders the Spanish guides hub with CollectionPage and breadcrumb JSON-LD even for English requests', () => {
+    const rendered = renderPublicPage({
+      pathname: '/guias',
+      locale: 'en-US',
+      origin: 'https://classroompath.test',
+    });
+
+    expect(rendered).not.toBeNull();
+    expect(rendered?.lang).toBe('es');
+    expect(rendered?.hydrationLocale).toBe('es');
+    expect(rendered?.canonicalPath).toBe('/guias');
+    expect(rendered?.ogType).toBe('website');
+    expect(rendered?.title).toBe('Guías de filtrado web escolar | ClassroomPath');
+    expect(rendered?.description).toBe(
+      'Guías prácticas en español sobre listas blancas, aulas Windows y Linux, prevención de evasión y evaluación escolar con ClassroomPath y OpenPath.'
+    );
+    expect(rendered?.appHtml).toContain('Guías prácticas de filtrado web escolar');
+    expect(rendered?.jsonLd?.map((schema) => schema['@type'])).toEqual([
+      'CollectionPage',
+      'BreadcrumbList',
+    ]);
+    expect(rendered?.jsonLd?.[0]?.['url']).toBe('https://classroompath.test/guias');
+    expect(rendered?.jsonLd?.[1]).toMatchObject({
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        {
+          '@type': 'ListItem',
+          position: 1,
+          name: 'Inicio',
+          item: 'https://classroompath.test/',
+        },
+        {
+          '@type': 'ListItem',
+          position: 2,
+          name: 'Guías',
+          item: 'https://classroompath.test/guias',
+        },
+      ],
+    });
+  });
+
+  it.each(PUBLIC_GUIDE_SLUGS)(
+    'renders /guias/%s in Spanish with Article, FAQPage and BreadcrumbList JSON-LD',
+    (slug) => {
+      const guide = GUIDES_BY_SLUG[slug];
+      const rendered = renderPublicPage({
+        pathname: `/guias/${slug}`,
+        locale: 'en-US',
+        origin: 'https://classroompath.test/',
+      });
+
+      expect(rendered).not.toBeNull();
+      expect(rendered?.lang).toBe('es');
+      expect(rendered?.hydrationLocale).toBe('es');
+      expect(rendered?.canonicalPath).toBe(`/guias/${slug}`);
+      expect(rendered?.ogType).toBe('article');
+      expect(rendered?.publishedTime).toBe('2027-01-02');
+      expect(rendered?.modifiedTime).toBe('2027-01-02');
+      expect(rendered?.title).toBe(guide.title);
+      expect(rendered?.description).toBe(guide.description);
+      expect(rendered?.appHtml).toContain(guide.h1);
+      expect(rendered?.appHtml).toContain('Respuesta directa');
+
+      const jsonLd = rendered?.jsonLd ?? [];
+      expect(jsonLd.map((schema) => schema['@type'])).toEqual([
+        'Article',
+        'FAQPage',
+        'BreadcrumbList',
+      ]);
+
+      const canonicalUrl = `https://classroompath.test/guias/${slug}`;
+      expect(jsonLd[0]).toMatchObject({
+        '@context': 'https://schema.org',
+        '@type': 'Article',
+        headline: guide.h1,
+        description: guide.description,
+        inLanguage: 'es',
+        mainEntityOfPage: {
+          '@type': 'WebPage',
+          '@id': canonicalUrl,
+        },
+        datePublished: '2027-01-02',
+        dateModified: '2027-01-02',
+        author: {
+          '@type': 'Organization',
+          name: 'ClassroomPath',
+          url: 'https://classroompath.test/',
+        },
+        publisher: {
+          '@type': 'Organization',
+          name: 'ClassroomPath',
+          url: 'https://classroompath.test/',
+        },
+        image: 'https://classroompath.test/brand/classroompath-og-cover.png',
+      });
+
+      expect(jsonLd[1]).toMatchObject({
+        '@context': 'https://schema.org',
+        '@type': 'FAQPage',
+        mainEntity: guide.faqs.map((faq) => ({
+          '@type': 'Question',
+          name: faq.q,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: faq.a,
+          },
+        })),
+      });
+
+      expect(jsonLd[2]).toMatchObject({
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { position: 1, name: 'Inicio', item: 'https://classroompath.test/' },
+          { position: 2, name: 'Guías', item: 'https://classroompath.test/guias' },
+          { position: 3, name: guide.h1, item: canonicalUrl },
+        ],
+      });
+    }
+  );
+
+  it('returns null for unknown or nested guide paths', () => {
+    expect(renderPublicPage({ pathname: '/guias/no-existe', locale: 'es' })).toBeNull();
+    expect(renderPublicPage({ pathname: '/guias/a/b', locale: 'es' })).toBeNull();
   });
 });

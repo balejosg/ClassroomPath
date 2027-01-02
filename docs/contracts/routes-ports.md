@@ -37,6 +37,9 @@ policy/API entrypoints.
 
 - `/` -> gateway public page handler
 - `/pricing` and `/pricing/` -> gateway public page handler
+- `/guias` and `/guias/*` -> gateway public page handler
+- `/sitemap.xml` -> gateway public sitemap handler
+- `/robots.txt` -> gateway public robots handler
 - static assets -> served by the built SPA artifacts
 - `/cp/*` -> ClassroomPath gateway
 - `/api/*` -> gateway passthrough policy
@@ -51,7 +54,8 @@ policy/API entrypoints.
 - `POST /cp/stripe/webhook` -> raw-body Stripe webhook entrypoint
 - `/cp/trpc/*` -> tenant-scoped ClassroomPath tRPC surface
 - `POST /cp/trpc/windowsOfflineInstaller.generate` -> wrapper auth/policy, then OpenPath canonical generate
-- `/`, `/pricing`, `/pricing/` -> SSR or SPA-shell public routes
+- `/`, `/pricing`, `/pricing/`, `/guias`, `/guias/*` -> SSR or SPA-shell public routes
+- `/sitemap.xml`, `/robots.txt` -> generated public crawl routes
 
 ## Allowed Upstream Passthroughs
 
