@@ -30,7 +30,8 @@ function ClassroomLimitNotice({
   paidPlansOpen: boolean;
 }) {
   const t = useClassroomPathT();
-  const baseText = t('classrooms.limit.base', { limit });
+  const baseText =
+    limit === 1 ? t('classrooms.limit.baseOne') : t('classrooms.limit.baseOther', { limit });
 
   return (
     <div
@@ -55,6 +56,12 @@ function ClassroomLimitNotice({
               className="font-semibold underline hover:text-amber-950"
             >
               {t('classrooms.limit.closedLink')}
+            </a>{' '}
+            <a
+              href={`mailto:${PUBLIC_CONTACT_EMAIL}`}
+              className="font-semibold underline hover:text-amber-950"
+            >
+              {PUBLIC_CONTACT_EMAIL}
             </a>
             {t('classrooms.limit.closedAfter')}
           </>

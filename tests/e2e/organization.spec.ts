@@ -37,13 +37,15 @@ test.describe('Organization Creation', () => {
     await expect(page.getByText(/¡Bienvenido|Welcome/i)).toBeVisible({ timeout: 10000 });
     await page.getByTestId('onboarding-choose-school').click();
     await page.getByPlaceholder(/Ej: Colegio|organization/i).fill(testOrg.name);
-    await expect(page.getByTestId('onboarding-classrooms')).toHaveCount(0);
-    await expect(page.getByTestId('onboarding-start-annual')).toHaveCount(0);
+    await expect(page.getByTestId('onboarding-classrooms')).toHaveValue('1');
+    if (process.env.CP_BILLING_MODE === 'manual_only') {
+      await expect(page.getByTestId('onboarding-start-annual')).toHaveCount(0);
+    }
     await page.getByTestId('onboarding-request-public-center').click();
 
     await expect(
       page.getByText(
-        'Solicitud enviada. La revisamos a mano y te avisaremos por correo cuando tu centro esté activo.'
+        'Solicitud enviada. La revisamos a mano y te avisaremos por correo en 24–48 h laborables.'
       )
     ).toBeVisible({ timeout: 10000 });
   });

@@ -210,10 +210,13 @@ for (const { screen, language } of WALKS) {
         submit: scope.locator('form button[type="submit"]'),
       });
 
-      /** The header offers it from tablets up. */
-      const requestActivation = (scope: Locator): Record<string, Locator> => {
+      /** The header offers it from tablets up, and on pricing at every width. */
+      const requestActivation = (
+        scope: Locator,
+        options: { compact?: boolean } = {}
+      ): Record<string, Locator> => {
         const name = own('public.nav.requestActivation');
-        if (width < 768) return {};
+        if (width < 768 && !options.compact) return {};
         return {
           [name]: scope.locator('header').first().getByRole('link', { name, exact: true }),
         };
@@ -243,7 +246,7 @@ for (const { screen, language } of WALKS) {
       await check(
         'pricing',
         () => openPublicPage('/pricing'),
-        (scope) => ({ ...submitOf(scope), ...requestActivation(scope) })
+        (scope) => ({ ...submitOf(scope), ...requestActivation(scope, { compact: true }) })
       );
       await check(
         'login',

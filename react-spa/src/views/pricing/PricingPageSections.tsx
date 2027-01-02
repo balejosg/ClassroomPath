@@ -10,12 +10,12 @@ import {
   CLASSROOM_DEVICE_LIMIT,
   MAX_SELF_SERVICE_CLASSROOMS,
   PAID_PLANS_OPEN,
-  REMOTE_SESSION_PRICE,
   SCHOOL_PLANS,
+  type SchoolPlan,
 } from '@classroompath/contracts';
 
 import { BrandMark } from '../../components/BrandMark';
-import { ContactForm } from '../../components/ContactForm';
+import { ContactForm, type ContactFormPrefill } from '../../components/ContactForm';
 import { FaqAccordion } from '../../components/FaqAccordion';
 import { RevealSection } from '../../components/RevealSection';
 import { getPricingFaqs } from '../../data/faqs';
@@ -38,17 +38,19 @@ export function PricingPageHeader({ onNavigateToLogin }: { onNavigateToLogin: ()
   const t = useClassroomPathT();
   return (
     <header className="sticky top-0 z-30 border-b border-white/10 bg-slate-900">
-      <div className="mx-auto max-w-7xl px-6 py-5 lg:px-8">
-        <div className="flex items-center justify-between gap-4">
-          <a href="/" className="flex items-center gap-3">
+      <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 lg:px-8">
+        <div className="flex items-center justify-between gap-2 sm:gap-4">
+          <a href="/" className="flex min-w-0 items-center gap-3">
             <BrandMark className="h-10 w-10 shrink-0" eager />
-            <div>
-              <div className="text-base font-semibold tracking-tight text-white">ClassroomPath</div>
-              <div className="text-xs text-slate-400">{t('public.nav.tagline')}</div>
+            <div className="min-w-0">
+              <div className="truncate text-base font-semibold tracking-tight text-white">
+                ClassroomPath
+              </div>
+              <div className="truncate text-xs text-slate-400">{t('public.nav.tagline')}</div>
             </div>
           </a>
 
-          <div className="flex items-center gap-3 sm:gap-5">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-5">
             <a
               href="/"
               className="hidden text-sm font-medium text-slate-300 transition hover:text-white sm:inline touch:min-h-8 touch:sm:inline-flex touch:sm:items-center"
@@ -66,14 +68,8 @@ export function PricingPageHeader({ onNavigateToLogin }: { onNavigateToLogin: ()
               {t('public.nav.access')}
             </a>
             <a
-              href="/pricing"
-              className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-sky-900/50 transition hover:bg-sky-500 touch:inline-flex touch:min-h-11 touch:items-center"
-            >
-              {t('public.nav.calculatePrice')}
-            </a>
-            <a
               href="/register"
-              className="hidden rounded-lg border border-white/10 bg-white/5 px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/10 md:inline-flex touch:min-h-11 touch:items-center"
+              className="inline-flex shrink-0 items-center whitespace-nowrap rounded-lg bg-sky-600 px-3 py-2 text-xs font-semibold text-white shadow-lg shadow-sky-900/50 transition hover:bg-sky-500 sm:px-4 sm:text-sm touch:min-h-11"
             >
               {t('public.nav.requestActivation')}
             </a>
@@ -128,7 +124,7 @@ export function PricingHero({
             href="#pricing"
             className="rounded-lg border border-white/10 bg-white/5 px-6 py-3 text-sm font-semibold text-white transition hover:bg-white/10"
           >
-            {t('public.nav.calculatePrice')}
+            {t('pricing.hero.seePlans')}
           </a>
         </div>
       </div>
@@ -138,8 +134,10 @@ export function PricingHero({
 
 export function PricingTiersSection({
   paidPlansOpen = PAID_PLANS_OPEN,
+  onSelectPaidPlan,
 }: {
   paidPlansOpen?: boolean;
+  onSelectPaidPlan?: (plan: SchoolPlan) => void;
 } = {}) {
   const { locale, t } = useClassroomPathI18n();
   return (
@@ -199,12 +197,20 @@ export function PricingTiersSection({
                     t('pricing.plan.helpPaid')
                   )}
                 </p>
-                {isFree || paidPlansOpen ? (
+                {isFree ? (
                   <a
                     href="/register"
                     className="mt-6 inline-flex w-full items-center justify-center rounded-lg bg-slate-900 px-5 py-3 text-sm font-semibold text-white transition hover:bg-slate-800 touch:min-h-11"
                   >
-                    {isFree ? t('pricing.cta.free') : t('pricing.cta.createAccount')}
+                    {t('pricing.cta.free')}
+                  </a>
+                ) : paidPlansOpen ? (
+                  <a
+                    href="#request"
+                    onClick={() => onSelectPaidPlan?.(plan)}
+                    className="mt-6 inline-flex w-full items-center justify-center rounded-lg bg-slate-900 px-5 py-3 text-sm font-semibold text-white transition hover:bg-slate-800 touch:min-h-11"
+                  >
+                    {t('pricing.cta.requestPlan')}
                   </a>
                 ) : null}
               </div>
@@ -213,9 +219,27 @@ export function PricingTiersSection({
         </div>
 
         {paidPlansOpen ? (
+          <p className="mt-8 max-w-4xl text-sm leading-7 text-slate-600">
+            {t('pricing.tiers.vatNote', { devices: CLASSROOM_DEVICE_LIMIT })}{' '}
+            {t('pricing.tiers.more', { max: MAX_SELF_SERVICE_CLASSROOMS })}{' '}
+            <a href="#request" className="font-semibold text-sky-700 underline hover:text-sky-600">
+              {t('pricing.tiers.askQuote')}
+            </a>
+            .
+          </p>
+        ) : (
           <>
             <p className="mt-8 max-w-4xl text-sm leading-7 text-slate-600">
-              {t('pricing.tiers.vatNote', { devices: CLASSROOM_DEVICE_LIMIT })}{' '}
+              {t('pricing.tiers.closed.notice')}
+              <a
+                href="#request"
+                className="font-semibold text-sky-700 underline hover:text-sky-600"
+              >
+                {t('pricing.tiers.closed.link')}
+              </a>
+              {t('pricing.tiers.closed.after')}
+            </p>
+            <p className="mt-3 max-w-4xl text-sm leading-7 text-slate-600">
               {t('pricing.tiers.more', { max: MAX_SELF_SERVICE_CLASSROOMS })}{' '}
               <a
                 href="#request"
@@ -225,20 +249,7 @@ export function PricingTiersSection({
               </a>
               .
             </p>
-            <p className="mt-3 max-w-4xl text-sm leading-7 text-slate-600">
-              {t('pricing.remoteSession', {
-                price: formatCurrency(REMOTE_SESSION_PRICE, locale),
-              })}
-            </p>
           </>
-        ) : (
-          <p className="mt-8 max-w-4xl text-sm leading-7 text-slate-600">
-            {t('pricing.tiers.closed.notice')}
-            <a href="#request" className="font-semibold text-sky-700 underline hover:text-sky-600">
-              {t('pricing.tiers.closed.link')}
-            </a>
-            {t('pricing.tiers.closed.after')}
-          </p>
         )}
       </div>
     </RevealSection>
@@ -332,9 +343,11 @@ export function PricingFaqSection({
 export function PricingContactSection({
   onNavigateToLogin,
   paidPlansOpen = PAID_PLANS_OPEN,
+  prefill,
 }: {
   onNavigateToLogin: () => void;
   paidPlansOpen?: boolean;
+  prefill?: ContactFormPrefill | null;
 }) {
   const t = useClassroomPathT();
   return (
@@ -360,7 +373,7 @@ export function PricingContactSection({
             </p>
           </div>
           <div className="mx-auto mt-10 max-w-2xl">
-            <ContactForm paidPlansOpen={paidPlansOpen} />
+            <ContactForm paidPlansOpen={paidPlansOpen} prefill={prefill} />
           </div>
           <p className="mt-8 text-center text-xs leading-6 text-slate-400">
             {t('public.contact.loginPrompt')}{' '}

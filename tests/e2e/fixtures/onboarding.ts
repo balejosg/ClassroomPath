@@ -23,12 +23,14 @@ export async function requestFreeClassroomSignup(page: Page, orgName: string): P
   await page.getByTestId('onboarding-choose-school').click({ timeout: 15000 });
   await page.getByTestId('onboarding-org-name').waitFor({ state: 'visible', timeout: 15000 });
   await page.getByTestId('onboarding-org-name').fill(orgName);
-  await expect(page.getByTestId('onboarding-classrooms')).toHaveCount(0);
-  await expect(page.getByTestId('onboarding-start-annual')).toHaveCount(0);
+  await expect(page.getByTestId('onboarding-classrooms')).toHaveValue('1');
+  if (process.env.CP_BILLING_MODE === 'manual_only') {
+    await expect(page.getByTestId('onboarding-start-annual')).toHaveCount(0);
+  }
   await page.getByTestId('onboarding-request-public-center').click();
   await expect(
     page.getByText(
-      'Solicitud enviada. La revisamos a mano y te avisaremos por correo cuando tu centro esté activo.'
+      'Solicitud enviada. La revisamos a mano y te avisaremos por correo en 24–48 h laborables.'
     )
   ).toBeVisible({ timeout: 15000 });
 }

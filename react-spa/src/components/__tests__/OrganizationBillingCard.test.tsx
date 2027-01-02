@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PUBLIC_CONTACT_EMAIL } from '@classroompath/contracts';
 
 import { setClassroomPathTestLocale } from '../../test/locale';
 
@@ -63,13 +64,17 @@ describe('OrganizationBillingCard', () => {
   });
 
   it('shows only the contact link while paid plans are closed', () => {
-    render(<OrganizationBillingCard />);
+    render(<OrganizationBillingCard paidPlansOpen={false} />);
 
     expect(screen.getByText('North School')).toBeInTheDocument();
     expect(screen.getByText('2 / 12 classrooms')).toBeInTheDocument();
     const contactLink = screen.getByRole('link', { name: 'Write to us' });
     expect(contactLink).toHaveAttribute('href', 'mailto:hola@classroompath.eu');
     expect(contactLink.closest('p')).toHaveTextContent('Need more classrooms? Write to us.');
+    expect(screen.getByRole('link', { name: PUBLIC_CONTACT_EMAIL })).toHaveAttribute(
+      'href',
+      `mailto:${PUBLIC_CONTACT_EMAIL}`
+    );
     expect(screen.queryByLabelText('Classrooms to contract')).not.toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
     expect(screen.queryByText(/invoice/i)).not.toBeInTheDocument();
@@ -78,11 +83,15 @@ describe('OrganizationBillingCard', () => {
   it('shows the closed subscription copy in Spanish', () => {
     setClassroomPathTestLocale('es');
     mockStatus.mockReturnValue(status({ billingMode: 'stripe' }));
-    render(<OrganizationBillingCard />);
+    render(<OrganizationBillingCard paidPlansOpen={false} />);
 
     const contactLink = screen.getByRole('link', { name: 'Escríbenos' });
     expect(contactLink).toHaveAttribute('href', 'mailto:hola@classroompath.eu');
     expect(contactLink.closest('p')).toHaveTextContent('¿Necesitas más aulas? Escríbenos.');
+    expect(screen.getByRole('link', { name: PUBLIC_CONTACT_EMAIL })).toHaveAttribute(
+      'href',
+      `mailto:${PUBLIC_CONTACT_EMAIL}`
+    );
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
     expect(screen.queryByText(/Pago en línea/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/factura/i)).not.toBeInTheDocument();
@@ -128,6 +137,16 @@ describe('OrganizationBillingCard', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it('shows the expansion form by default with the new price line', () => {
+    manualMutate.mockImplementation((_input, options) => options.onSuccess());
+    render(<OrganizationBillingCard />);
+
+    expect(screen.getByLabelText('Classrooms to contract')).toHaveValue(12);
+    expect(
+      screen.getByRole('button', { name: 'Request renewal or expansion' })
+    ).toBeInTheDocument();
+  });
+
   it('sends a manual renewal request and confirms it', () => {
     manualMutate.mockImplementation((_input, options) => options.onSuccess());
     render(<OrganizationBillingCard paidPlansOpen />);
@@ -146,7 +165,7 @@ describe('OrganizationBillingCard', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Request sent');
     expect(
       screen.getByText(
-        'Up to 25 classrooms: €490 a year, VAT not included. We will send you the invoice.'
+        'Up to 25 classrooms: €590 a year (+ VAT). We review your request and email you within 24–48 business hours to confirm activation and the invoice.'
       )
     ).toBeInTheDocument();
   });

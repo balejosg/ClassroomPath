@@ -6,12 +6,19 @@ import { useClassroomPathT } from '../i18n/classroompath-i18n';
 import { cpTrpc } from '../lib/cp-trpc';
 
 type FormState = 'idle' | 'sending' | 'sent' | 'error';
-type ContactIntent = 'quote' | 'remoteActivation' | 'demo';
+export type ContactIntent = 'quote' | 'remoteActivation' | 'demo';
+export interface ContactFormPrefill {
+  classrooms?: string;
+  intent?: ContactIntent;
+  seq: number;
+}
 
 export function ContactForm({
   paidPlansOpen = PAID_PLANS_OPEN,
+  prefill,
 }: {
   paidPlansOpen?: boolean;
+  prefill?: ContactFormPrefill | null;
 } = {}) {
   const t = useClassroomPathT();
   const [state, setState] = React.useState<FormState>('idle');
@@ -21,6 +28,16 @@ export function ContactForm({
   const [classrooms, setClassrooms] = React.useState('');
   const [technicalOwner, setTechnicalOwner] = React.useState('');
   const [intent, setIntent] = React.useState<ContactIntent>('quote');
+  const prefillSeq = prefill?.seq;
+  const prefillClassrooms = prefill?.classrooms;
+  const prefillIntent = prefill?.intent;
+
+  React.useEffect(() => {
+    if (prefillSeq === undefined) return;
+    if (prefillClassrooms !== undefined) setClassrooms(prefillClassrooms);
+    if (prefillIntent !== undefined) setIntent(prefillIntent);
+    setState((current) => (current === 'sent' ? 'idle' : current));
+  }, [prefillSeq, prefillClassrooms, prefillIntent]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -161,9 +178,6 @@ export function ContactForm({
           <option value="quote">
             {t(paidPlansOpen ? 'contact.intent.quote' : 'contact.intent.more')}
           </option>
-          {paidPlansOpen ? (
-            <option value="remoteActivation">{t('contact.intent.remoteActivation')}</option>
-          ) : null}
           <option value="demo">{t('contact.intent.demo')}</option>
         </select>
       </div>

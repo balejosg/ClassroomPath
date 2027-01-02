@@ -103,8 +103,9 @@ export const classroomPathI18nEn = {
   'app.title.dashboard.user': 'My dashboard',
   'app.title.classrooms.admin': 'Classroom management',
   'app.title.classrooms.user': 'Classrooms',
-  'classrooms.limit.base':
-    'Your plan includes {limit} classroom(s) and you are already using all of them.',
+  'classrooms.limit.baseOne': 'Your plan includes 1 classroom and you are already using it.',
+  'classrooms.limit.baseOther':
+    'Your plan includes {limit} classrooms and you are already using all of them.',
   'classrooms.limit.adminBefore': 'To add more, expand it in',
   'classrooms.limit.adminLink': 'Settings',
   'classrooms.limit.adminAfter': '.',
@@ -328,23 +329,23 @@ export const classroomPathI18nEn = {
   'onboarding.error.alreadyMember': 'Your account already belongs to a school. Reload the page.',
   'onboarding.manualNote': 'Sign-up request from onboarding',
   'onboarding.manualSuccess':
-    'Request sent. We review it by hand and will email you when your school is active.',
+    'Request sent. We review it by hand and will email you within 24–48 business hours.',
   'onboarding.plan.freeLine': '{classrooms} classroom: free, forever.',
   'onboarding.plan.paidLine':
-    'Up to {classrooms} classrooms: {price} a year, VAT not included. We will send you the invoice.',
+    'Up to {classrooms} classrooms: {price} a year (+ VAT). We review your request and email you within 24–48 business hours to confirm activation and the invoice.',
   'onboarding.plan.tooMany.before': 'For more than {max} classrooms, write to',
   'onboarding.plan.tooMany.after': '.',
   'onboarding.error.tooManyClassrooms':
     'Up to {max} classrooms per school. For more, request a quote.',
   'onboarding.billing.publicBody':
-    'Request sign-up and we will email you when your school is active. We review every request by hand.',
+    'Request sign-up and we will review it by hand. We will email you within 24–48 business hours to activate your school (or confirm the plan if you request more than one classroom).',
   'onboarding.manualFailed': 'Could not send the request',
   'onboarding.selectOrg': 'Select an organization to request access',
   'onboarding.waitFailed': 'Could not process the request',
   'onboarding.billing.contract': 'Subscribe school',
   'onboarding.billing.activate': 'Activate school',
   'onboarding.billing.contractBody':
-    'Activate the school with a secure payment before creating the organization. Prices do not include VAT, which is added at checkout. Onboarding appears separately on the first invoice.',
+    'Activate the school with a secure payment before creating the organization. Prices do not include VAT, which is added at checkout.',
   'onboarding.billing.orgName': 'Organization name',
   'onboarding.billing.orgPlaceholder': 'Example: San Jose School',
   'onboarding.billing.classrooms': 'Number of classrooms',
@@ -621,8 +622,8 @@ export const classroomPathI18nEn = {
   'public.nav.footerManaged': 'Managed service on',
   'public.faq.label': 'FAQ',
   'public.faq.landingTitle': 'What schools usually ask',
-  'public.faq.pricingTitle': 'Direct answers for institutional evaluation',
-  'public.contact.requestLabel': 'Ask for a quote, remote session, or demo',
+  'public.faq.pricingTitle': 'Common questions before getting started',
+  'public.contact.requestLabel': 'Ask for a plan, quote, or demo',
   'public.contact.loginPrompt': 'Already have an account?',
   // --- Section: landing (public landing / home page content) ---
   'landing.hero.badge': 'Web filtering by classroom · managed service on OpenPath',
@@ -657,7 +658,7 @@ export const classroomPathI18nEn = {
     'It is designed for schools that have already decided they need a clear access policy and simpler operations.',
   'landing.request.title': 'Coordinate the next step with your IT team',
   'landing.request.body':
-    'Tell us how many classrooms you want to control, who leads the technical side, and whether you need a quote, a remote session, or a demo. We respond within 48 h.',
+    'Tell us how many classrooms your school has and who leads the technical side. We respond within 24–48 business hours.',
   'landing.benefit.price.title': 'One price per school, not loose licenses',
   'landing.benefit.price.text':
     'The school pays one yearly price per school, with the first classroom free.',
@@ -706,18 +707,18 @@ export const classroomPathI18nEn = {
   'pricing.hero.badge': 'Pricing for schools',
   'pricing.hero.title': 'One price per school. The first classroom is free.',
   'pricing.hero.body':
-    'No setup fee or commitment. With 10 classrooms you pay 290 € a year: less than 1 € per computer.',
+    'No setup fee or commitment. Start free with 1 classroom (up to 30 computers) and expand per school whenever you need.',
+  'pricing.hero.seePlans': 'See plans',
   'pricing.cta.free': 'Get my free classroom',
-  'pricing.cta.createAccount': 'Create account',
+  'pricing.cta.requestPlan': 'Request plan',
   'pricing.tiers.label': 'Plans',
-  'pricing.tiers.title': 'Choose how many classrooms you need',
+  'pricing.tiers.title': 'Start with the free classroom. Expand per school whenever you want.',
   'pricing.tiers.body':
-    'All plans include the same service. Only the number of classrooms you can create changes.',
-  'pricing.tiers.vatNote': 'VAT not included. A classroom is up to {devices} computers.',
+    'All plans include the same filtering and management panel. Paid plans increase the classroom limit and add email support for service issues.',
+  'pricing.tiers.vatNote':
+    'Prices exclude VAT. A classroom is up to {devices} computers. Plans with more classrooms are confirmed by email and billed with one annual invoice, no card needed.',
   'pricing.tiers.more': 'More than {max} classrooms or several schools?',
   'pricing.tiers.askQuote': 'Request a quote',
-  'pricing.remoteSession':
-    'Would you like us to join you? Remote session with your IT team: {price}.',
   'pricing.plan.free.name': 'Free classroom',
   'pricing.plan.small.name': 'Small school',
   'pricing.plan.medium.name': 'Medium school',
@@ -726,31 +727,33 @@ export const classroomPathI18nEn = {
   'pricing.plan.forever': 'forever',
   'pricing.plan.classroomsOne': '1 classroom',
   'pricing.plan.classroomsOther': 'Up to {count} classrooms',
-  'pricing.plan.helpPaid': 'Guide and email help',
+  'pricing.plan.helpPaid': 'Guide and email support',
   'pricing.guide.link': 'Installation guide (in Spanish)',
   'pricing.included.label': 'What is included',
   'pricing.included.title': 'Everything needed to filter in the classroom',
   'pricing.notIncluded.label': 'What is not included',
-  'pricing.notIncluded.title': 'What is not part of the price',
-  'pricing.notIncluded.body': 'It can be quoted separately.',
-  'pricing.contact.title': 'Ask for a quote for more classrooms or several schools',
+  'pricing.notIncluded.title': 'What is not included',
+  'pricing.notIncluded.body':
+    'To keep pricing simple and affordable, ClassroomPath does not include these services.',
+  'pricing.contact.title': 'Ask for a plan, quote, or demo',
   'pricing.contact.body':
-    'Tell us how many classrooms you need, who coordinates the technical side, and whether you need a quote, a remote session, or a demo. We respond within 48 h.',
+    'Tell us how many classrooms your school has and what you need. We respond within 24–48 business hours.',
   'pricing.data.included.devices': 'Up to 30 computers per classroom',
-  'pricing.data.included.policies': 'Internet access policies',
-  'pricing.data.included.requests': 'Unblock request queue',
-  'pricing.data.included.admin': 'Admin panel',
-  'pricing.data.included.hosting': 'Hosting and operations included',
+  'pricing.data.included.policies': 'Allowed website lists by classroom and schedules',
+  'pricing.data.included.requests': 'Unblock requests from Firefox approved right away',
+  'pricing.data.included.admin': 'Web panel for teachers and IT staff',
+  'pricing.data.included.hosting': 'Hosted in the European Union, with no servers to run',
   'pricing.data.included.updates': 'Updates included',
-  'pricing.data.included.guide': 'Installation guide to get started',
-  'pricing.data.included.support': 'Email help on paid plans',
-  'pricing.data.included.openpath': 'Managed service on OpenPath',
-  'pricing.data.notIncluded.sso': 'Enterprise SSO',
-  'pricing.data.notIncluded.sla': 'Premium SLA',
-  'pricing.data.notIncluded.migration': 'Advanced migration',
-  'pricing.data.notIncluded.training': 'Onsite training',
-  'pricing.data.notIncluded.priority': 'Priority support',
-  'pricing.data.notIncluded.customPolicies': 'Highly customized policies by site or stage',
+  'pricing.data.included.guide': 'Step-by-step installation guide',
+  'pricing.data.included.support': 'Email support for service issues on paid plans',
+  'pricing.data.included.openpath': 'Open-source OpenPath engine (migrate whenever you want)',
+  'pricing.data.notIncluded.screens': 'Viewing or recording student screens',
+  'pricing.data.notIncluded.devices':
+    'Phones, tablets, or Chromebooks (Windows and Linux computers only)',
+  'pricing.data.notIncluded.installation': 'Hands-on installation or onsite training',
+  'pricing.data.notIncluded.phoneSupport': 'Phone support or 24/7 SLA',
+  'pricing.data.notIncluded.directory': 'Active Directory, SAML, or school directory integration',
+  'pricing.data.notIncluded.custom': 'Custom development or complex multi-campus management',
   'contact.sent.title': 'Request sent',
   'contact.sent.body': 'We will respond within 48 h.',
   'contact.sent.again': 'Send another request',
@@ -764,8 +767,7 @@ export const classroomPathI18nEn = {
   'contact.technicalOwner.label': 'Technical owner (optional)',
   'contact.technicalOwner.placeholder': 'IT owner name',
   'contact.intent.label': 'What do you need?',
-  'contact.intent.quote': 'Quote',
-  'contact.intent.remoteActivation': 'Remote session',
+  'contact.intent.quote': 'School plan or quote',
   'contact.intent.demo': 'Demo',
   'contact.sending': 'Sending...',
   'contact.submit': 'Send request',
@@ -791,15 +793,16 @@ export const classroomPathI18nEn = {
     'A classroom is up to 30 computers. If a space has more than 30 computers, it counts as more than one classroom.',
   'faq.pricing.more.q': 'What if I need more classrooms?',
   'faq.pricing.more.a':
-    'You can request an expansion from the panel, in Settings. The classrooms you already have keep working the same way.',
+    'You can request an expansion from the panel, in Settings, or using the form on this page. We confirm it with you by email and the classrooms you already have keep working the same way.',
   'faq.pricing.install.q': 'How is it installed?',
   'faq.pricing.install.a':
     'The school installs it with the installation guide. You need administrator access on each computer.',
   'faq.pricing.help.q': 'What help is included?',
   'faq.pricing.help.a':
-    'The installation guide is included for everyone. Paid plans also include email help. The remote session is paid separately.',
-  'faq.pricing.payment.q': 'How do I pay?',
-  'faq.pricing.payment.a': 'One invoice a year. No card.',
+    'The free classroom includes the step-by-step installation guide. Paid plans add email support for service and agent issues (not general school network IT support).',
+  'faq.pricing.payment.q': 'How do I sign up and pay?',
+  'faq.pricing.payment.a':
+    'The free classroom is requested after creating an account and activated manually within 24–48 business hours. Plans with more classrooms are confirmed by email and paid with one annual invoice, with no card.',
   'faq.pricing.cheap.q': 'Why does it cost so little?',
   'faq.pricing.cheap.a':
     'It does one thing: open only the websites the teacher decides during class. It does not record screens.',
@@ -808,7 +811,7 @@ export const classroomPathI18nEn = {
     'The engine, OpenPath, is open source and the school can host it on its own.',
   'faq.pricing.difference.q': 'How is ClassroomPath different from a proxy or standard DNS filter?',
   'faq.pricing.difference.a':
-    'ClassroomPath adds management: policy aligned with the educational project, an unblock request queue, and a managed operations layer on OpenPath.',
+    'A typical filter tries to block bad sites and is always behind. ClassroomPath works the other way around: everything is blocked except the websites allowed for that class, students can request a site from Firefox, and the teacher approves it in seconds from the panel.',
   'public.landing.description.freeOnly':
     'Control what opens and what gets blocked in each classroom. Managed service on OpenPath, with a free classroom for up to 30 computers and no end date.',
   'public.pricing.description.freeOnly':
@@ -816,18 +819,18 @@ export const classroomPathI18nEn = {
   'pricing.hero.title.freeOnly': 'The first classroom is free.',
   'pricing.hero.body.freeOnly':
     'One classroom per school, up to 30 computers, at no cost and with no end date.',
-  'pricing.plan.later': 'Later',
-  'pricing.tiers.title.freeOnly': 'One free classroom now. More classrooms later.',
+  'pricing.plan.later': 'Coming soon',
+  'pricing.tiers.title.freeOnly': 'One free classroom now. More classrooms soon.',
   'pricing.tiers.body.freeOnly':
-    'All plans will have the same service. Only the number of classrooms will change.',
+    'All plans will offer the same filtering and management panel. Plans with more classrooms will add email support.',
   'pricing.notIncluded.title.freeOnly': 'What we do not offer',
   'pricing.notIncluded.body.freeOnly': 'For now ClassroomPath does not include any of this.',
   'pricing.tiers.closed.notice':
-    'For now only the free classroom can be used. Plans with more classrooms cannot be contracted yet; prices are indicative. If you are interested, ',
+    'For now only the free classroom can be used. Plans with more classrooms are not available yet. Indicative prices exclude VAT. If you are interested, ',
   'pricing.tiers.closed.link': 'write to us',
   'pricing.tiers.closed.after': '.',
-  'faq.pricing.more.a.freeOnly': 'They cannot be contracted yet; write to us.',
-  'faq.pricing.help.a.freeOnly': 'It includes the installation guide.',
+  'faq.pricing.more.a.freeOnly': 'They are not available yet; write to us.',
+  'faq.pricing.help.a.freeOnly': 'The free classroom includes the step-by-step installation guide.',
   'faq.pricing.payment.a.freeOnly':
     'Nothing is charged right now. When more classrooms can be contracted, it will be with one invoice a year.',
   'landing.hero.body.freeOnly':
@@ -847,14 +850,13 @@ export const classroomPathI18nEn = {
   'onboarding.billing.freeBody':
     'Request the free classroom. We review it by hand and will email you when your school is active.',
   'onboarding.billing.freeClassroom': 'One free classroom, up to 30 computers.',
-  'onboarding.billing.moreClassrooms.before':
-    'Need more classrooms? They cannot be contracted yet. ',
+  'onboarding.billing.moreClassrooms.before': 'Need more classrooms? They are not available yet. ',
   'onboarding.billing.moreClassrooms.link': 'Write to us',
   'onboarding.billing.moreClassrooms.after': '.',
   'billing.card.moreClassrooms.before': 'Need more classrooms? ',
   'billing.card.moreClassrooms.link': 'Write to us',
   'billing.card.moreClassrooms.after': '.',
-  'classrooms.limit.closedBefore': 'Their expansion is not available online right now.',
+  'classrooms.limit.closedBefore': 'Plan expansion is not available online right now.',
   'classrooms.limit.closedLink': 'Write to us',
   'classrooms.limit.closedAfter': ' if you need more.',
   'faq.landing.time.a.freeOnly':
@@ -957,7 +959,8 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'app.title.dashboard.user': 'Mi panel',
   'app.title.classrooms.admin': 'Gestión de aulas',
   'app.title.classrooms.user': 'Aulas',
-  'classrooms.limit.base': 'Tu plan incluye {limit} aula(s) y ya las usas todas.',
+  'classrooms.limit.baseOne': 'Tu plan incluye 1 aula y ya la estás usando.',
+  'classrooms.limit.baseOther': 'Tu plan incluye {limit} aulas y ya las usas todas.',
   'classrooms.limit.adminBefore': 'Para añadir más, amplíalo en',
   'classrooms.limit.adminLink': 'Configuración',
   'classrooms.limit.adminAfter': '.',
@@ -1182,22 +1185,22 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'onboarding.error.alreadyMember': 'Tu cuenta ya pertenece a un centro. Recarga la página.',
   'onboarding.manualNote': 'Solicitud de alta desde onboarding',
   'onboarding.manualSuccess':
-    'Solicitud enviada. La revisamos a mano y te avisaremos por correo cuando tu centro esté activo.',
+    'Solicitud enviada. La revisamos a mano y te avisaremos por correo en 24–48 h laborables.',
   'onboarding.plan.freeLine': '{classrooms} aula: gratis, para siempre.',
   'onboarding.plan.paidLine':
-    'Hasta {classrooms} aulas: {price} al año, IVA no incluido. Te enviaremos la factura.',
+    'Hasta {classrooms} aulas: {price} al año (+ IVA). Revisamos tu solicitud y te escribimos en 24–48 h laborables para confirmar el alta y la factura.',
   'onboarding.plan.tooMany.before': 'Para más de {max} aulas, escribe a',
   'onboarding.plan.tooMany.after': '.',
   'onboarding.error.tooManyClassrooms': 'Hasta {max} aulas por centro. Para más, pide presupuesto.',
   'onboarding.billing.publicBody':
-    'Pide el alta y te avisaremos por correo cuando tu centro esté activo. La revisamos a mano.',
+    'Pide el alta y la revisaremos a mano. Te avisaremos por correo en 24–48 h laborables para activar tu centro (o confirmar el plan si pides más de un aula).',
   'onboarding.manualFailed': 'No se pudo enviar la solicitud',
   'onboarding.selectOrg': 'Selecciona una organización para solicitar acceso',
   'onboarding.waitFailed': 'No se pudo procesar la solicitud',
   'onboarding.billing.contract': 'Contratar centro',
   'onboarding.billing.activate': 'Activar centro',
   'onboarding.billing.contractBody':
-    'Activa el centro con un pago seguro antes de crear la organización. Los precios no incluyen IVA, que se suma en el pago. La puesta en marcha aparece aparte en la primera factura.',
+    'Activa el centro con un pago seguro antes de crear la organización. Los precios no incluyen IVA, que se suma en el pago.',
   'onboarding.billing.orgName': 'Nombre de la organización',
   'onboarding.billing.orgPlaceholder': 'Ej: Colegio San José',
   'onboarding.billing.classrooms': 'Número de aulas',
@@ -1475,8 +1478,8 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'public.faq.label': 'Preguntas frecuentes',
   'public.faq.landingTitle': 'Lo que suelen preguntar los centros',
   // --- Section (es): landing (public landing / home page content) ---
-  'public.faq.pricingTitle': 'Respuestas directas para evaluación institucional',
-  'public.contact.requestLabel': 'Solicitar presupuesto, sesión remota o demo',
+  'public.faq.pricingTitle': 'Dudas habituales antes de empezar',
+  'public.contact.requestLabel': 'Solicitar plan, presupuesto o demo',
   'public.contact.loginPrompt': '¿Ya tienes cuenta?',
   'landing.hero.badge': 'Filtrado web escolar por aula · servicio gestionado sobre OpenPath',
   'landing.hero.title': 'Decide qué Internet entra en cada aula, sin cargar más al equipo TIC.',
@@ -1509,7 +1512,7 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
     'Está pensado para centros que ya han decidido que necesitan una política de acceso clara y una operación más sencilla.',
   'landing.request.title': 'Coordina el siguiente paso con tu equipo TIC',
   'landing.request.body':
-    'Cuéntanos cuántas aulas quieres controlar, quién lidera la parte técnica y si necesitas presupuesto, sesión remota o demo. Respondemos en 48 h.',
+    'Cuéntanos cuántas aulas tiene tu centro y quién coordina la parte técnica. Respondemos en 24–48 h laborables.',
   'landing.benefit.price.title': 'Un precio por centro, no por licencias',
   'landing.benefit.price.text':
     'El centro paga una cuota anual por centro, con la primera aula gratis.',
@@ -1559,18 +1562,18 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'pricing.hero.badge': 'Precios para centros educativos',
   'pricing.hero.title': 'Un precio por centro. La primera aula, gratis.',
   'pricing.hero.body':
-    'Sin puesta en marcha ni permanencia. Con 10 aulas pagas 290 € al año: menos de 1 € por equipo.',
+    'Sin puesta en marcha ni permanencia. Empieza gratis con 1 aula (hasta 30 equipos) y amplía por centro cuando lo necesites.',
+  'pricing.hero.seePlans': 'Ver planes',
   'pricing.cta.free': 'Pedir mi aula gratis',
-  'pricing.cta.createAccount': 'Crear cuenta',
+  'pricing.cta.requestPlan': 'Solicitar plan',
   'pricing.tiers.label': 'Planes',
-  'pricing.tiers.title': 'Elige cuántas aulas necesitas',
+  'pricing.tiers.title': 'Empieza con el aula gratis. Amplía por centro cuando quieras.',
   'pricing.tiers.body':
-    'Todos los planes incluyen el mismo servicio. Solo cambia el número de aulas que puedes crear.',
-  'pricing.tiers.vatNote': 'IVA no incluido. Un aula son hasta {devices} equipos.',
+    'Todos los planes incluyen el mismo filtrado y panel de gestión. Los planes de pago amplían el límite de aulas y añaden soporte por correo para incidencias del servicio.',
+  'pricing.tiers.vatNote':
+    'Precios sin IVA. Un aula son hasta {devices} equipos. Los planes con más aulas se confirman por correo y se abonan con una factura anual, sin tarjeta.',
   'pricing.tiers.more': '¿Más de {max} aulas o varios centros?',
   'pricing.tiers.askQuote': 'Pide presupuesto',
-  'pricing.remoteSession':
-    '¿Prefieres que te acompañemos? Sesión remota con tu equipo TIC: {price}.',
   'pricing.plan.free.name': 'Aula gratis',
   'pricing.plan.small.name': 'Centro pequeño',
   'pricing.plan.medium.name': 'Centro mediano',
@@ -1579,31 +1582,36 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'pricing.plan.forever': 'para siempre',
   'pricing.plan.classroomsOne': '1 aula',
   'pricing.plan.classroomsOther': 'Hasta {count} aulas',
-  'pricing.plan.helpPaid': 'Guía y ayuda por correo',
+  'pricing.plan.helpPaid': 'Guía y soporte por correo',
   'pricing.guide.link': 'Guía de instalación',
   'pricing.included.label': 'Qué incluye',
   'pricing.included.title': 'Todo lo necesario para filtrar en el aula',
   'pricing.notIncluded.label': 'Qué no incluye',
-  'pricing.notIncluded.title': 'Lo que no entra en el precio',
-  'pricing.notIncluded.body': 'Se puede presupuestar aparte.',
-  'pricing.contact.title': 'Pide presupuesto para más aulas o varios centros',
+  'pricing.notIncluded.title': 'Lo que no incluye',
+  'pricing.notIncluded.body':
+    'Para mantener un precio simple y asequible, ClassroomPath no incluye estos servicios.',
+  'pricing.contact.title': 'Solicita un plan, presupuesto o una demo',
   'pricing.contact.body':
-    'Cuéntanos cuántas aulas necesitas, quién coordina la parte técnica y qué necesitas: presupuesto, sesión remota o una demo. Respondemos en 48 h.',
+    'Indícanos cuántas aulas tiene tu centro y qué necesitas. Te respondemos en 24–48 h laborables.',
   'pricing.data.included.devices': 'Hasta 30 equipos por aula',
-  'pricing.data.included.policies': 'Políticas de acceso a Internet',
-  'pricing.data.included.requests': 'Cola de solicitudes de desbloqueo',
-  'pricing.data.included.admin': 'Panel de administración',
-  'pricing.data.included.hosting': 'Alojamiento y operación incluidos',
+  'pricing.data.included.policies': 'Listas de webs permitidas por aula y horarios',
+  'pricing.data.included.requests': 'Solicitudes de desbloqueo desde Firefox aprobadas al momento',
+  'pricing.data.included.admin': 'Panel web para docentes y equipo TIC',
+  'pricing.data.included.hosting': 'Servicio alojado en la Unión Europea, sin montar servidores',
   'pricing.data.included.updates': 'Actualizaciones incluidas',
-  'pricing.data.included.guide': 'Guía de instalación para empezar',
-  'pricing.data.included.support': 'Ayuda por correo en los planes de pago',
-  'pricing.data.included.openpath': 'Servicio gestionado sobre OpenPath',
-  'pricing.data.notIncluded.sso': 'SSO empresarial',
-  'pricing.data.notIncluded.sla': 'SLA premium',
-  'pricing.data.notIncluded.migration': 'Migración avanzada',
-  'pricing.data.notIncluded.training': 'Formación presencial',
-  'pricing.data.notIncluded.priority': 'Soporte prioritario',
-  'pricing.data.notIncluded.customPolicies': 'Políticas muy personalizadas por sede o etapa',
+  'pricing.data.included.guide': 'Guía de instalación paso a paso',
+  'pricing.data.included.support':
+    'Soporte por correo para incidencias del servicio en planes de pago',
+  'pricing.data.included.openpath':
+    'Motor OpenPath de código abierto (puedes migrar cuando quieras)',
+  'pricing.data.notIncluded.screens': 'Ver ni grabar las pantallas del alumnado',
+  'pricing.data.notIncluded.devices':
+    'Móviles, tabletas ni Chromebooks (solo ordenadores Windows y Linux)',
+  'pricing.data.notIncluded.installation': 'Instalación por nuestra parte ni formación presencial',
+  'pricing.data.notIncluded.phoneSupport': 'Soporte telefónico ni atención 24/7 (SLA)',
+  'pricing.data.notIncluded.directory':
+    'Integración con Active Directory, SAML o sistemas del centro',
+  'pricing.data.notIncluded.custom': 'Desarrollos a medida ni gestión multi-sede compleja',
   'contact.sent.title': 'Solicitud enviada',
   'contact.sent.body': 'Te responderemos en 48 h.',
   'contact.sent.again': 'Enviar otra solicitud',
@@ -1617,8 +1625,7 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'contact.technicalOwner.label': 'Responsable técnico (opcional)',
   'contact.technicalOwner.placeholder': 'Nombre del responsable TIC',
   'contact.intent.label': '¿Qué necesitas?',
-  'contact.intent.quote': 'Presupuesto',
-  'contact.intent.remoteActivation': 'Sesión remota',
+  'contact.intent.quote': 'Plan de centro o presupuesto',
   'contact.intent.demo': 'Demo',
   'contact.sending': 'Enviando...',
   'contact.submit': 'Enviar solicitud',
@@ -1644,15 +1651,16 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
     'Un aula son hasta 30 equipos. Si un espacio tiene más de 30 equipos, se cuenta como más de un aula.',
   'faq.pricing.more.q': '¿Qué pasa si necesito más aulas?',
   'faq.pricing.more.a':
-    'Puedes pedir la ampliación desde el panel, en Configuración. Las aulas que ya tienes siguen funcionando igual.',
+    'Puedes solicitar la ampliación desde el panel, en Configuración, o desde el formulario de esta página. Lo confirmamos contigo por correo y las aulas que ya tienes siguen funcionando igual.',
   'faq.pricing.install.q': '¿Cómo se instala?',
   'faq.pricing.install.a':
     'Lo instala el centro con la guía de instalación. Hace falta ser administrador en cada equipo.',
   'faq.pricing.help.q': '¿Qué ayuda incluye?',
   'faq.pricing.help.a':
-    'La guía de instalación está incluida para todos. Los planes de pago incluyen además ayuda por correo. La sesión remota se paga aparte.',
-  'faq.pricing.payment.q': '¿Cómo se paga?',
-  'faq.pricing.payment.a': 'Una factura al año. Sin tarjeta.',
+    'El aula gratis incluye la guía de instalación paso a paso. Los planes de pago añaden soporte por correo para incidencias del servicio y del agente (no soporte general de la red del centro).',
+  'faq.pricing.payment.q': '¿Cómo se contrata y cómo se paga?',
+  'faq.pricing.payment.a':
+    'El aula gratis se solicita tras crear la cuenta y la activamos manualmente en 24–48 h laborables. Los planes con más aulas se confirman por correo y se pagan con una única factura anual, sin tarjeta.',
   'faq.pricing.cheap.q': '¿Por qué cuesta poco?',
   'faq.pricing.cheap.a':
     'Hace una sola cosa: abrir en clase solo las webs que decide el profesor. No graba pantallas.',
@@ -1662,7 +1670,7 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'faq.pricing.difference.q':
     '¿Qué diferencia a ClassroomPath de un proxy o un filtro DNS estándar?',
   'faq.pricing.difference.a':
-    'ClassroomPath añade gestión: política alineada con el proyecto pedagógico, cola de solicitudes de desbloqueo y una capa de operación gestionada sobre OpenPath.',
+    'Un filtro habitual intenta bloquear lo malo y siempre llega tarde. ClassroomPath funciona al revés: bloquea todo salvo las webs permitidas para cada clase, el alumno puede pedir una web desde Firefox y el profesor la aprueba en segundos desde el panel.',
   'public.landing.description.freeOnly':
     'Controla qué se abre y qué se bloquea en cada aula. Servicio gestionado sobre OpenPath, con un aula gratis para hasta 30 equipos y sin fecha de fin.',
   'public.pricing.description.freeOnly':
@@ -1670,18 +1678,18 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'pricing.hero.title.freeOnly': 'La primera aula, gratis.',
   'pricing.hero.body.freeOnly':
     'Un aula por centro, hasta 30 equipos, sin coste y sin fecha de fin.',
-  'pricing.plan.later': 'Más adelante',
-  'pricing.tiers.title.freeOnly': 'Un aula gratis ahora. Más aulas, más adelante.',
+  'pricing.plan.later': 'Próximamente',
+  'pricing.tiers.title.freeOnly': 'Un aula gratis ahora. Más aulas, próximamente.',
   'pricing.tiers.body.freeOnly':
-    'Todos los planes tendrán el mismo servicio. Solo cambiará el número de aulas.',
+    'Todos los planes ofrecerán el mismo filtrado y panel de gestión. Los planes con más aulas añadirán soporte por correo.',
   'pricing.notIncluded.title.freeOnly': 'Lo que no ofrecemos',
   'pricing.notIncluded.body.freeOnly': 'De momento ClassroomPath no incluye nada de esto.',
   'pricing.tiers.closed.notice':
-    'De momento solo se puede usar el aula gratis. Los planes con más aulas aún no se pueden contratar; los precios son orientativos. Si te interesan, ',
+    'De momento solo se puede usar el aula gratis. Los planes con más aulas todavía no están disponibles. Precios orientativos sin IVA. Si te interesan, ',
   'pricing.tiers.closed.link': 'escríbenos',
   'pricing.tiers.closed.after': '.',
-  'faq.pricing.more.a.freeOnly': 'Aún no se pueden contratar; escríbenos.',
-  'faq.pricing.help.a.freeOnly': 'Incluye la guía de instalación.',
+  'faq.pricing.more.a.freeOnly': 'Todavía no están disponibles; escríbenos.',
+  'faq.pricing.help.a.freeOnly': 'El aula gratis incluye la guía de instalación paso a paso.',
   'faq.pricing.payment.a.freeOnly':
     'Ahora no se cobra nada. Cuando se puedan contratar más aulas, será con una factura al año.',
   'landing.hero.body.freeOnly':
@@ -1701,7 +1709,8 @@ export const classroomPathI18nEs: Record<ClassroomPathI18nKey, string> = {
   'onboarding.billing.freeBody':
     'Solicita el aula gratis. La revisamos a mano y te avisaremos por correo cuando tu centro esté activo.',
   'onboarding.billing.freeClassroom': 'Un aula gratis, hasta 30 equipos.',
-  'onboarding.billing.moreClassrooms.before': '¿Necesitas más aulas? Aún no se pueden contratar. ',
+  'onboarding.billing.moreClassrooms.before':
+    '¿Necesitas más aulas? Todavía no están disponibles. ',
   'onboarding.billing.moreClassrooms.link': 'Escríbenos',
   'onboarding.billing.moreClassrooms.after': '.',
   'billing.card.moreClassrooms.before': '¿Necesitas más aulas? ',

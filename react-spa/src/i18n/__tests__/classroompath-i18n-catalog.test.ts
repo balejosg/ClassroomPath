@@ -15,6 +15,20 @@ describe('classroompath-i18n-catalog', () => {
     expect(classroomPathI18nCatalogs).toEqual({ en: classroomPathI18nEn, es: classroomPathI18nEs });
   });
 
+  it('keeps every catalog entry translated in both locales', () => {
+    for (const [locale, catalog] of Object.entries(classroomPathI18nCatalogs)) {
+      for (const [key, value] of Object.entries(catalog)) {
+        expect(value.trim(), `${locale} ${key}`).not.toBe('');
+      }
+    }
+  });
+
+  it('keeps key parity between English and Spanish catalogs', () => {
+    expect(Object.keys(classroomPathI18nEs).sort()).toEqual(
+      Object.keys(classroomPathI18nEn).sort()
+    );
+  });
+
   it('translates per locale and interpolates only the params it was given', () => {
     expect(translateClassroomPathText('es', 'pricing.plan.small.name')).toBe('Centro pequeño');
     expect(translateClassroomPathText('en', 'pricing.plan.small.name')).toBe('Small school');

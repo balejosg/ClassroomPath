@@ -226,10 +226,10 @@ test('returns null when the SSR module does not support a route', async () => {
   );
 });
 
-test('resolves product locale from Accept-Language with English default', () => {
-  assert.equal(resolveProductLocaleFromAcceptLanguage(undefined), 'en');
+test('resolves product locale from Accept-Language with Spanish default', () => {
+  assert.equal(resolveProductLocaleFromAcceptLanguage(undefined), 'es');
   assert.equal(resolveProductLocaleFromAcceptLanguage('fr-FR,es;q=0.8,en;q=0.4'), 'es');
   assert.equal(resolveProductLocaleFromAcceptLanguage('de-DE,en-US;q=0.9,es;q=0.7'), 'en');
   assert.equal(resolveProductLocaleFromAcceptLanguage('es-ES, en;q=0.8'), 'es');
-  assert.equal(resolveProductLocaleFromAcceptLanguage('fr-FR,*;q=0.5'), 'en');
+  assert.equal(resolveProductLocaleFromAcceptLanguage('fr-FR,*;q=0.5'), 'es');
 });

@@ -115,7 +115,13 @@ describe('Onboarding View', () => {
   });
 
   it('switches between both paths in one click and drops the previous error', () => {
-    render(<Onboarding onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />);
+    render(
+      <Onboarding
+        paidPlansOpen={false}
+        onOrgCreated={mockOnOrgCreated}
+        onWaitClick={mockOnWaitClick}
+      />
+    );
     fireEvent.click(screen.getByTestId('onboarding-choose-school'));
 
     expect(screen.queryByText('Contratar cuota anual')).not.toBeInTheDocument();
@@ -145,14 +151,25 @@ describe('Onboarding View', () => {
     expect(screen.queryByTestId('onboarding-choose-teacher')).not.toBeInTheDocument();
   });
 
-  it('should show organization name and classroom count inputs when paid plans are open', () => {
-    render(
-      <Onboarding paidPlansOpen onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />
-    );
+  it('shows organization name and classroom count inputs by default with value 1', () => {
+    render(<Onboarding onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />);
     fireEvent.click(screen.getByTestId('onboarding-choose-school'));
 
     expect(screen.getByPlaceholderText('Ej: Colegio San José')).toBeInTheDocument();
-    expect(screen.getByTestId('onboarding-classrooms')).toBeInTheDocument();
+    expect(screen.getByTestId('onboarding-classrooms')).toHaveValue(1);
+  });
+
+  it('hides online annual checkout in manual_only policy while keeping the classroom field', () => {
+    mockPolicy = {
+      allowSelfServiceOrgs: true,
+      allowOrgDirectory: true,
+      billingMode: 'manual_only',
+    };
+    render(<Onboarding onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />);
+    fireEvent.click(screen.getByTestId('onboarding-choose-school'));
+
+    expect(screen.getByTestId('onboarding-classrooms')).toHaveValue(1);
+    expect(screen.queryByTestId('onboarding-start-annual')).not.toBeInTheDocument();
   });
 
   it('should start annual checkout with valid organization data', () => {
@@ -222,8 +239,14 @@ describe('Onboarding View', () => {
     expect(mockCreateCheckout).not.toHaveBeenCalled();
   });
 
-  it('submits a free classroom request with one classroom by default', () => {
-    render(<Onboarding onOrgCreated={mockOnOrgCreated} onWaitClick={mockOnWaitClick} />);
+  it('submits a free classroom request with one classroom while paid plans are closed', () => {
+    render(
+      <Onboarding
+        paidPlansOpen={false}
+        onOrgCreated={mockOnOrgCreated}
+        onWaitClick={mockOnWaitClick}
+      />
+    );
     fireEvent.click(screen.getByTestId('onboarding-choose-school'));
 
     expect(screen.queryByTestId('onboarding-classrooms')).not.toBeInTheDocument();
@@ -232,7 +255,7 @@ describe('Onboarding View', () => {
       'Un aula gratis, hasta 30 equipos.'
     );
     expect(
-      screen.getByText(/¿Necesitas más aulas\? Aún no se pueden contratar\./)
+      screen.getByText(/¿Necesitas más aulas\? Todavía no están disponibles\./)
     ).toBeInTheDocument();
     fireEvent.change(screen.getByPlaceholderText('Ej: Colegio San José'), {
       target: { value: 'Free School' },
@@ -305,7 +328,7 @@ describe('Onboarding View', () => {
 
     expect(
       await screen.findByText(
-        'Solicitud enviada. La revisamos a mano y te avisaremos por correo cuando tu centro esté activo.'
+        'Solicitud enviada. La revisamos a mano y te avisaremos por correo en 24–48 h laborables.'
       )
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Guía de instalación' })).toHaveAttribute(

@@ -174,16 +174,26 @@ export function OnboardingBillingCard(props: {
           </Button>
         </div>
         {!paidPlansOpen ? (
-          <p className="text-sm text-gray-600">
-            {t('onboarding.billing.moreClassrooms.before')}
-            <a
-              href={`mailto:${PUBLIC_CONTACT_EMAIL}`}
-              className="font-medium text-blue-700 underline hover:text-blue-900"
-            >
-              {t('onboarding.billing.moreClassrooms.link')}
-            </a>
-            {t('onboarding.billing.moreClassrooms.after')}
-          </p>
+          <>
+            <p className="text-sm text-gray-600">
+              {t('onboarding.billing.moreClassrooms.before')}
+              <a
+                href={`mailto:${PUBLIC_CONTACT_EMAIL}`}
+                className="font-medium text-blue-700 underline hover:text-blue-900"
+              >
+                {t('onboarding.billing.moreClassrooms.link')}
+              </a>
+              {t('onboarding.billing.moreClassrooms.after')}
+            </p>
+            <p className="text-sm text-gray-600">
+              <a
+                href={`mailto:${PUBLIC_CONTACT_EMAIL}`}
+                className="font-medium text-blue-700 underline hover:text-blue-900"
+              >
+                {PUBLIC_CONTACT_EMAIL}
+              </a>
+            </p>
+          </>
         ) : null}
       </div>
     </Card>

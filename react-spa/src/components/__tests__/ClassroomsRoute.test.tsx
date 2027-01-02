@@ -247,7 +247,32 @@ describe('ClassroomsRoute', () => {
     expect(latest().canDeleteClassroom).toBe(true);
   });
 
-  it('shows the closed limit notice with the contact link to administrators', () => {
+  it('shows the closed limit notice with the contact link and visible email to administrators', () => {
+    routeMocks.billingLimit = 1;
+    routeMocks.listData = [{ id: 'room-1' }];
+
+    renderRoute(['/classrooms'], undefined, {
+      admin: true,
+      userRole: 'admin',
+      paidPlansOpen: false,
+    });
+
+    const notice = screen.getByTestId('classroom-limit-notice');
+    expect(notice).toHaveTextContent(
+      'Tu plan incluye 1 aula y ya la estás usando. De momento no se puede ampliar en línea. Escríbenos hola@classroompath.eu si necesitas más.'
+    );
+    expect(screen.getByRole('link', { name: 'Escríbenos' })).toHaveAttribute(
+      'href',
+      `mailto:${PUBLIC_CONTACT_EMAIL}`
+    );
+    expect(screen.getByRole('link', { name: PUBLIC_CONTACT_EMAIL })).toHaveAttribute(
+      'href',
+      `mailto:${PUBLIC_CONTACT_EMAIL}`
+    );
+    expect(screen.queryByRole('link', { name: 'Configuración' })).not.toBeInTheDocument();
+  });
+
+  it('shows the subscription link to administrators by default when the limit is reached', () => {
     routeMocks.billingLimit = 1;
     routeMocks.listData = [{ id: 'room-1' }];
 
@@ -255,28 +280,7 @@ describe('ClassroomsRoute', () => {
 
     const notice = screen.getByTestId('classroom-limit-notice');
     expect(notice).toHaveTextContent(
-      'Tu plan incluye 1 aula(s) y ya las usas todas. De momento no se puede ampliar en línea. Escríbenos si necesitas más.'
-    );
-    expect(screen.getByRole('link', { name: 'Escríbenos' })).toHaveAttribute(
-      'href',
-      `mailto:${PUBLIC_CONTACT_EMAIL}`
-    );
-    expect(screen.queryByRole('link', { name: 'Configuración' })).not.toBeInTheDocument();
-  });
-
-  it('shows the subscription link to administrators when paid plans are open', () => {
-    routeMocks.billingLimit = 1;
-    routeMocks.listData = [{ id: 'room-1' }];
-
-    renderRoute(['/classrooms'], undefined, {
-      admin: true,
-      userRole: 'admin',
-      paidPlansOpen: true,
-    });
-
-    const notice = screen.getByTestId('classroom-limit-notice');
-    expect(notice).toHaveTextContent(
-      'Tu plan incluye 1 aula(s) y ya las usas todas. Para añadir más, amplíalo en Configuración.'
+      'Tu plan incluye 1 aula y ya la estás usando. Para añadir más, amplíalo en Configuración.'
     );
     expect(screen.getByRole('link', { name: 'Configuración' })).toHaveAttribute(
       'href',
@@ -291,9 +295,27 @@ describe('ClassroomsRoute', () => {
     renderRoute(['/classrooms'], undefined, { admin: false, userRole: 'teacher' });
 
     expect(screen.getByTestId('classroom-limit-notice')).toHaveTextContent(
-      'Tu plan incluye 3 aula(s) y ya las usas todas. Para añadir más, pide a quien administra tu centro que lo amplíe.'
+      'Tu plan incluye 3 aulas y ya las usas todas. Para añadir más, pide a quien administra tu centro que lo amplíe.'
     );
     expect(screen.queryByRole('link', { name: 'Configuración' })).not.toBeInTheDocument();
+  });
+
+  it('uses singular and plural limit notices in English', () => {
+    setClassroomPathTestLocale('en');
+    routeMocks.billingLimit = 1;
+    routeMocks.listData = [{ id: 'room-1' }];
+
+    renderRoute(['/classrooms'], undefined, { admin: true, userRole: 'admin' });
+    expect(screen.getByTestId('classroom-limit-notice')).toHaveTextContent(
+      'Your plan includes 1 classroom and you are already using it. To add more, expand it in Settings.'
+    );
+
+    routeMocks.billingLimit = 3;
+    routeMocks.listData = [{ id: 'room-1' }, { id: 'room-2' }, { id: 'room-3' }];
+    renderRoute(['/classrooms'], undefined, { admin: true, userRole: 'admin' });
+    expect(screen.getAllByTestId('classroom-limit-notice')[1]).toHaveTextContent(
+      'Your plan includes 3 classrooms and you are already using all of them. To add more, expand it in Settings.'
+    );
   });
 
   it('hides the limit notice while there are classrooms left', () => {

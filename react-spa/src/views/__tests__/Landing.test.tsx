@@ -6,8 +6,8 @@ import { CLASSROOMPATH_PRODUCT_SCREENS } from '../../brand-assets';
 import { setClassroomPathTestLocale } from '../../test/locale';
 
 describe('ClassroomPathLandingPage', () => {
-  it('renders the free-classroom hero, trust line, and CTA hierarchy by default', () => {
-    render(<ClassroomPathLandingPage onNavigateToLogin={vi.fn()} />);
+  it('renders the free-classroom hero, trust line, and CTA hierarchy when paid plans are closed', () => {
+    render(<ClassroomPathLandingPage onNavigateToLogin={vi.fn()} paidPlansOpen={false} />);
 
     expect(
       screen.getByRole('heading', {
@@ -69,8 +69,8 @@ describe('ClassroomPathLandingPage', () => {
     ).toBeInTheDocument();
   });
 
-  it('renders the full price-per-school landing copy when paid plans are open', () => {
-    render(<ClassroomPathLandingPage onNavigateToLogin={vi.fn()} paidPlansOpen />);
+  it('renders the full price-per-school landing copy by default', () => {
+    render(<ClassroomPathLandingPage onNavigateToLogin={vi.fn()} />);
 
     expect(
       screen.getByText(
@@ -83,8 +83,9 @@ describe('ClassroomPathLandingPage', () => {
         'The school pays one yearly price per school, with the first classroom free.'
       )
     ).toBeInTheDocument();
-    expect(screen.getByText('Ask for a quote, remote session, or demo')).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Remote session' })).toHaveValue('remoteActivation');
+    expect(screen.getByText('Ask for a plan, quote, or demo')).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'School plan or quote' })).toHaveValue('quote');
+    expect(screen.queryByRole('option', { name: 'Remote session' })).not.toBeInTheDocument();
     expect(
       screen.getByText('Your school installs it, with a step-by-step guide')
     ).toBeInTheDocument();
@@ -106,7 +107,7 @@ describe('ClassroomPathLandingPage', () => {
 
   it('keeps landing copy free of paid-plan promises while paid plans are closed', () => {
     setClassroomPathTestLocale('es');
-    render(<ClassroomPathLandingPage onNavigateToLogin={vi.fn()} />);
+    render(<ClassroomPathLandingPage onNavigateToLogin={vi.fn()} paidPlansOpen={false} />);
 
     expect(screen.getByText('Empieza con el aula gratis')).toBeInTheDocument();
     expect(
@@ -163,7 +164,7 @@ describe('ClassroomPathLandingPage', () => {
   it('renders the broadened final request section', () => {
     render(<ClassroomPathLandingPage onNavigateToLogin={vi.fn()} />);
 
-    expect(screen.getByText('Ask for more classrooms or a demo')).toBeInTheDocument();
+    expect(screen.getByText('Ask for a plan, quote, or demo')).toBeInTheDocument();
     expect(
       screen.getByRole('heading', { name: 'Coordinate the next step with your IT team' })
     ).toBeInTheDocument();

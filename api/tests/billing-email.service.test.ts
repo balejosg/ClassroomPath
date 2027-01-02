@@ -22,7 +22,7 @@ describe('billing email builders', () => {
     assert.match(email.text, /Correo: ana@example\.com/);
     assert.match(email.text, /Aulas pedidas: 5/);
     assert.match(email.text, /Plan: Centro mediano/);
-    assert.match(email.text, /Precio: 290\s€/);
+    assert.match(email.text, /Precio: 350\s€/);
     assert.match(email.text, /Tipo: Alta nueva/);
     assert.match(email.html, /<a class="cp-link" href="mailto:ana@example\.com"/);
   });
@@ -36,6 +36,7 @@ describe('billing email builders', () => {
       existingOrganization: true,
     });
     assert.match(expansion.text, /Plan: Centro grande/);
+    assert.match(expansion.text, /Precio: 590\s€/);
     assert.match(expansion.text, /Tipo: Ampliación/);
 
     const free = buildNewBillingRequestEmail({
@@ -48,6 +49,16 @@ describe('billing email builders', () => {
     assert.match(free.text, /Plan: Aula gratis/);
     assert.match(free.text, /Precio: 0\s€/);
     assert.match(free.text, /Tipo: Alta nueva/);
+
+    const small = buildNewBillingRequestEmail({
+      kind: 'annual',
+      organizationName: 'IES Central',
+      userEmail: 'ana@example.com',
+      classrooms: 3,
+      existingOrganization: false,
+    });
+    assert.match(small.text, /Plan: Centro pequeño/);
+    assert.match(small.text, /Precio: 190\s€/);
   });
 
   test('escapes a school name with script tags in the HTML notification', () => {

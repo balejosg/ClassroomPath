@@ -22,12 +22,12 @@ export function getIncludedPerClassroom(
 
 export function getNotIncludedBasePlan(t: ClassroomPathT) {
   return [
-    t('pricing.data.notIncluded.sso'),
-    t('pricing.data.notIncluded.sla'),
-    t('pricing.data.notIncluded.migration'),
-    t('pricing.data.notIncluded.training'),
-    t('pricing.data.notIncluded.priority'),
-    t('pricing.data.notIncluded.customPolicies'),
+    t('pricing.data.notIncluded.screens'),
+    t('pricing.data.notIncluded.devices'),
+    t('pricing.data.notIncluded.installation'),
+    t('pricing.data.notIncluded.phoneSupport'),
+    t('pricing.data.notIncluded.directory'),
+    t('pricing.data.notIncluded.custom'),
   ];
 }
 

@@ -11,12 +11,15 @@ describe('billing-manual-request-create.service', () => {
 
   test('rejects annual requests while paid plans are closed', async () => {
     await assert.rejects(
-      createManualBillingRequest({
-        userId: 'closed-annual-user',
-        organizationName: 'Closed School',
-        classrooms: 5,
-        kind: 'annual',
-      }),
+      createManualBillingRequest(
+        {
+          userId: 'closed-annual-user',
+          organizationName: 'Closed School',
+          classrooms: 5,
+          kind: 'annual',
+        },
+        false
+      ),
       (error: unknown) => {
         assert.equal((error as { code?: string }).code, 'PRECONDITION_FAILED');
         assert.equal(readReason(error), 'paid_plans_closed');
@@ -25,17 +28,14 @@ describe('billing-manual-request-create.service', () => {
     );
   });
 
-  test('still validates the annual classroom count when paid plans are open', async () => {
+  test('validates the annual classroom count with paid plans open by default', async () => {
     await assert.rejects(
-      createManualBillingRequest(
-        {
-          userId: 'open-annual-user',
-          organizationName: 'Open School',
-          classrooms: 26,
-          kind: 'annual',
-        },
-        true
-      ),
+      createManualBillingRequest({
+        userId: 'open-annual-user',
+        organizationName: 'Open School',
+        classrooms: 26,
+        kind: 'annual',
+      }),
       (error: unknown) => {
         assert.equal((error as { code?: string }).code, 'BAD_REQUEST');
         assert.match(error instanceof Error ? error.message : '', /up to 25 classrooms/);

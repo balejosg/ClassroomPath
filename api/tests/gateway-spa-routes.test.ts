@@ -122,9 +122,9 @@ test('SSR renders pricing while other public routes fall back to the SPA shell',
   assert.equal(pricingResponse.headers.get('vary'), 'Accept-Language');
   assert.match(
     pricingHtml,
-    /<main data-path="\/pricing" data-locale="en">SSR \/pricing en<\/main>/
+    /<main data-path="\/pricing" data-locale="es">SSR \/pricing es<\/main>/
   );
-  assert.match(pricingHtml, /<title>Pricing SSR en<\/title>/);
+  assert.match(pricingHtml, /<title>Pricing SSR es<\/title>/);
 
   const loginResponse = await fetch(`${baseUrl}/login`);
   const loginHtml = await loginResponse.text();

@@ -25,5 +25,5 @@ function readAcceptLanguage(headers: unknown): string | string[] | undefined {
 }
 
 export function resolveRequestLocale(req?: LocaleRequest | null): ApiLocale {
-  return resolveProductLocaleFromAcceptLanguage(readAcceptLanguage(req?.headers));
+  return resolveProductLocaleFromAcceptLanguage(readAcceptLanguage(req?.headers), 'en');
 }

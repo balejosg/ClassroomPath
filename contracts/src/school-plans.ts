@@ -1,5 +1,5 @@
-/** Paid plans are not sold yet; flip this constant to open them. */
-export const PAID_PLANS_OPEN: boolean = false;
+/** Paid plans are requested by email and billed annually; flip this constant to close them. */
+export const PAID_PLANS_OPEN: boolean = true;
 
 export type SchoolPlanId = 'free' | 'small' | 'medium' | 'large';
 
@@ -11,9 +11,9 @@ export interface SchoolPlan {
 
 export const SCHOOL_PLANS: readonly SchoolPlan[] = [
   { id: 'free', maxClassrooms: 1, annualPrice: 0 },
-  { id: 'small', maxClassrooms: 3, annualPrice: 149 },
-  { id: 'medium', maxClassrooms: 10, annualPrice: 290 },
-  { id: 'large', maxClassrooms: 25, annualPrice: 490 },
+  { id: 'small', maxClassrooms: 3, annualPrice: 190 },
+  { id: 'medium', maxClassrooms: 10, annualPrice: 350 },
+  { id: 'large', maxClassrooms: 25, annualPrice: 590 },
 ];
 
 export const MAX_SELF_SERVICE_CLASSROOMS = SCHOOL_PLANS[SCHOOL_PLANS.length - 1].maxClassrooms;

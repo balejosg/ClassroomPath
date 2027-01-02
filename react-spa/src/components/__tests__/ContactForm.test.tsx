@@ -51,8 +51,8 @@ describe('ContactForm', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('renders the submit button with only More classrooms and Demo while paid plans are closed', () => {
-    render(<ContactForm />);
+  it('renders only More classrooms and Demo while paid plans are closed', () => {
+    render(<ContactForm paidPlansOpen={false} />);
 
     expect(screen.getByLabelText('What do you need?')).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'More classrooms' })).toHaveValue('quote');
@@ -63,7 +63,7 @@ describe('ContactForm', () => {
 
   it('labels the closed quote option as Más aulas in Spanish', () => {
     setClassroomPathTestLocale('es');
-    render(<ContactForm />);
+    render(<ContactForm paidPlansOpen={false} />);
 
     expect(screen.getByLabelText('¿Qué necesitas?')).toBeInTheDocument();
     const option = screen.getByRole('option', { name: 'Más aulas' }) as HTMLOptionElement;
@@ -71,20 +71,54 @@ describe('ContactForm', () => {
     expect(screen.queryByRole('option', { name: 'Sesión remota' })).not.toBeInTheDocument();
   });
 
-  it('offers remote session and quote options when paid plans are open', () => {
+  it('offers school plan/quote and Demo options without remote session when paid plans are open', () => {
     render(<ContactForm paidPlansOpen />);
 
-    expect(screen.getByRole('option', { name: 'Quote' })).toHaveValue('quote');
-    const option = screen.getByRole('option', { name: 'Remote session' }) as HTMLOptionElement;
-    expect(option.value).toBe('remoteActivation');
+    expect(screen.getByRole('option', { name: 'School plan or quote' })).toHaveValue('quote');
+    expect(screen.getByRole('option', { name: 'Demo' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Remote session' })).not.toBeInTheDocument();
   });
 
-  it('labels remote session in Spanish keeping its internal value when paid plans are open', () => {
+  it('labels the plan option in Spanish without a remote session option', () => {
     setClassroomPathTestLocale('es');
     render(<ContactForm paidPlansOpen />);
 
-    const option = screen.getByRole('option', { name: 'Sesión remota' }) as HTMLOptionElement;
-    expect(option.value).toBe('remoteActivation');
+    expect(screen.getByRole('option', { name: 'Plan de centro o presupuesto' })).toHaveValue(
+      'quote'
+    );
+    expect(screen.queryByRole('option', { name: 'Sesión remota' })).not.toBeInTheDocument();
+  });
+
+  it('applies prefill values when the sequence changes and keeps them editable', () => {
+    const { rerender } = render(
+      <ContactForm paidPlansOpen prefill={{ classrooms: '10', intent: 'quote', seq: 1 }} />
+    );
+
+    const classroomsInput = screen.getByLabelText('Classrooms (optional)') as HTMLInputElement;
+    expect(classroomsInput).toHaveValue(10);
+    expect(screen.getByLabelText('What do you need?')).toHaveValue('quote');
+
+    fireEvent.change(classroomsInput, { target: { value: '4' } });
+    expect(classroomsInput).toHaveValue(4);
+
+    rerender(<ContactForm paidPlansOpen prefill={{ classrooms: '25', intent: 'quote', seq: 2 }} />);
+    expect(screen.getByLabelText('Classrooms (optional)')).toHaveValue(25);
+    expect(screen.getByLabelText('What do you need?')).toHaveValue('quote');
+  });
+
+  it('returns from the sent state to the prefilled form when the sequence changes', async () => {
+    mockContactSubmit.mockResolvedValue(undefined);
+    const { rerender } = render(<ContactForm paidPlansOpen />);
+    fillRequiredFields();
+    submitForm();
+    await waitFor(() => {
+      expect(screen.getByText('Request sent')).toBeInTheDocument();
+    });
+
+    rerender(<ContactForm paidPlansOpen prefill={{ classrooms: '3', intent: 'quote', seq: 1 }} />);
+
+    expect(screen.queryByText('Request sent')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Classrooms (optional)')).toHaveValue(3);
   });
 
   it('updates field values when the user types', () => {
@@ -117,7 +151,7 @@ describe('ContactForm', () => {
       target: { value: 'Equipo TIC' },
     });
     fireEvent.change(screen.getByLabelText('What do you need?'), {
-      target: { value: 'remoteActivation' },
+      target: { value: 'demo' },
     });
 
     submitForm();
@@ -130,7 +164,7 @@ describe('ContactForm', () => {
       email: 'ana@ies.es',
       classrooms: 12,
       technicalOwner: 'Equipo TIC',
-      intent: 'remoteActivation',
+      intent: 'demo',
     });
 
     resolveMutation();

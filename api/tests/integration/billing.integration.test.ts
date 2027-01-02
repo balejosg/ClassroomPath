@@ -679,7 +679,7 @@ describe('ClassroomPath billing integration', { concurrency: 1 }, () => {
     assert.match(mail.text, /Correo: /);
     assert.match(mail.text, /Aulas pedidas: 5/);
     assert.match(mail.text, /Plan: Centro mediano/);
-    assert.match(mail.text, /Precio: 290\s€/);
+    assert.match(mail.text, /Precio: 350\s€/);
     assert.match(mail.text, /Tipo: Alta nueva/);
     assert.match(mail.html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
     assert.doesNotMatch(mail.html, /<script>alert\(1\)<\/script>/);
@@ -730,20 +730,22 @@ describe('ClassroomPath billing integration', { concurrency: 1 }, () => {
     assert.ok(pendingParsed.data?.requestId);
     assert.equal(getMockEmailDeliveries().length, 1);
 
-    const closedAnnual = await trpcMutate(
-      integration.baseUrl,
-      'billing.createManualRequest',
-      {
-        kind: 'annual',
-        organizationName: 'Pending Free School',
-        classrooms: 5,
-      },
-      bearerAuth(token)
+    await assert.rejects(
+      createManualBillingRequest(
+        {
+          userId: 'billing-annual-closed',
+          organizationName: 'Pending Free School',
+          classrooms: 5,
+          kind: 'annual',
+        },
+        false
+      ),
+      (error: unknown) => {
+        assert.equal((error as { code?: string }).code, 'PRECONDITION_FAILED');
+        assert.equal(error instanceof Error ? error.message : '', 'Annual plans are not open yet');
+        return true;
+      }
     );
-    assert.equal(closedAnnual.status, 412);
-    const closedError = await parseTRPC(closedAnnual);
-    assert.equal(closedError.code, 'PRECONDITION_FAILED');
-    assert.equal(closedError.error, 'Annual plans are not open yet');
 
     assert.equal(getMockEmailDeliveries().length, 1);
     const [row] = await db
@@ -754,6 +756,44 @@ describe('ClassroomPath billing integration', { concurrency: 1 }, () => {
     assert.equal(row?.kind, 'free_classroom');
     assert.equal(row?.classrooms, 1);
     assert.equal(row?.status, 'pending');
+  });
+
+  test('accepts annual requests through tRPC with paid plans open by default', async () => {
+    const userEmail = uniqueEmail('billing-annual-open');
+    const token = await issueToken({
+      userId: 'billing-annual-open',
+      email: userEmail,
+    });
+
+    const response = await trpcMutate(
+      integration.baseUrl,
+      'billing.createManualRequest',
+      {
+        kind: 'annual',
+        organizationName: 'Open Annual School',
+        classrooms: 5,
+      },
+      bearerAuth(token)
+    );
+    assertStatus(response, 200);
+    const parsed = (await parseTRPC(response)) as { data?: { requestId?: string } };
+    assert.ok(parsed.data?.requestId);
+
+    const [row] = await db
+      .select()
+      .from(schema.cpBillingManualRequests)
+      .where(eq(schema.cpBillingManualRequests.id, parsed.data.requestId))
+      .limit(1);
+    assert.equal(row?.kind, 'annual');
+    assert.equal(row?.classrooms, 5);
+    assert.equal(row?.status, 'pending');
+
+    const deliveries = getMockEmailDeliveries();
+    assert.equal(deliveries.length, 1);
+    const mail = deliveries[0]!;
+    assert.match(mail.text, /Aulas pedidas: 5/);
+    assert.match(mail.text, /Plan: Centro mediano/);
+    assert.match(mail.text, /Precio: 350\s€/);
   });
 
   test('does not send plan emails for legacy request kinds and keeps custom_quote approval unchanged', async () => {

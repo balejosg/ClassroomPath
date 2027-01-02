@@ -98,10 +98,11 @@ function injectAppHtml(indexHtml: string, appHtml: string, locale: ProductLocale
 }
 
 export function resolveProductLocaleFromAcceptLanguage(
-  acceptLanguage: string | string[] | undefined
+  acceptLanguage: string | string[] | undefined,
+  fallbackLocale: ProductLocale = 'es'
 ): ProductLocale {
   const headerValue = Array.isArray(acceptLanguage) ? acceptLanguage.join(',') : acceptLanguage;
-  if (!headerValue) return 'en';
+  if (!headerValue) return fallbackLocale;
 
   const candidates = headerValue
     .split(',')
@@ -124,7 +125,7 @@ export function resolveProductLocaleFromAcceptLanguage(
     }
   }
 
-  return 'en';
+  return fallbackLocale;
 }
 
 export function createPublicSpaRenderer(reactSpaPath: string): PublicSpaRenderer {

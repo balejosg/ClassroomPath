@@ -53,6 +53,7 @@ describe('OnboardingCards', () => {
   it('shows only the free classroom and contact link while paid plans are closed', () => {
     render(
       <OnboardingBillingCard
+        paidPlansOpen={false}
         allowsOnlineCheckout
         billingInput={{ orgName: 'Centro', classrooms: '12' }}
         checkoutPending={false}
@@ -71,9 +72,13 @@ describe('OnboardingCards', () => {
       'Un aula gratis, hasta 30 equipos.'
     );
     expect(
-      screen.getByText(/¿Necesitas más aulas\? Aún no se pueden contratar\./)
+      screen.getByText(/¿Necesitas más aulas\? Todavía no están disponibles\./)
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Escríbenos' })).toHaveAttribute(
+      'href',
+      `mailto:${PUBLIC_CONTACT_EMAIL}`
+    );
+    expect(screen.getByRole('link', { name: PUBLIC_CONTACT_EMAIL })).toHaveAttribute(
       'href',
       `mailto:${PUBLIC_CONTACT_EMAIL}`
     );
@@ -84,6 +89,7 @@ describe('OnboardingCards', () => {
     setClassroomPathTestLocale('en');
     render(
       <OnboardingBillingCard
+        paidPlansOpen={false}
         allowsOnlineCheckout
         billingInput={{ orgName: 'School', classrooms: '12' }}
         checkoutPending={false}
@@ -98,9 +104,13 @@ describe('OnboardingCards', () => {
       'One free classroom, up to 30 computers.'
     );
     expect(
-      screen.getByText(/Need more classrooms\? They cannot be contracted yet\./)
+      screen.getByText(/Need more classrooms\? They are not available yet\./)
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Write to us' })).toHaveAttribute(
+      'href',
+      `mailto:${PUBLIC_CONTACT_EMAIL}`
+    );
+    expect(screen.getByRole('link', { name: PUBLIC_CONTACT_EMAIL })).toHaveAttribute(
       'href',
       `mailto:${PUBLIC_CONTACT_EMAIL}`
     );
@@ -109,9 +119,18 @@ describe('OnboardingCards', () => {
 
   it.each([
     ['1', '1 aula: gratis, para siempre.'],
-    ['2', 'Hasta 3 aulas: 149 € al año, IVA no incluido. Te enviaremos la factura.'],
-    ['5', 'Hasta 10 aulas: 290 € al año, IVA no incluido. Te enviaremos la factura.'],
-    ['11', 'Hasta 25 aulas: 490 € al año, IVA no incluido. Te enviaremos la factura.'],
+    [
+      '2',
+      'Hasta 3 aulas: 190 € al año (+ IVA). Revisamos tu solicitud y te escribimos en 24–48 h laborables para confirmar el alta y la factura.',
+    ],
+    [
+      '5',
+      'Hasta 10 aulas: 350 € al año (+ IVA). Revisamos tu solicitud y te escribimos en 24–48 h laborables para confirmar el alta y la factura.',
+    ],
+    [
+      '11',
+      'Hasta 25 aulas: 590 € al año (+ IVA). Revisamos tu solicitud y te escribimos en 24–48 h laborables para confirmar el alta y la factura.',
+    ],
   ])('shows the plan price line for %s classrooms', (classrooms, expected) => {
     render(
       <OnboardingBillingCard
