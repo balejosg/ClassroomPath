@@ -15,12 +15,16 @@ async function emitted(value: string): Promise<string> {
   return String((linesOf(output, 'sample')[0] as LogLine).text);
 }
 
-async function lineFor(path: string, headers: Record<string, string> = {}): Promise<LogLine> {
+async function lineFor(
+  path: string,
+  headers: Record<string, string> = {},
+  status = 200
+): Promise<LogLine> {
   const app = express();
   app.set('trust proxy', ['loopback', 'linklocal', 'uniquelocal']);
   app.use(logger.requestMiddleware);
   app.use((_req, res) => {
-    res.send('ok');
+    res.status(status).end();
   });
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -111,11 +115,60 @@ await describe('logger', async () => {
     assert.doesNotMatch(JSON.stringify(line), /machine-token-value/u);
   });
 
-  await test('requestMiddleware logs the last untrusted forwarded address', async () => {
-    const line = await lineFor('/cp/anything', {
-      'x-forwarded-for': '203.0.113.42, 198.51.100.7',
-    });
+  await test('requestMiddleware logs the last untrusted forwarded address on errors', async () => {
+    const line = await lineFor(
+      '/cp/anything',
+      { 'x-forwarded-for': '203.0.113.42, 198.51.100.7' },
+      403
+    );
 
     assert.equal(line.ip, '198.51.100.7');
+  });
+
+  await test('requestMiddleware leaves the IP out of successful, cached, slow and aborted requests', async () => {
+    for (const status of [200, 304]) {
+      const line = await lineFor('/cp/ok', {}, status);
+      assert.equal(line['http.response.status_code'], status);
+      assert.equal(Object.hasOwn(line, 'ip'), false, JSON.stringify(line));
+      assert.equal(line.ip, undefined);
+    }
+
+    const app = express();
+    app.use(logger.requestMiddleware);
+    app.get('/slow', (_req, res) => {
+      setTimeout(() => res.send('ok'), 1_100);
+    });
+    app.get('/hang', () => undefined);
+    const server = app.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const { port } = server.address() as AddressInfo;
+    try {
+      const slow = await requestLines(async () => {
+        await (await fetch(`http://127.0.0.1:${String(port)}/slow`)).text();
+      });
+      assert.equal(slow.length, 1);
+      assert.equal(slow[0]?.slow, true);
+      assert.equal(slow[0]?.ip, undefined);
+
+      const aborted = await requestLines(async () => {
+        await assert.rejects(
+          fetch(`http://127.0.0.1:${String(port)}/hang`, { signal: AbortSignal.timeout(30) })
+        );
+      });
+      assert.equal(aborted.length, 1);
+      assert.equal(aborted[0]?.aborted, true);
+      assert.equal(aborted[0]?.ip, undefined);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+
+  await test('requestMiddleware includes the IP from 400 up', async () => {
+    for (const status of [401, 403, 404, 429, 500]) {
+      const line = await lineFor('/cp/error', {}, status);
+      assert.equal(line['http.response.status_code'], status);
+      assert.equal(line.ip, '127.0.0.1', JSON.stringify(line));
+    }
   });
 });

@@ -2,7 +2,7 @@
 
 > Status: maintained
 > Applies to: local and server Docker Compose deployment shape
-> Last verified: 2026-12-31
+> Last verified: 2027-01-02
 > Source of truth: `docs/DOCKER.md`
 
 Source files:
@@ -47,10 +47,16 @@ docker compose -f docker/docker-compose.yml ps
 
 ## Logs
 
-- Each API writes `combined.log` and `error.log` under `/app/api/logs`, kept in the
-  named volumes `gateway-logs` and `api-logs`, so they survive a redeploy. Read them with
-  `docker exec classroompath-gateway tail -n 100 logs/combined.log` (same for
-  `classroompath-api`).
+- Each API writes one pair of daily files with the UTC date, `combined-YYYY-MM-DD.log` and
+  `error-YYYY-MM-DD.log`, under `/app/api/logs`, kept in the named volumes `gateway-logs`
+  and `api-logs`, so they survive a redeploy. Inside a day they keep the size rotation
+  (10 MB and 10 files for `combined`, 5 MB and 5 files for `error`). Today and the 29
+  previous days are kept; files dated 30 or more days ago are deleted. Legacy undated
+  `combined*.log` and `error*.log` files are deleted when their last modification is 30
+  days or more old. The remaining files are trimmed to 100 MB (`combined`) and 25 MB
+  (`error`). Read today's with
+  `docker exec classroompath-gateway tail -n 100 logs/combined-$(date -u +%F).log` (same
+  for `classroompath-api`, replacing `combined` with `error` for errors).
 - Docker's own container logs (`docker logs <container>`) are limited to three files of
   10 MB per service and are lost when the container is recreated.
 - `SERVICE_VERSION` in the API containers comes from `APP_SHA` (gateway) and

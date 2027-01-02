@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import {
   Agent,
   createServer,
@@ -311,11 +311,16 @@ interface LogLine {
 }
 
 async function readCombinedLog(folder: string): Promise<LogLine[]> {
-  const raw = await readFile(path.join(folder, 'logs', 'combined.log'), 'utf8');
-  return raw
-    .split('\n')
-    .filter((line) => line.trim().length > 0)
-    .map((line) => JSON.parse(line) as LogLine);
+  const logs = path.join(folder, 'logs');
+  const files = (await readdir(logs)).filter((name) => /^combined.*\.log$/u.test(name));
+  const lines: LogLine[] = [];
+  for (const file of files) {
+    const raw = await readFile(path.join(logs, file), 'utf8');
+    for (const line of raw.split('\n')) {
+      if (line.trim().length > 0) lines.push(JSON.parse(line) as LogLine);
+    }
+  }
+  return lines;
 }
 
 const timeoutChildEnv = (timeoutMs: number): NodeJS.ProcessEnv => ({

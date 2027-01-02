@@ -11,6 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
   chmodSync,
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -238,16 +239,57 @@ function writeEnvFile(filePath, { endpoint, token, environment = 'staging' }) {
   );
 }
 
+function combinedLogFiles(dir) {
+  return readdirSync(dir)
+    .filter((name) => /^combined.*\.log$/u.test(name))
+    .sort();
+}
+
+function readCombinedLogText(workDir) {
+  const dir = join(workDir, 'logs');
+  return combinedLogFiles(dir)
+    .map((name) => readFileSync(join(dir, name), 'utf8'))
+    .join('');
+}
+
+function combinedLineCount(dir) {
+  return combinedLogFiles(dir).reduce(
+    (sum, name) =>
+      sum +
+      readFileSync(join(dir, name), 'utf8')
+        .split(/\r?\n/u)
+        .filter((line) => line.length > 0).length,
+    0
+  );
+}
+
 function runRealLogger({ modulePath, scriptPath, workDir, version, loggerCalls }) {
   const sourcePath = modulePath;
   const code = `
+import { mock } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { logger } from ${JSON.stringify(pathToFileURL(sourcePath).href)};
-const calls = ${JSON.stringify(loggerCalls)};
-for (const call of calls) {
-  logger[call.level](call.message, call.meta);
-}
-setTimeout(() => process.exit(0), 600);
+void (async () => {
+  const calls = ${JSON.stringify(loggerCalls)};
+  const firstClock = calls.find((call) => call.clock !== undefined)?.clock;
+  if (firstClock !== undefined) {
+    mock.timers.enable({ apis: ['Date', 'setInterval'], now: firstClock });
+  }
+  const loggerModule = await import(${JSON.stringify(pathToFileURL(sourcePath).href)});
+  const logger = loggerModule.logger;
+  let clock = firstClock;
+  for (const call of calls) {
+    if (call.clock !== undefined && call.clock !== clock) {
+      mock.timers.setTime(call.clock);
+      mock.timers.tick(60_000);
+      clock = call.clock;
+    }
+    logger[call.level](call.message, call.meta);
+  }
+  setTimeout(() => process.exit(0), 600);
+})().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});
 `;
   writeFileSync(scriptPath, code, 'utf8');
   mkdirSync(workDir, { recursive: true });
@@ -334,7 +376,7 @@ function createMarks(serverToken) {
   return marks;
 }
 
-function buildContentFixture(gatewayLog, apiLog, tempRoot, marks) {
+function buildContentFixture(gatewayDir, upstreamDir, tempRoot, marks) {
   const gatewayVersion = '1'.repeat(40);
   const gatewayVersion2 = '4'.repeat(40);
   const apiVersion = '2'.repeat(40);
@@ -391,6 +433,8 @@ function buildContentFixture(gatewayLog, apiLog, tempRoot, marks) {
 
   const gatewayLines = [];
   const apiLines = [];
+  const gatewayFixtureLines = [];
+  const apiFixtureLines = [];
   let expectedRecords = 0;
 
   // Real logger lines from both services. Their production Winston format
@@ -406,6 +450,7 @@ function buildContentFixture(gatewayLog, apiLog, tempRoot, marks) {
     version: gatewayVersion,
     loggerCalls: [
       {
+        clock: Date.parse('2031-01-01T12:00:00.000Z'),
         level: 'info',
         message: 'HTTP request completed',
         meta: {
@@ -444,6 +489,7 @@ function buildContentFixture(gatewayLog, apiLog, tempRoot, marks) {
         },
       },
       {
+        clock: Date.parse('2031-01-02T12:00:00.000Z'),
         level: 'warn',
         message: 'tRPC request failed',
         meta: {
@@ -512,22 +558,31 @@ function buildContentFixture(gatewayLog, apiLog, tempRoot, marks) {
     ],
   });
 
-  const gatewayRealLines = readFileSync(join(gatewayRealDir, 'logs/combined.log'), 'utf8')
-    .split(/\r?\n/u)
-    .filter(Boolean);
-  const apiRealLines = readFileSync(join(apiRealDir, 'logs/combined.log'), 'utf8')
-    .split(/\r?\n/u)
-    .filter(Boolean);
+  const gatewayRealFiles = combinedLogFiles(join(gatewayRealDir, 'logs'));
+  if (
+    !gatewayRealFiles.some((name) => name.includes('2031-01-01')) ||
+    !gatewayRealFiles.some((name) => name.includes('2031-01-02'))
+  ) {
+    throw new Error(
+      `Real gateway logger did not split the day: ${gatewayRealFiles.join(', ') || '(none)'}`
+    );
+  }
+  const gatewayRealLines = readCombinedLogText(gatewayRealDir).split(/\r?\n/u).filter(Boolean);
+  const apiRealLines = readCombinedLogText(apiRealDir).split(/\r?\n/u).filter(Boolean);
   gatewayLines.push(...gatewayRealLines);
   apiLines.push(...apiRealLines);
   expectedRecords += gatewayRealLines.length + apiRealLines.length;
 
   const pushGateway = (value, keep) => {
-    gatewayLines.push(typeof value === 'string' ? value : JSON.stringify(value));
+    const line = typeof value === 'string' ? value : JSON.stringify(value);
+    gatewayLines.push(line);
+    gatewayFixtureLines.push(line);
     if (keep) expectedRecords += 1;
   };
   const pushApi = (value, keep) => {
-    apiLines.push(typeof value === 'string' ? value : JSON.stringify(value));
+    const line = typeof value === 'string' ? value : JSON.stringify(value);
+    apiLines.push(line);
+    apiFixtureLines.push(line);
     if (keep) expectedRecords += 1;
   };
 
@@ -860,12 +915,29 @@ function buildContentFixture(gatewayLog, apiLog, tempRoot, marks) {
     true
   );
 
-  mkdirSync(dirname(gatewayLog), { recursive: true });
-  mkdirSync(dirname(apiLog), { recursive: true });
-  writeFileSync(gatewayLog, `${gatewayLines.join('\n')}\n`, { mode: 0o644 });
-  writeFileSync(apiLog, `${apiLines.join('\n')}\n`, { mode: 0o644 });
-  chmodSync(dirname(gatewayLog), 0o755);
-  chmodSync(dirname(apiLog), 0o755);
+  mkdirSync(gatewayDir, { recursive: true });
+  mkdirSync(upstreamDir, { recursive: true });
+  for (const [sourceDir, targetDir] of [
+    [gatewayRealDir, gatewayDir],
+    [apiRealDir, upstreamDir],
+  ]) {
+    const sourceLogs = join(sourceDir, 'logs');
+    for (const name of combinedLogFiles(sourceLogs)) {
+      copyFileSync(join(sourceLogs, name), join(targetDir, name));
+    }
+  }
+  writeFileSync(
+    join(gatewayDir, 'combined-2031-01-03.log'),
+    `${gatewayFixtureLines.join('\n')}\n`,
+    {
+      mode: 0o644,
+    }
+  );
+  writeFileSync(join(upstreamDir, 'combined-2031-01-03.log'), `${apiFixtureLines.join('\n')}\n`, {
+    mode: 0o644,
+  });
+  chmodSync(gatewayDir, 0o755);
+  chmodSync(upstreamDir, 0o755);
 
   const marksToCheck = [
     marks.token,
@@ -901,8 +973,8 @@ function buildContentFixture(gatewayLog, apiLog, tempRoot, marks) {
     }
   }
   return {
-    gatewayLog,
-    apiLog,
+    gatewayDir,
+    upstreamDir,
     expectedRecords,
     marksToCheck,
     gatewayVersion,
@@ -1013,16 +1085,10 @@ function assertContentPhase({ tempRoot, marks, prefix, network, names }) {
   chmodSync(join(logsRoot, 'gateway'), 0o755);
   chmodSync(join(logsRoot, 'api'), 0o755);
   // We build fixture log files directly into the mounted log directories.
-  const gatewayLogPath = join(logsRoot, 'gateway/combined.log');
-  const apiLogPath = join(logsRoot, 'api/combined.log');
-  const built = buildContentFixture(gatewayLogPath, apiLogPath, tempRoot, marks);
-  const inputLineCount =
-    readFileSync(gatewayLogPath, 'utf8')
-      .split(/\r?\n/u)
-      .filter((line) => line.length > 0).length +
-    readFileSync(apiLogPath, 'utf8')
-      .split(/\r?\n/u)
-      .filter((line) => line.length > 0).length;
+  const gatewayLogsDir = join(logsRoot, 'gateway');
+  const apiLogsDir = join(logsRoot, 'api');
+  const built = buildContentFixture(gatewayLogsDir, apiLogsDir, tempRoot, marks);
+  const inputLineCount = combinedLineCount(gatewayLogsDir) + combinedLineCount(apiLogsDir);
   if (inputLineCount === 0 || built.expectedRecords === 0) {
     throw new Error('Leak smoke input has zero lines');
   }
@@ -1231,6 +1297,15 @@ function assertContentPhase({ tempRoot, marks, prefix, network, names }) {
   for (const record of finalRecords) {
     const id = record.attributes.requestId;
     if (typeof id === 'string') recordsById.set(id, record);
+  }
+
+  // The real gateway logger wrote these across a day change: both daily files
+  // must arrive at the Collector exactly once.
+  for (const id of ['realgateway0000000001', 'realgateway0000000002', 'realapi00000000000001']) {
+    const count = finalRecords.filter((record) => record.attributes.requestId === id).length;
+    if (count !== 1) {
+      failures.push(`day-change real logger line ${id} arrived ${count} times`);
+    }
   }
 
   const twoHourRecord = recordsById.get(built.ids.twoHour);
