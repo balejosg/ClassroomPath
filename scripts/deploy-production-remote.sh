@@ -710,6 +710,7 @@ start_observability_after_deploy() {
 execute_production_runtime() {
   plan_production_runtime_deploy
   cd "$APP_DIR/docker"
+  configure_compose_journald_overlay "$APP_DIR/docker"
   DEPLOY_RUNTIME_HEALTH_URL="${PRODUCTION_GATEWAY_HEALTH_URL:-http://localhost:3001/cp/health}"
   DEPLOY_RUNTIME_READY_URL="${PRODUCTION_READY_URL:-http://localhost:3001/cp/ready}"
   export DEPLOY_RUNTIME_HEALTH_URL DEPLOY_RUNTIME_READY_URL

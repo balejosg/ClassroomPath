@@ -183,6 +183,9 @@ production_runtime_adapter_prepare() {
   FAILURE_MESSAGE='production runtime preparation prerequisites failed'
   export FAILURE_POINT FAILURE_CATEGORY FAILURE_MESSAGE
   cd "$APP_DIR/docker" || return 1
+  if declare -f configure_compose_journald_overlay >/dev/null 2>&1; then
+    configure_compose_journald_overlay "$APP_DIR/docker" || return 1
+  fi
   declare -f activate_openpath_firefox_assets_generation >/dev/null 2>&1 || return 1
   declare -f production_runtime_activate_prepared_files >/dev/null 2>&1 || return 1
   export COMPOSE_PROJECT_NAME=classroompath-production

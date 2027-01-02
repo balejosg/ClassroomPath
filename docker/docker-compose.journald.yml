@@ -1,0 +1,17 @@
+# Opt-in logging overlay for Linux servers with systemd-journald.
+# Applied automatically by deploy scripts only when the journald socket exists.
+# The base Compose file keeps the json-file fallback for hosts without systemd.
+
+x-journald-logging: &journald-logging
+  driver: journald
+  options: !reset {}
+
+services:
+  gateway:
+    logging: *journald-logging
+  windows-offline-installer-provision:
+    logging: *journald-logging
+  api:
+    logging: *journald-logging
+  spa:
+    logging: *journald-logging

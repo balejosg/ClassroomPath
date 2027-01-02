@@ -1,0 +1,11 @@
+# Opt-in logging overlay for Linux servers with systemd-journald.
+# Applied automatically by scripts/start-observability.sh only when the
+# journald socket exists. The base Compose file keeps the json-file fallback.
+
+x-journald-logging: &journald-logging
+  driver: journald
+  options: !reset {}
+
+services:
+  collector:
+    logging: *journald-logging

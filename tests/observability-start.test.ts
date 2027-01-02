@@ -11,6 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -50,6 +51,7 @@ function createSandbox(): Sandbox {
   for (const file of [
     'docker-compose.yml',
     'docker-compose.metrics.yml',
+    'docker-compose.journald.yml',
     'collector.yaml',
     'log-filter.generated.yaml',
     'metrics.yaml',
@@ -154,6 +156,7 @@ function cleanEnv(sandbox: Sandbox, overrides: Record<string, string> = {}): Nod
     ...env,
     PATH: `${sandbox.binDir}:${process.env.PATH ?? ''}`,
     DOCKER_LOG: sandbox.dockerLog,
+    OBSERVABILITY_JOURNALD_SOCKET: '/nonexistent-observability-journald.socket',
     ...overrides,
   };
 }
@@ -570,6 +573,42 @@ test('start script keeps the logs-only setup unchanged when no PostgreSQL variab
     log,
     /validate --config \/etc\/otelcol-contrib\/collector\.yaml --config \/etc\/otelcol-contrib\/log-filter\.generated\.yaml --feature-gates=stanza\.synchronousLogEmitter/u
   );
+});
+
+test('start script adds the journald overlay when the journald socket exists', async (t) => {
+  const sandbox = createSandbox();
+  const socketPath = join(sandbox.root, 'journal.sock');
+  const server = createServer();
+  await new Promise<void>((resolvePromise, reject) => {
+    server.once('error', reject);
+    server.listen(socketPath, () => resolvePromise());
+  });
+  t.after(async () => {
+    await new Promise<void>((resolvePromise) => server.close(() => resolvePromise()));
+    cleanupSandbox(sandbox);
+  });
+
+  const result = runStart(sandbox, {
+    DOCKER_IMAGE_PRESENT: '1',
+    OBSERVABILITY_SETTLE_SECONDS: '0',
+    OBSERVABILITY_JOURNALD_SOCKET: socketPath,
+  });
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  const log = readFileSync(sandbox.dockerLog, 'utf8');
+  assert.match(log, /-f \S*docker-compose\.journald\.yml/u);
+});
+
+test('start script omits the journald overlay when the journald socket is absent', (t) => {
+  const sandbox = createSandbox();
+  t.after(() => cleanupSandbox(sandbox));
+  const result = runStart(sandbox, {
+    DOCKER_IMAGE_PRESENT: '1',
+    OBSERVABILITY_SETTLE_SECONDS: '0',
+    OBSERVABILITY_JOURNALD_SOCKET: '/nonexistent',
+  });
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  const log = readFileSync(sandbox.dockerLog, 'utf8');
+  assert.doesNotMatch(log, /docker-compose\.journald\.yml/u);
 });
 
 test('start script warns only about missing PostgreSQL variable names and starts logs only', (t) => {

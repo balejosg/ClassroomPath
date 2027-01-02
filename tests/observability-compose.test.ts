@@ -8,6 +8,10 @@ import { parse as parseYaml } from 'yaml';
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const COMPOSE_PATH = join(PROJECT_ROOT, 'docker/observability/docker-compose.yml');
 const METRICS_COMPOSE_PATH = join(PROJECT_ROOT, 'docker/observability/docker-compose.metrics.yml');
+const JOURNALD_COMPOSE_PATH = join(
+  PROJECT_ROOT,
+  'docker/observability/docker-compose.journald.yml'
+);
 const COLLECTOR_PATH = join(PROJECT_ROOT, 'docker/observability/collector.yaml');
 const METRICS_PATH = join(PROJECT_ROOT, 'docker/observability/metrics.yaml');
 const GENERATED_PATH = join(PROJECT_ROOT, 'docker/observability/log-filter.generated.yaml');
@@ -305,6 +309,32 @@ test('metrics overlay extends the Compose collector without relaxing its hardeni
   assert.equal(base.services.collector.ports, undefined);
   assert.ok(base.services.collector.cap_drop.includes('ALL'));
   assert.ok(base.services.collector.security_opt.includes('no-new-privileges:true'));
+});
+
+test('journald overlay extends only the Collector driver without relaxing hardening', () => {
+  const overlayText = readFileSync(JOURNALD_COMPOSE_PATH, 'utf8');
+  const overlay = parseYaml(overlayText, { logLevel: 'silent' });
+
+  assert.deepEqual(Object.keys(overlay.services), ['collector']);
+  const collector = overlay.services.collector;
+  assert.deepEqual(collector.logging, { driver: 'journald', options: {} });
+  assert.equal(collector.image, undefined, 'overlay must not repeat the image digest');
+  assert.equal(collector.user, undefined);
+  assert.equal(collector.privileged, undefined);
+  assert.equal(collector.ports, undefined);
+  assert.equal(collector.network_mode, undefined);
+  assert.equal(collector.pid, undefined);
+  assert.equal(collector.devices, undefined);
+  assert.equal(collector.read_only, undefined);
+  assert.equal(collector.cap_drop, undefined);
+  assert.equal(collector.security_opt, undefined);
+  assert.equal(collector.volumes, undefined);
+  assert.doesNotMatch(overlayText, /docker\.sock/u);
+  assert.doesNotMatch(overlayText, /read_only\s*:\s*false/u);
+  assert.doesNotMatch(overlayText, /priviledged|privileged\s*:\s*true/u);
+
+  const dockerDocs = readFileSync(join(PROJECT_ROOT, 'docs/DOCKER.md'), 'utf8');
+  assert.match(dockerDocs, /docker-compose\.journald\.yml/u);
 });
 
 test('metrics configuration has no credentials, no per-table metrics and closed filters', () => {

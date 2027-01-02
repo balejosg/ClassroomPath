@@ -59,6 +59,17 @@ docker compose -f docker/docker-compose.yml ps
   for `classroompath-api`, replacing `combined` with `error` for errors).
 - Docker's own container logs (`docker logs <container>`) are limited to three files of
   10 MB per service and are lost when the container is recreated.
+- On Linux servers with `systemd-journald`, deploys (`scripts/deploy-staging-remote.sh`,
+  `scripts/deploy-production-remote.sh`, and production rollback) and
+  `scripts/start-observability.sh` automatically activate the overlay
+  `docker/docker-compose.journald.yml` (and `docker/observability/docker-compose.journald.yml`
+  for the Collector) when `/run/systemd/journal/socket` exists. Deploys export
+  `COMPOSE_FILE=docker-compose.yml:docker-compose.journald.yml` unless `COMPOSE_FILE` is
+  already set. The containers then use `driver: journald`, so retention by time is controlled
+  by systemd in `/etc/systemd/journald.conf.d/` (for example `MaxRetentionSec=30day` and
+  `SystemMaxUse=256M`) and old logs expire even with low traffic. `docker logs` keeps working.
+- Without systemd, the `json-file` fallback in `docker/docker-compose.yml` stays active
+  (`3 x 10 MB` per service).
 - `SERVICE_VERSION` in the API containers comes from `APP_SHA` (gateway) and
   `OPENPATH_SHA` (API). Compose does not take these from the `env_file` of the services:
   on a manual recreate pass `--env-file config/.env`, which holds the values last persisted

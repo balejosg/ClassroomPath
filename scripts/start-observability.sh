@@ -21,6 +21,7 @@ ENV_FILE="${OBSERVABILITY_ENV_FILE:-$DEPLOY_ROOT/observability.env}"
 COMPOSE_DIR="${OBSERVABILITY_COMPOSE_DIR:-$APP_DIR/docker/observability}"
 COMPOSE_FILE="$COMPOSE_DIR/docker-compose.yml"
 METRICS_COMPOSE_FILE="$COMPOSE_DIR/docker-compose.metrics.yml"
+JOURNALD_COMPOSE_FILE="$COMPOSE_DIR/docker-compose.journald.yml"
 COLLECTOR_CONFIG="$COMPOSE_DIR/collector.yaml"
 GENERATED_FILTER="$COMPOSE_DIR/log-filter.generated.yaml"
 METRICS_CONFIG="$COMPOSE_DIR/metrics.yaml"
@@ -140,6 +141,9 @@ fi
 COMPOSE_FILES=(-f "$COMPOSE_FILE")
 if [ "$metrics_enabled" -eq 1 ]; then
   COMPOSE_FILES+=(-f "$METRICS_COMPOSE_FILE")
+fi
+if [ -S "${OBSERVABILITY_JOURNALD_SOCKET:-/run/systemd/journal/socket}" ] && [ -f "$JOURNALD_COMPOSE_FILE" ]; then
+  COMPOSE_FILES+=(-f "$JOURNALD_COMPOSE_FILE")
 fi
 
 docker_compose() {

@@ -1045,6 +1045,7 @@ start_observability_after_deploy() {
 execute_staging_runtime() {
   if [ "${STAGING_USE_RELEASE_CANDIDATE:-0}" = "1" ]; then
     cd "$APP_DIR/docker"
+    configure_compose_journald_overlay "$APP_DIR/docker"
     DEPLOY_RUNTIME_HEALTH_URL="${STAGING_GATEWAY_HEALTH_URL:-http://localhost:3001/cp/health}"
     DEPLOY_RUNTIME_READY_URL="${STAGING_READY_URL:-http://localhost:3001/cp/ready}"
     export DEPLOY_RUNTIME_HEALTH_URL DEPLOY_RUNTIME_READY_URL
@@ -1069,6 +1070,7 @@ execute_staging_runtime() {
 
 start_staging_runtime() {
   cd "$APP_DIR/docker"
+  configure_compose_journald_overlay "$APP_DIR/docker"
 
   plan_staging_runtime_deploy
 

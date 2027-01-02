@@ -164,3 +164,13 @@ expand_tilde() {
     printf '%s\n' "$path"
   fi
 }
+
+configure_compose_journald_overlay() {
+  local compose_dir="${1:-${APP_DIR:-.}/docker}"
+  local journald_socket="${DOCKER_JOURNALD_SOCKET:-/run/systemd/journal/socket}"
+  local journald_compose_file="$compose_dir/docker-compose.journald.yml"
+
+  if [ -z "${COMPOSE_FILE:-}" ] && [ -S "$journald_socket" ] && [ -f "$journald_compose_file" ]; then
+    export COMPOSE_FILE="docker-compose.yml:docker-compose.journald.yml"
+  fi
+}

@@ -482,6 +482,7 @@ fi
 trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
 
 cd "$APP_DIR/docker"
+configure_compose_journald_overlay "$APP_DIR/docker"
 export COMPOSE_PROJECT_NAME=classroompath-production
 if ! configure_deploy_container_platform "${PRODUCTION_CONTAINER_PLATFORM:-linux/arm64}"; then
   log_error "Unable to configure the production rollback container platform"

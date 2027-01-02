@@ -6,9 +6,11 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert';
-import { execFileSync } from 'node:child_process';
-import { readFileSync, existsSync } from 'node:fs';
-import { resolve, dirname } from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { readFileSync, existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 
@@ -154,6 +156,92 @@ void describe('Docker Compose Configuration', () => {
         name
       );
     }
+  });
+
+  void test('journald overlay switches every base service to journald without size options', () => {
+    const journaldComposePath = resolve(projectRoot, 'docker/docker-compose.journald.yml');
+    assert.ok(existsSync(journaldComposePath), 'docker-compose.journald.yml should exist');
+
+    const base = parseYaml(readFileSync(composePath, 'utf-8'), {
+      merge: true,
+      logLevel: 'silent',
+    }) as { services: Record<string, unknown> };
+    const overlay = parseYaml(readFileSync(journaldComposePath, 'utf-8'), {
+      merge: true,
+      logLevel: 'silent',
+    }) as { services: Record<string, { logging?: unknown }> };
+
+    assert.deepStrictEqual(Object.keys(overlay.services).sort(), Object.keys(base.services).sort());
+    for (const [name, service] of Object.entries(overlay.services)) {
+      assert.deepStrictEqual(service.logging, { driver: 'journald', options: {} }, name);
+    }
+  });
+
+  void test('journald compose helper selects the overlay only when the socket exists', async (t) => {
+    const tempRoot = mkdtempSync(join(tmpdir(), 'cp-journald-helper-'));
+    const composeDir = join(tempRoot, 'docker');
+    mkdirSync(composeDir, { recursive: true });
+    writeFileSync(join(composeDir, 'docker-compose.yml'), 'services: {}\n');
+    writeFileSync(join(composeDir, 'docker-compose.journald.yml'), 'services: {}\n');
+    const socketPath = join(tempRoot, 'journal.sock');
+    const server = createServer();
+    await new Promise<void>((resolvePromise, reject) => {
+      server.once('error', reject);
+      server.listen(socketPath, () => resolvePromise());
+    });
+    t.after(async () => {
+      await new Promise<void>((resolvePromise) => server.close(() => resolvePromise()));
+      rmSync(tempRoot, { recursive: true, force: true });
+    });
+
+    const commonPath = resolve(projectRoot, 'scripts/lib/common.sh');
+    const runHelper = (socket: string, composeFile?: string): string => {
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        APP_DIR: tempRoot,
+        DOCKER_JOURNALD_SOCKET: socket,
+      };
+      delete env.COMPOSE_FILE;
+      if (composeFile !== undefined) {
+        env.COMPOSE_FILE = composeFile;
+      }
+      const result = spawnSync(
+        'bash',
+        [
+          '-c',
+          [
+            'set -euo pipefail',
+            `source ${JSON.stringify(commonPath)}`,
+            'configure_compose_journald_overlay',
+            'printf \'%s\' "${COMPOSE_FILE-__UNSET__}"',
+          ].join('\n'),
+        ],
+        { env, encoding: 'utf8' }
+      );
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout;
+    };
+
+    assert.equal(
+      runHelper(socketPath),
+      'docker-compose.yml:docker-compose.journald.yml',
+      'socket present should select the journald overlay'
+    );
+    assert.equal(
+      runHelper('/nonexistent-journald.socket'),
+      '__UNSET__',
+      'socket absent should leave COMPOSE_FILE untouched'
+    );
+    assert.equal(
+      runHelper(socketPath, 'custom-compose.yml'),
+      'custom-compose.yml',
+      'an explicit COMPOSE_FILE must be respected'
+    );
+    assert.equal(
+      runHelper('/nonexistent-journald.socket', 'custom-compose.yml'),
+      'custom-compose.yml',
+      'an explicit COMPOSE_FILE must be respected without the socket'
+    );
   });
 
   void test('gateway resolves host.docker.internal for host-backed infrastructure', () => {
