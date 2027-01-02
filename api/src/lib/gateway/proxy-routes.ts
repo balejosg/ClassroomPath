@@ -11,6 +11,8 @@ import {
   OPENPATH_PROXY_MANIFEST,
   findBlockedOpenPathPassthroughPath,
   findBlockedOpenPathProcedureFromUrl,
+  isOpenPathProxyManifestPath,
+  isUnsafeOpenPathProxyPath,
   rewriteOpenPathProxyUrl,
 } from '../openpath-proxy-policy.js';
 import type { Reason } from '../reasons.js';
@@ -46,18 +48,79 @@ export function registerGatewayProxyRoutes(app: Express, options: GatewayProxyRo
   const proxyMiddlewareFactory =
     options.proxyMiddlewareFactory ?? (createProxyMiddleware as ProxyMiddlewareFactory);
 
+  app.use((req, res, next) => {
+    if (!(req.originalUrl ?? '').startsWith('/')) {
+      res.status(400).json(createGatewayErrorBody('BAD_REQUEST', 'Invalid request path'));
+      return;
+    }
+
+    next();
+  });
+
   for (const route of OPENPATH_PROXY_MANIFEST.notFoundRoutes) {
     app.use(route, (_req, res) => {
       res.status(404).type('text/plain').send('Not found');
     });
   }
 
+  app.use((req, res, next) => {
+    const requestUrl = req.originalUrl || req.url;
+    const rewrittenUrl = rewriteOpenPathProxyUrl(requestUrl);
+    const isInvalid = (url: string): boolean => {
+      const requestPath = (url.split('?', 1)[0] || '/').replace(/^\/+/, '/');
+      const isTrpcRequest = /^\/trpc(?:\/|$)/iu.test(requestPath);
+      return isUnsafeOpenPathProxyPath(url) && (isTrpcRequest || isOpenPathProxyManifestPath(url));
+    };
+
+    if (isInvalid(requestUrl) || isInvalid(rewrittenUrl)) {
+      res.status(400).json(createGatewayErrorBody('BAD_REQUEST', 'Invalid request path'));
+      return;
+    }
+
+    next();
+  });
+
+  app.use((req, res, next) => {
+    const requestUrl = req.originalUrl || req.url;
+    const requestPath = (requestUrl.split('?', 1)[0] || '/').replace(/^\/+/, '/');
+    const isTrpcRequest = /^\/trpc(?:\/|$)/iu.test(requestPath);
+
+    if (isTrpcRequest) {
+      const blocked = findBlockedOpenPathProcedureFromUrl(requestUrl, req.method);
+      if (!blocked) {
+        next();
+        return;
+      }
+
+      res.status(403).json(
+        createGatewayErrorBody('FORBIDDEN', 'Use /cp/trpc for tenant-scoped data', {
+          blocked,
+        })
+      );
+      return;
+    }
+
+    const blockedPath = findBlockedOpenPathPassthroughPath(requestUrl, req.method);
+    if (!blockedPath) {
+      next();
+      return;
+    }
+
+    res.status(403).json(
+      createGatewayErrorBody('FORBIDDEN', 'Direct upstream passthrough disabled', {
+        path: blockedPath,
+      })
+    );
+  });
+
   for (const route of OPENPATH_PROXY_MANIFEST.proxyRoutes) {
+    const fixedTargetPath = 'targetPath' in route ? route.targetPath : undefined;
     const handler = proxyMiddlewareFactory({
       target: options.openPathApiTarget,
       changeOrigin: true,
-      pathRewrite: (_path: string, req: Request) =>
-        rewriteOpenPathProxyUrl(req.originalUrl || req.url),
+      pathRewrite: fixedTargetPath
+        ? () => fixedTargetPath
+        : (_path: string, req: Request) => rewriteOpenPathProxyUrl(req.originalUrl || req.url),
       on: {
         proxyReq: (
           proxyReq: Parameters<typeof injectEnrollTicketAuth>[0],
@@ -82,33 +145,4 @@ export function registerGatewayProxyRoutes(app: Express, options: GatewayProxyRo
 
     app[route.method](route.path, handler);
   }
-
-  app.use((req, res, next) => {
-    if (!req.url.startsWith('/trpc')) {
-      const blockedPath = findBlockedOpenPathPassthroughPath(req.url, req.method);
-      if (blockedPath) {
-        res.status(403).json(
-          createGatewayErrorBody('FORBIDDEN', 'Direct upstream passthrough disabled', {
-            path: blockedPath,
-          })
-        );
-        return;
-      }
-
-      next();
-      return;
-    }
-
-    const blocked = findBlockedOpenPathProcedureFromUrl(req.url);
-    if (!blocked) {
-      next();
-      return;
-    }
-
-    res.status(403).json(
-      createGatewayErrorBody('FORBIDDEN', 'Use /cp/trpc for tenant-scoped data', {
-        blocked,
-      })
-    );
-  });
 }

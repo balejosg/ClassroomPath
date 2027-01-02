@@ -20,6 +20,7 @@ void describe('openpath-proxy-policy', () => {
         '/api/extensions/chromium',
         '/api/enroll',
         '/api/requests/submit',
+        '/api/requests/submit',
         '/api/requests/status',
         '/cp/api/requests/status',
         '/api/agent/windows',
@@ -45,6 +46,13 @@ void describe('openpath-proxy-policy', () => {
       '/api-docs',
     ]);
     assert.deepStrictEqual(OPENPATH_PROXY_MANIFEST.allowedTrpcProcedures, ['healthReports.submit']);
+    assert.deepStrictEqual(
+      OPENPATH_PROXY_MANIFEST.proxyRoutes.filter((route) => route.path === '/api/requests/submit'),
+      [
+        { method: 'post', path: '/api/requests/submit' },
+        { method: 'options', path: '/api/requests/submit' },
+      ]
+    );
     assert.deepStrictEqual(
       OPENPATH_PROXY_REWRITE_RULES.map((rule) => rule.publicPath),
       [
@@ -218,6 +226,43 @@ void describe('openpath-proxy-policy', () => {
       findBlockedOpenPathProcedureFromUrl('/trpc/healthReports.submit?batch=1'),
       null
     );
+  });
+
+  test('keeps only exact /trpc routes with an exact procedure and method', () => {
+    const trpcRoutes = OPENPATH_PROXY_MANIFEST.proxyRoutes.filter((route) =>
+      route.path.toLowerCase().startsWith('/trpc')
+    );
+    assert.ok(trpcRoutes.length > 0);
+    for (const route of trpcRoutes) {
+      assert.notStrictEqual(route.method, 'use', `${route.path} must not use prefix matching`);
+    }
+    assert.deepStrictEqual(
+      trpcRoutes.map((route) => ({
+        method: route.method,
+        path: route.path,
+        targetPath: (route as { targetPath?: string }).targetPath,
+      })),
+      [
+        {
+          method: 'post',
+          path: '/trpc/healthReports.submit',
+          targetPath: '/trpc/healthReports.submit',
+        },
+      ]
+    );
+
+    const findBlocked = findBlockedOpenPathProcedureFromUrl as (
+      reqUrl: string,
+      method?: string
+    ) => string | null;
+    assert.strictEqual(
+      findBlockedOpenPathProcedureFromUrl('/trpc/healthReports.submit.extra'),
+      'healthReports.submit.extra'
+    );
+    assert.strictEqual(findBlocked('/trpc/healthReports.submit', 'GET'), 'healthReports.submit');
+    assert.strictEqual(findBlocked('/trpc/healthReports.submit', 'PUT'), 'healthReports.submit');
+    assert.notStrictEqual(findBlocked('/TRPC/healthReports.submit', 'POST'), null);
+    assert.strictEqual(findBlocked('/trpc/healthReports.submit', 'POST'), null);
   });
 
   test('supports batched procedure paths', () => {

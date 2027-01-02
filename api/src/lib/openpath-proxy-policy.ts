@@ -1,6 +1,7 @@
 export interface OpenPathProxyRoutePolicy {
-  method: 'get' | 'post' | 'use';
+  method: 'get' | 'post' | 'use' | 'options';
   path: string;
+  targetPath?: string;
   proxyTimeout?: number;
   timeout?: number;
 }
@@ -53,7 +54,11 @@ export const OPENPATH_PROXY_MANIFEST = {
       path: '/api/enroll',
     },
     {
-      method: 'use',
+      method: 'post',
+      path: '/api/requests/submit',
+    },
+    {
+      method: 'options',
       path: '/api/requests/submit',
     },
     {
@@ -105,8 +110,9 @@ export const OPENPATH_PROXY_MANIFEST = {
       path: '/w',
     },
     {
-      method: 'use',
+      method: 'post',
       path: '/trpc/healthReports.submit',
+      targetPath: '/trpc/healthReports.submit',
     },
   ],
   notFoundRoutes: ['/v2', '/export', '/cp/api/windows-offline-installer/download'],
@@ -224,9 +230,61 @@ export function isOpenPathMachineProxyPath(reqUrl: string): boolean {
   );
 }
 
-function isAllowedProcedure(proc: string): boolean {
-  return OPENPATH_PROXY_MANIFEST.allowedTrpcProcedures.some(
-    (allowed) => proc === allowed || proc.startsWith(allowed + '.')
+function isAllowedProcedure(proc: string, method?: string): boolean {
+  if (!OPENPATH_PROXY_MANIFEST.allowedTrpcProcedures.some((allowed) => proc === allowed)) {
+    return false;
+  }
+
+  const route = OPENPATH_PROXY_MANIFEST.proxyRoutes.find(
+    (candidate) => candidate.path === `/trpc/${proc}`
+  );
+  if (!route || route.method === 'use') {
+    return false;
+  }
+
+  return method === undefined || route.method === method.toLowerCase();
+}
+
+export function isUnsafeOpenPathProxyPath(reqUrl: string): boolean {
+  const requestPath = normalizeRequestPath(reqUrl);
+  if (requestPath.includes('\\') || /%2f|%5c/iu.test(requestPath)) {
+    return true;
+  }
+
+  for (const rawSegment of requestPath.split('/')) {
+    let decodedSegment: string;
+    try {
+      decodedSegment = decodeURIComponent(rawSegment);
+    } catch {
+      return true;
+    }
+    if (decodedSegment === '.' || decodedSegment === '..') {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function matchesManifestRoutePrefix(requestPath: string, routePath: string): boolean {
+  const normalizedRequest = requestPath.toLowerCase();
+  const normalizedRoute = routePath.toLowerCase();
+  const routeSegments = normalizedRoute.split('/');
+  const parameterIndex = routeSegments.findIndex((segment) => segment.startsWith(':'));
+  const prefix =
+    parameterIndex >= 0 ? routeSegments.slice(0, parameterIndex).join('/') : normalizedRoute;
+
+  return (
+    normalizedRequest === prefix ||
+    normalizedRequest.startsWith(prefix + '/') ||
+    normalizedRequest.startsWith(normalizedRoute)
+  );
+}
+
+export function isOpenPathProxyManifestPath(reqUrl: string): boolean {
+  const requestPath = normalizeRequestPath(reqUrl);
+  return OPENPATH_PROXY_MANIFEST.proxyRoutes.some((route) =>
+    matchesManifestRoutePrefix(requestPath, route.path)
   );
 }
 
@@ -254,17 +312,25 @@ export function findBlockedOpenPathPassthroughPath(reqUrl: string, method?: stri
  * - Single calls:  /trpc/groups.list
  * - Batch calls:   /trpc/auth.me,groups.list?batch=1
  */
-export function findBlockedOpenPathProcedureFromUrl(reqUrl: string): string | null {
-  if (!reqUrl.startsWith('/trpc')) return null;
+export function findBlockedOpenPathProcedureFromUrl(
+  reqUrl: string,
+  method?: string
+): string | null {
+  const requestPath = normalizeRequestPath(reqUrl);
+  if (!/^\/+trpc(?:\/|$)/iu.test(requestPath)) return null;
 
-  const rawPath = normalizeRequestPath(reqUrl).slice('/trpc'.length);
+  if (!requestPath.startsWith('/trpc/')) {
+    return requestPath.replace(/^\/+/, '') || 'trpc';
+  }
+
+  const rawPath = requestPath.slice('/trpc'.length);
   const procedurePath = rawPath.replace(/^\//, '');
-  if (!procedurePath) return null;
+  if (!procedurePath) return 'trpc';
 
   const procedures = procedurePath
     .split(',')
     .map((p) => p.trim())
     .filter(Boolean);
-  const blocked = procedures.find((proc) => !isAllowedProcedure(proc));
+  const blocked = procedures.find((proc) => !isAllowedProcedure(proc, method));
   return blocked ?? null;
 }
